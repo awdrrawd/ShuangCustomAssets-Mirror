@@ -137,13 +137,17 @@ wrangler login
 
 # 部署到 Cloudflare Pages（项目名：shuang-custom-assets）
 wrangler pages deploy dist --project-name=shuang-custom-assets
-netlify deploy --prod
 ```
 
 部署后会得到类似这样的 URL：
 - `https://shuang-custom-assets.pages.dev/shuang-assets.js`
 
 更新 `loader.user.js` 中的 `SCRIPT_URL` 指向新地址即可。
+
+> 代码快速更新
+npm run build
+wrangler pages deploy dist --project-name=shuang-custom-assets
+netlify deploy --prod
 
 ### 添加新道具
 
