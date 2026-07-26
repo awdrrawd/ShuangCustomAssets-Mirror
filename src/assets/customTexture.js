@@ -1063,10 +1063,9 @@ function updateSteppers() {
  * @param {number} x - 按钮 X 坐标
  * @param {number} y - 按钮 Y 坐标
  * @param {string} icon - 图标路径
- * @param {string} tooltip - 悬停提示
  */
-function drawStepperButton(x, y, icon, tooltip) {
-    DrawButton(x, y, STEPPER_BTN_W, STEPPER_BTN_H, "", "White", null, tooltip);
+function drawStepperButton(x, y, icon) {
+    DrawButton(x, y, STEPPER_BTN_W, STEPPER_BTN_H, "", "White", null, null);
     DrawImageResize(icon, x + 2, y + 2, STEPPER_BTN_W - 4, STEPPER_BTN_H - 4);
 }
 
@@ -1231,32 +1230,32 @@ function drawTextureEditPanel(item, textureIndex, data) {
     // X偏移：id3 标签 (1000,485,200,40) → 中心 (1100,505)；输入框 x=1220，Y 对齐标签高度 505
     DrawText(L("X偏移", "X Offset"), 1100, 505, "White", "Gray");
     ElementPositionFixed(INPUT_OFFSET_X, STEPPER_INPUT_X, 485, STEPPER_INPUT_W, 40);
-    drawStepperButton(STEPPER_MINUS_X, 485, "Icons/Minus.png", L("减少（长按加速）", "Decrease (hold to accelerate)"));
-    drawStepperButton(STEPPER_PLUS_X, 485, "Icons/Plus.png", L("增加（长按加速）", "Increase (hold to accelerate)"));
+    drawStepperButton(STEPPER_MINUS_X, 485, "Icons/Minus.png");
+    drawStepperButton(STEPPER_PLUS_X, 485, "Icons/Plus.png");
 
     // Y偏移：id6 标签 (1000,535,200,40) → 中心 (1100,555)；输入框 Y 对齐 555
     DrawText(L("Y偏移", "Y Offset"), 1100, 555, "White", "Gray");
     ElementPositionFixed(INPUT_OFFSET_Y, STEPPER_INPUT_X, 535, STEPPER_INPUT_W, 40);
-    drawStepperButton(STEPPER_MINUS_X, 535, "Icons/Minus.png", L("减少（长按加速）", "Decrease (hold to accelerate)"));
-    drawStepperButton(STEPPER_PLUS_X, 535, "Icons/Plus.png", L("增加（长按加速）", "Increase (hold to accelerate)"));
+    drawStepperButton(STEPPER_MINUS_X, 535, "Icons/Minus.png");
+    drawStepperButton(STEPPER_PLUS_X, 535, "Icons/Plus.png");
 
     // 缩放%：id7 标签 (1000,585,200,40) → 中心 (1100,605)；输入框 Y 对齐 605
     DrawText(L("缩放%", "Scale %"), 1100, 605, "White", "Gray");
     ElementPositionFixed(INPUT_SCALE, STEPPER_INPUT_X, 585, STEPPER_INPUT_W, 40);
-    drawStepperButton(STEPPER_MINUS_X, 585, "Icons/Minus.png", L("减少（长按加速）", "Decrease (hold to accelerate)"));
-    drawStepperButton(STEPPER_PLUS_X, 585, "Icons/Plus.png", L("增加（长按加速）", "Increase (hold to accelerate)"));
+    drawStepperButton(STEPPER_MINUS_X, 585, "Icons/Minus.png");
+    drawStepperButton(STEPPER_PLUS_X, 585, "Icons/Plus.png");
 
     // 旋转%：id8 标签 (1000,635,200,40) → 中心 (1100,655)；输入框 Y 对齐 655
     DrawText(L("旋转%", "Rotation %"), 1100, 655, "White", "Gray");
     ElementPositionFixed(INPUT_ROTATION, STEPPER_INPUT_X, 635, STEPPER_INPUT_W, 40);
-    drawStepperButton(STEPPER_MINUS_X, 635, "Icons/Minus.png", L("减少（长按加速）", "Decrease (hold to accelerate)"));
-    drawStepperButton(STEPPER_PLUS_X, 635, "Icons/Plus.png", L("增加（长按加速）", "Increase (hold to accelerate)"));
+    drawStepperButton(STEPPER_MINUS_X, 635, "Icons/Minus.png");
+    drawStepperButton(STEPPER_PLUS_X, 635, "Icons/Plus.png");
 
     // 透明度%：id12 标签 (1000,685,200,40) → 中心 (1100,705)；输入框 Y 对齐 705
     DrawText(L("透明度%", "Opacity %"), 1100, 705, "White", "Gray");
     ElementPositionFixed(INPUT_OPACITY, STEPPER_INPUT_X, 685, STEPPER_INPUT_W, 40);
-    drawStepperButton(STEPPER_MINUS_X, 685, "Icons/Minus.png", L("减少（长按加速）", "Decrease (hold to accelerate)"));
-    drawStepperButton(STEPPER_PLUS_X, 685, "Icons/Plus.png", L("增加（长按加速）", "Increase (hold to accelerate)"));
+    drawStepperButton(STEPPER_MINUS_X, 685, "Icons/Minus.png");
+    drawStepperButton(STEPPER_PLUS_X, 685, "Icons/Plus.png");
 
     // 确认保存：id13 (1885,135,90,90)
     DrawButton(1885, 135, 90, 90, "", "White", "Icons/Accept.png",
