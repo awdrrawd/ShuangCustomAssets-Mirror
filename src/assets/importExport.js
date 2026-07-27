@@ -21,12 +21,12 @@ export function exportConfig(item) {
         version: 5,
         textures: textures,
         overridePriority: overridePriority, // 图层优先级（键为 LayerN，值为 -99~99）
-        hideCosplay: item.Property?.HideCosplay === true,
-        hideFacial: item.Property?.HideFacial === true,
-        hideBody: item.Property?.HideBody === true,
-        hideClothing: item.Property?.HideClothing === true,
-        hideItems: item.Property?.HideItems === true
     };
+
+    // 动态导出所有隐藏分类开关（兼容旧版：导入侧同样按 HIDE_CATEGORIES 动态读取）
+    for (const cat of HIDE_CATEGORIES) {
+        config[cat.key.charAt(0).toLowerCase() + cat.key.slice(1)] = item.Property?.[cat.key] === true;
+    }
     const json = JSON.stringify(config, null, 2);
 
     // 复制到剪贴板

@@ -28,6 +28,7 @@ export const DEFAULT_TEXTURE = {
  */
 export const DEFAULT_PROPS = {
     Textures: [],          // 贴图数组
+    HideEmoticon: false,   // 隐藏表情图标
     HideCosplay: false,    // 隐藏 cosplay 部位
     HideFacial: false,     // 隐藏五官
     HideBody: false,       // 隐藏身体

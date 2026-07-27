@@ -69,6 +69,7 @@ const extended = {
     // BC 的 Crafting 系统会根据 baselineProperty 的键来决定保存哪些属性
     BaselineProperty: {
         Textures: [],          // 贴图数组
+        HideEmoticon: false,   // 隐藏表情图标
         HideCosplay: false,    // 隐藏 cosplay 部位
         HideFacial: false,     // 隐藏五官
         HideBody: false,       // 隐藏身体
