@@ -1176,18 +1176,18 @@ function applyStepperChange(field, delta) {
  * 与其余数值字段不同，镜射为布尔开关，不使用 prompt 输入，点击即切换
  */
 function drawMirrorRow() {
-    DrawText(L("镜射", "Mirror"), 1100, MIRROR_ROW_LABEL_Y, "White", "Gray");
+    DrawText(L("镜像", "Mirror"), 1100, MIRROR_ROW_LABEL_Y, "White", "Gray");
 
     const mirrorH = tempTextureData?.MirrorH === true;
     const mirrorV = tempTextureData?.MirrorV === true;
 
     DrawButton(MIRROR_H_BTN_X, MIRROR_ROW_Y, MIRROR_BTN_W, MIRROR_BTN_H,
         L("水平", "H-Flip"), mirrorH ? "#4CAF50" : "White", null,
-        L("水平镜射翻转图片", "Flip the image horizontally"), false);
+        L("水平镜像翻转图片", "Flip the image horizontally"), false);
 
     DrawButton(MIRROR_V_BTN_X, MIRROR_ROW_Y, MIRROR_BTN_W, MIRROR_BTN_H,
         L("垂直", "V-Flip"), mirrorV ? "#4CAF50" : "White", null,
-        L("垂直镜射翻转图片", "Flip the image vertically"), false);
+        L("垂直镜像翻转图片", "Flip the image vertically"), false);
 }
 
 /**
