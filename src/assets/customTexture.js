@@ -1215,11 +1215,24 @@ function handleMirrorRowClick() {
 /**
  * 绘制“移动”按钮：点击后切换拖拽模式（开启后可在角色预览区域用鼠标/触摸自由拖动图片）
  * 坐标固定为 (1435, 510, 150, 40)，与所有其他控件一致为手动写死坐标
+ *
+ * 悬停说明文字不使用 DrawButton 内置 tooltip（在鼠标位置绘制，长文字会被 X偏移/Y偏移 DOM 输入框遮挡），
+ * 改为在按钮右侧固定位置手动绘制，确保始终可见。
  */
 function drawMoveButton() {
     DrawButton(MOVE_BTN_X, MOVE_BTN_Y, MOVE_BTN_W, MOVE_BTN_H,
-        L("移动", "Move"), isDragMode ? "#4CAF50" : "White", null,
-        L("开启后可在左侧角色预览区域按住鼠标拖动图片", "When enabled, drag on the character preview to move the image"), false);
+        L("移动", "Move"), isDragMode ? "#4CAF50" : "White", null, null, false);
+    // 鼠标悬停时在按钮右侧绘制说明文字（分四行，避免过长遮挡按钮）
+    if (MouseIn(MOVE_BTN_X, MOVE_BTN_Y, MOVE_BTN_W, MOVE_BTN_H)) {
+        const hintX = 1770;
+        const hintY = MOVE_BTN_Y + MOVE_BTN_H / 2;
+        const lines = isChineseLang()
+            ? ["开启后可在左侧", "角色预览区域", "按住鼠标", "拖动图片"]
+            : ["When enabled,", "drag on the", "character preview", "to move the image"];
+        for (let i = 0; i < lines.length; i++) {
+            DrawText(lines[i], hintX, hintY - 22 + i * 30, "Yellow", "Black");
+        }
+    }
 }
 
 /**
