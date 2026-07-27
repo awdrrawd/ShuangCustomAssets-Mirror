@@ -77,6 +77,14 @@ export const ASSETS_CDN_FALLBACK = "https://shuang-custom-assets.netlify.app";
  */
 export const HIDE_CATEGORIES = [
     {
+        key: "HideEmoticon",
+        label: "表情图标",
+        labelEn: "Emoticon",
+        groups: [
+            "Emoticon"
+        ]
+    },
+    {
         key: "HideCosplay",
         label: "cosplay",
         labelEn: "Cosplay",
@@ -102,7 +110,7 @@ export const HIDE_CATEGORIES = [
         label: "身体",
         labelEn: "Body",
         groups: [
-            "Emoticon", "Head", "BodyUpper", "BodyLower", "Height",
+            "Head", "BodyUpper", "BodyLower", "Height",
             "BodyStyle", "Pronouns", "Nipples", "Pussy",
             "ArmsLeft", "ArmsRight", "HandsLeft", "HandsRight",
             "外观工具"
