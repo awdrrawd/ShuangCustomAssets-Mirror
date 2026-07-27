@@ -11,6 +11,11 @@
 2. Tampermonkey 会自动弹出安装界面
 3. 点击 **安装** 完成
 
+> 备用链接1 `https://shuang-custom-assets.pages.dev/loader.user.js`
+> 备用链接2 `https://shuang-custom-assets.netlify.app/loader.user.js`
+
+
+
 **方法二：手动安装**
 1. 点击这里下载脚本：[`loader.user.js`](loader.user.js)
 2. 打开 Tampermonkey 管理面板
