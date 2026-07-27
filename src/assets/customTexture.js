@@ -16,7 +16,9 @@ const DEFAULT_TEXTURE = {
     Scale: 100,
     Rotation: 0,
     Visible: true,   // 可见开关
-    Opacity: 100     // 透明度（0-100）
+    Opacity: 100,    // 透明度（0-100）
+    MirrorH: false,  // 水平镜射
+    MirrorV: false   // 垂直镜射
 };
 
 /**
@@ -44,10 +46,30 @@ let originalEditTexture = null;
 let tempPriority = 50;
 let originalOverridePriority = undefined;
 
+// === 编辑图层 - “移动”拖拽模式（任务：点击移动按钮后可在角色预览区域自由拖动图片） ===
+let isDragMode = false;     // 是否已开启拖拽模式（点击「移动」按钮切换）
+let dragActive = false;     // 当前是否正在进行一次拖拽（鼠标/触摸按住且位于角色预览区域内）
+let dragStartMouseX = 0;    // 本次拖拽开始时的鼠标 X（虚拟画布坐标）
+let dragStartMouseY = 0;    // 本次拖拽开始时的鼠标 Y
+let dragStartOffsetX = 0;   // 本次拖拽开始时的 OffsetX
+let dragStartOffsetY = 0;   // 本次拖拽开始时的 OffsetY
+
+/**
+ * 重置“移动”拖拽模式状态（进入/退出编辑图层时调用，避免状态残留到下一次编辑）
+ */
+function resetDragState() {
+    isDragMode = false;
+    dragActive = false;
+}
+
 // === CharacterRefresh 节流（防止步进按钮长按时高频刷新导致 WebGL Context Lost） ===
 let _lastTextureRefresh = 0;       // 上次刷新时间戳
 let _pendingTextureRefresh = false; // 是否有待刷新
-const TEXTURE_REFRESH_INTERVAL = 200; // 最小刷新间隔（ms），5 次/秒
+const TEXTURE_REFRESH_INTERVAL = 200;      // stepper 长按时的最小刷新间隔（ms），5 次/秒
+// “移动”拖拽时鼠标位置每帧都在变，仍用 200ms（5 次/秒）会让预览明显跟不上手，产生“卡卡的”的感觉；
+// 拖拽只是单一数值的连续变化（不像长按 stepper 会越按越快），可以放宽到更高频率而不会失控，
+// 这里用更短的间隔（约 20 次/秒）换取更跟手的拖拽手感，同时仍能避免每帧都刷新导致的性能问题
+const TEXTURE_DRAG_REFRESH_INTERVAL = 50;
 
 // === 顶部状态提示（导入/导出等结果，显示在贴图管理页 1505,890） ===
 let statusMessage = null;      // { text: string, color: string }
@@ -181,14 +203,20 @@ function updateHideArray(item) {
     return needsRefresh;
 }
 
-// 输入框 ID
-const INPUT_URL = "CustomTextureURLInput";
+// 数值字段标识符（X偏移/Y偏移/缩放/旋转/图层优先级仍为纯 canvas 绘制，
+// 仅用于 stepperPress 长按状态追踪；透明度已改为真实 DOM 滑桿，见 OPACITY_SLIDER_ID）
 const INPUT_OFFSET_X = "CustomTextureOffsetXInput";
 const INPUT_OFFSET_Y = "CustomTextureOffsetYInput";
 const INPUT_SCALE = "CustomTextureScaleInput";
 const INPUT_ROTATION = "CustomTextureRotationInput";
 const INPUT_OPACITY = "CustomTextureOpacityInput";
 const INPUT_PRIORITY = "CustomTexturePriorityInput";
+
+// === 真实 DOM 元素 ID（贴图网址输入框 + 透明度拖动滑桿）===
+// 二者都会遮挡其下方 canvas 绘制的内容，因此仅在编辑图层时定位到对应坐标，
+// 其余时间（列表页等）统一移出画面外（见 positionEditPanelInputs）
+const URL_INPUT_ID = "ShuangTextureUrlInput";
+const OPACITY_SLIDER_ID = "ShuangTextureOpacitySlider";
 
 // === 步进按钮（+/-）配置 ===
 // 在每个数值输入框两侧放置加减按钮，支持长按加速
@@ -199,15 +227,31 @@ const STEPPER_PLUS_X = 1380;    // 加号按钮 X 坐标
 const STEPPER_INPUT_X = 1265;   // 输入框 X 坐标（位于两按钮之间）
 const STEPPER_INPUT_W = 110;    // 输入框容器宽度
 
-// 数值字段的步进配置（顺序对应 OffsetX/Y, Scale, Rotation, Opacity）
+// 数值字段的步进配置（顺序对应 OffsetX/Y, 缩放, 旋转, 透明度, 优先级）
+// 注意：以下坐标均为手动写死（非动态排列）。“镜射”整行现位于 Y偏移与缩放% 之间，
+// 缩放/旋转 两个字段的 y / labelY 因此下移 50px，透明度/图层优先级 的 y 维持不变
 const STEPPER_FIELDS = [
     { id: INPUT_OFFSET_X, y: 485, labelCn: "X偏移",   labelEn: "X Offset",   labelY: 505, prop: "OffsetX",  def: 1,   min: null, max: null },
     { id: INPUT_OFFSET_Y, y: 535, labelCn: "Y偏移",   labelEn: "Y Offset",   labelY: 555, prop: "OffsetY",  def: 1,   min: null, max: null },
-    { id: INPUT_SCALE,    y: 585, labelCn: "缩放%",   labelEn: "Scale %",    labelY: 605, prop: "Scale",    def: 100, min: null, max: null },
-    { id: INPUT_ROTATION, y: 635, labelCn: "旋转%",   labelEn: "Rotation %",  labelY: 655, prop: "Rotation", def: 0,   min: null, max: null },
-    { id: INPUT_OPACITY,  y: 685, labelCn: "透明度%", labelEn: "Opacity %",  labelY: 705, prop: "Opacity",  def: 100, min: 0,    max: 100 },
-    { id: INPUT_PRIORITY, y: 735, labelCn: "图层优先级",  labelEn: "Layer Priority",   labelY: 755, prop: null,      def: 50,  min: -99,  max: 99 }
+    { id: INPUT_SCALE,    y: 635, labelCn: "缩放%",   labelEn: "Scale %",    labelY: 655, prop: "Scale",    def: 100, min: null, max: null },
+    { id: INPUT_ROTATION, y: 685, labelCn: "旋转%",   labelEn: "Rotation %",  labelY: 705, prop: "Rotation", def: 0,   min: null, max: null },
+    { id: INPUT_OPACITY,  y: 735, labelCn: "透明度%", labelEn: "Opacity %",  labelY: 755, prop: "Opacity",  def: 100, min: 0,    max: 100 },
+    { id: INPUT_PRIORITY, y: 785, labelCn: "图层优先级",  labelEn: "Layer Priority",   labelY: 805, prop: null,      def: 50,  min: -99,  max: 99 }
 ];
+
+// === 镜射（水平/垂直）：现移至“Y偏移”与“缩放%”两行之间 ===
+const MIRROR_ROW_Y = 585;          // 镜射行 Y 坐标（Y偏移 535 与 缩放% 635 的正中间）
+const MIRROR_ROW_LABEL_Y = 605;    // 镜射行文字标签 Y 坐标
+const MIRROR_H_BTN_X = 1220;       // 水平镜射按钮 X 坐标（复用步进按钮左侧列位置）
+const MIRROR_V_BTN_X = 1330;       // 垂直镜射按钮 X 坐标
+const MIRROR_BTN_W = 90;
+const MIRROR_BTN_H = 40;
+
+// === “移动”拖拽模式按钮：点击后可在角色预览区域用鼠标/触摸自由拖动图片位置 ===
+const MOVE_BTN_X = 1435;
+const MOVE_BTN_Y = 510;
+const MOVE_BTN_W = 150;
+const MOVE_BTN_H = 40;
 
 // 长按步进状态跟踪
 const stepperPress = {
@@ -309,7 +353,12 @@ const extended = {
             currentListPage = 0;
             currentView = "list";
             _pendingTextureRefresh = false;
-            [INPUT_URL, INPUT_OFFSET_X, INPUT_OFFSET_Y, INPUT_SCALE, INPUT_ROTATION, INPUT_OPACITY, INPUT_PRIORITY].forEach(id => ElementRemove(id));
+            resetDragState();
+
+            // 贴图网址输入框 / 透明度滑桿：整个对话框期间复用同一批 DOM 元素，进入时创建（幂等），
+            // 初始移出画面外，只有进入「编辑图层」面板时才会被定位到可见区域
+            createEditPanelDomInputs();
+            positionEditPanelInputs(false);
         },
 
         Draw: (data, originalFunction) => {
@@ -326,6 +375,9 @@ const extended = {
             } else {
                 drawTextureListMain(item);
             }
+
+            // 贴图网址输入框 / 透明度滑桿：仅在编辑图层面板时可见，其余页面统一移出画面外
+            positionEditPanelInputs(currentEditTexture >= 0);
         },
 
         Click: (data, originalFunction) => {
@@ -370,7 +422,10 @@ const extended = {
             originalOverridePriority = undefined;
             currentListPage = 0;
             currentView = "list";
-            [INPUT_URL, INPUT_OFFSET_X, INPUT_OFFSET_Y, INPUT_SCALE, INPUT_ROTATION, INPUT_OPACITY, INPUT_PRIORITY].forEach(id => ElementRemove(id));
+            resetDragState();
+
+            // 道具对话框完全关闭，真正移除贴图网址输入框 / 透明度滑桿这两个 DOM 元素
+            removeEditPanelInputs();
         },
 
         // 绘制每个图层
@@ -410,7 +465,7 @@ const extended = {
             // 域名警告处理
             const warnEnabled = getDomainWarningEnabled();
 
-            let imageUrl, offsetX, offsetY, scale, rotation, displayOpacity;
+            let imageUrl, offsetX, offsetY, scale, rotation, displayOpacity, mirrorH, mirrorV;
 
             if (warnEnabled && !isDomainInWhitelist(texture.TextureURL)) {
                 // 不可信域名：使用固定参数显示警告图片
@@ -420,6 +475,8 @@ const extended = {
                 scale = 16 / 100;
                 rotation = 0;
                 displayOpacity = 1.0;
+                mirrorH = false;
+                mirrorV = false;
             } else if (!isUrlAllowed(texture.TextureURL)) {
                 // 域不可信提示关闭（或不限制模式）：跳过渲染
                 return;
@@ -431,6 +488,8 @@ const extended = {
                 scale = (texture.Scale || 100) / 100;
                 rotation = texture.Rotation || 0;
                 displayOpacity = Math.max(0, Math.min(100, texture.Opacity ?? 100)) / 100;
+                mirrorH = texture.MirrorH === true;
+                mirrorV = texture.MirrorV === true;
             }
 
             // 使用 CORS 安全加载器：仅渲染服务器正确返回 Access-Control-Allow-Origin 的图片，
@@ -455,7 +514,7 @@ const extended = {
             // 旧 canvas 永远不释放，累积导致 GPU 内存耗尽 -> WebGL Context Lost
             const layerCanvasKey = `_canvas_${layerIndex}`;
             const layerParamsKey = `_params_${layerIndex}`;
-            const currentParams = `${imageUrl}_${width}_${height}_${rotation}_${displayOpacity}`;
+            const currentParams = `${imageUrl}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}`;
 
             let tempCanvas = data.PersistentData?.[layerCanvasKey];
 
@@ -480,8 +539,9 @@ const extended = {
                 ctx.globalAlpha = displayOpacity;
                 ctx.translate(bboxWidth / 2, bboxHeight / 2);
                 ctx.rotate(rad);
-                ctx.translate(-width / 2, -height / 2);
-                ctx.drawImage(img, 0, 0, width, height);
+                // 镜射：以图片中心为轴翻转，翻转后用负偏移绘制，等价于 translate(-width/2,-height/2) 再 drawImage(0,0,...)
+                ctx.scale(mirrorH ? -1 : 1, mirrorV ? -1 : 1);
+                ctx.drawImage(img, -width / 2, -height / 2, width, height);
                 ctx.restore();
                 data.PersistentData[layerParamsKey] = currentParams;
             }
@@ -592,7 +652,7 @@ function drawHideSettings(item) {
             L(`该分类包含 ${cat.groups.length} 个部位组`, `This category covers ${cat.groups.length} groups`), false);
         // 与列表页贴图可见开关保持一致的显示/隐藏配色
         DrawButton(1620, y, 100, 40, isHidden ? L("隐藏", "Hidden") : L("显示", "Shown"),
-            isHidden ? "#666666" : "#4ba055",
+            isHidden ? "#666666" : "#4CAF50",
             null, L(`点击切换是否隐藏「${catLabel}」`, `Toggle hiding "${catLabel}"`), false);
     }
 
@@ -674,7 +734,7 @@ function drawTextureListMain(item) {
         // 可见开关
         const isVisible = texture?.Visible !== false;
         DrawButton(1620, y, 100, 40, isVisible ? L("显示", "Shown") : L("隐藏", "Hidden"),
-            isVisible ? "#4ba055" : "#666666", null,
+            isVisible ? "#4CAF50" : "#666666", null,
             L("点击切换该图层显示/隐藏", "Toggle this layer's visibility"), false);
 
         DrawButton(1740, y, 100, 40, L("编辑", "Edit"), "White", null,
@@ -711,8 +771,8 @@ function drawTextureListMain(item) {
 
     // 导入导出按钮
     const ioBtnY = btnY + 120;
-    DrawButton(1170, ioBtnY, 200, 50, L("导出配置", "Export"), "#4CAF50", "#66BB6A", false,
-        L("将当前配置复制到剪贴板", "Copy current config to clipboard"));
+    DrawButton(1170, ioBtnY, 200, 50, L("导出配置", "Export"), "#4CAF50", null,
+        L("将当前配置复制到剪贴板", "Copy current config to clipboard"), false);
     DrawButton(1390, ioBtnY, 200, 50, L("覆盖导入", "Import (Replace)"), "#28639A", null,
         L("用剪贴板配置覆盖当前所有图层", "Replace all layers with clipboard config"), false);
     DrawButton(1610, ioBtnY, 200, 50, L("追加导入", "Import (Append)"), "#28639A", null,
@@ -769,6 +829,7 @@ function handleTextureListClick(item, data) {
             if (!data.PersistentData) data.PersistentData = {};
             data.PersistentData._originalTexture = { ...textures[i] };
             createEditInputs(textures[i]);
+            resetDragState();
             return;
         }
         // 信任按钮
@@ -794,6 +855,7 @@ function handleTextureListClick(item, data) {
             if (!data.PersistentData) data.PersistentData = {};
             data.PersistentData._originalTexture = { ...newTexture };
             createEditInputs(newTexture);
+            resetDragState();
             return;
         }
     }
@@ -862,10 +924,14 @@ function handleTextureListClick(item, data) {
  */
 function exportConfig(item) {
     const textures = item.Property?.Textures || [];
+    const overridePriority = (item.Property?.OverridePriority && typeof item.Property.OverridePriority === "object")
+        ? item.Property.OverridePriority
+        : {};
     const config = {
         type: "ShuangCustomAssets",
-        version: 4,
+        version: 5,
         textures: textures,
+        overridePriority: overridePriority, // 图层优先级（键为 LayerN，值为 -99~99）
         hideCosplay: item.Property?.HideCosplay === true,
         hideFacial: item.Property?.HideFacial === true,
         hideBody: item.Property?.HideBody === true,
@@ -894,6 +960,26 @@ function exportConfig(item) {
 }
 
 /**
+ * 校验并清理图层优先级对象（overridePriority）
+ * 只保留合法的 LayerN 键（索引需 < layerCount）及 -99~99 范围内的数值
+ * @param {*} raw - 待校验的原始对象
+ * @param {number} layerCount - 有效图层数量上限
+ * @returns {Object<string, number>}
+ */
+function sanitizePriorityMap(raw, layerCount) {
+    const result = {};
+    if (!raw || typeof raw !== "object") return result;
+    for (const key in raw) {
+        const idx = LAYER_NAMES.indexOf(key);
+        if (idx === -1 || idx >= layerCount) continue;
+        const val = parseInt(raw[key]);
+        if (isNaN(val)) continue;
+        result[key] = Math.max(-99, Math.min(99, val));
+    }
+    return result;
+}
+
+/**
  * 从剪贴板导入配置
  * @param {Object} item - 道具对象
  * @param {"overwrite"|"append"} mode - 导入模式：overwrite=覆盖导入，append=追加导入
@@ -917,7 +1003,9 @@ function importConfig(item, mode) {
                 Scale: parseInt(t.Scale) || 100,
                 Rotation: parseInt(t.Rotation) || 0,
                 Visible: t.Visible !== false,
-                Opacity: Math.max(0, Math.min(100, parseInt(t.Opacity) || 100))
+                Opacity: Math.max(0, Math.min(100, parseInt(t.Opacity) || 100)),
+                MirrorH: t.MirrorH === true,
+                MirrorV: t.MirrorV === true
             }));
             
             if (!item.Property) item.Property = { ...DEFAULT_PROPS };
@@ -932,6 +1020,21 @@ function importConfig(item, mode) {
                 }
                 item.Property.Textures = [...item.Property.Textures, ...validTextures];
                 // 追加模式不修改隐藏开关
+
+                // 图层优先级：导入的 LayerN 键需按追加偏移量重新映射（如 Layer1 -> Layer(currentCount+1)）
+                const importedPriority = sanitizePriorityMap(config.overridePriority, validTextures.length);
+                const shiftedPriority = {};
+                for (const key in importedPriority) {
+                    const idx = LAYER_NAMES.indexOf(key);
+                    const newIdx = idx + currentCount;
+                    if (newIdx < MAX_TEXTURE_COUNT) shiftedPriority[LAYER_NAMES[newIdx]] = importedPriority[key];
+                }
+                if (Object.keys(shiftedPriority).length > 0) {
+                    if (typeof item.Property.OverridePriority !== "object" || item.Property.OverridePriority === null) {
+                        item.Property.OverridePriority = {};
+                    }
+                    Object.assign(item.Property.OverridePriority, shiftedPriority);
+                }
             } else {
                 // 覆盖导入：用剪贴板内容完全替换
                 if (validTextures.length > MAX_TEXTURE_COUNT) {
@@ -941,6 +1044,14 @@ function importConfig(item, mode) {
                 // 覆盖模式同步导入隐藏分类开关（兼容旧版配置：无该字段时默认 false）
                 for (const cat of HIDE_CATEGORIES) {
                     item.Property[cat.key] = config[cat.key.charAt(0).toLowerCase() + cat.key.slice(1)] === true;
+                }
+
+                // 图层优先级：覆盖模式直接用导入内容替换（兼容旧版配置：无该字段时清空）
+                const importedPriority = sanitizePriorityMap(config.overridePriority, validTextures.length);
+                if (Object.keys(importedPriority).length > 0) {
+                    item.Property.OverridePriority = importedPriority;
+                } else {
+                    delete item.Property.OverridePriority;
                 }
             }
             
@@ -996,20 +1107,266 @@ function setupStepperListeners() {
     });
 }
 
+// 任务4：编辑图层的 6 个数值字段（X偏移/Y偏移/缩放/旋转/透明度/图层优先级）
+// 原先用 DOM <input> 显示与编辑，DOM 元素会拦截鼠标事件，导致其上方绘制的 canvas 悬停说明文字被遮住、永远不会触发。
+// 现改为纯 canvas 绘制数值 + 点击弹出 prompt() 输入，数值来源改为 tempTextureData / tempPriority。
+// 是否有字段刚被修改（用于驱动 drawTextureEditPanel 同步与节流刷新）
+let _fieldsDirty = false;
+
 /**
- * 步进按钮：将变更应用到输入框
+ * 读取字段当前值（图层优先级取 tempPriority，其余取 tempTextureData 对应属性）
+ * @param {object} field - STEPPER_FIELDS 中的字段配置
+ * @returns {number}
+ */
+function getFieldValue(field) {
+    if (field.prop === null) return tempPriority;
+    const v = tempTextureData ? tempTextureData[field.prop] : undefined;
+    return typeof v === "number" && !isNaN(v) ? v : field.def;
+}
+
+/**
+ * 写入字段值（自动裁剪到 min/max 范围），并标记为已变更
+ * @param {object} field - STEPPER_FIELDS 中的字段配置
+ * @param {number} value - 新值
+ */
+function setFieldValue(field, value) {
+    if (isNaN(value)) value = field.def;
+    if (field.min !== null) value = Math.max(field.min, value);
+    if (field.max !== null) value = Math.min(field.max, value);
+
+    if (field.prop === null) {
+        if (tempPriority !== value) {
+            tempPriority = value;
+            _fieldsDirty = true;
+        }
+    } else if (tempTextureData) {
+        if (tempTextureData[field.prop] !== value) {
+            tempTextureData[field.prop] = value;
+            _fieldsDirty = true;
+        }
+    }
+}
+
+/**
+ * 步进按钮：将变更应用到字段
  * @param {object} field - STEPPER_FIELDS 中的字段配置
  * @param {number} delta - 变更量（正负整数）
  */
 function applyStepperChange(field, delta) {
-    const input = document.getElementById(field.id);
-    if (!input) return;
-    let value = parseInt(input.value);
-    if (isNaN(value)) value = field.def;
-    value += delta;
-    if (field.min !== null) value = Math.max(field.min, value);
-    if (field.max !== null) value = Math.min(field.max, value);
-    input.value = String(value);
+    setFieldValue(field, getFieldValue(field) + delta);
+}
+
+/**
+ * 绘制数值字段的显示框（canvas 按钮，带悬停说明；点击弹出 prompt 直接输入数值）
+ * @param {object} field - STEPPER_FIELDS 中的字段配置
+ */
+function drawFieldValueBox(field) {
+    const value = getFieldValue(field);
+    const label = L(field.labelCn, field.labelEn);
+    const rangeHint = (field.min !== null && field.max !== null) ? ` (${field.min}~${field.max})` : "";
+    DrawButton(STEPPER_INPUT_X, field.y, STEPPER_INPUT_W, 40, String(value), "White", null,
+        L(`点击直接输入${label}的数值${rangeHint}`, `Click to type the ${label} value${rangeHint}`), false);
+}
+
+/**
+ * 处理数值字段显示框的点击：弹出 prompt 供玩家直接输入数值
+ * @returns {boolean} 是否命中并处理了某个字段
+ */
+function handleFieldValueBoxClick() {
+    for (const field of STEPPER_FIELDS) {
+        // 透明度已改为可拖动的 DOM 滑桿（见 OPACITY_SLIDER_ID），不再绘制 canvas 数值框，故跳过
+        if (field.id === INPUT_OPACITY) continue;
+        if (MouseIn(STEPPER_INPUT_X, field.y, STEPPER_INPUT_W, 40)) {
+            const label = L(field.labelCn, field.labelEn);
+            const input = prompt(L(`请输入${label}的数值`, `Enter the ${label} value`), String(getFieldValue(field)));
+            if (input !== null && input.trim() !== "") {
+                setFieldValue(field, parseInt(input));
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * 绘制“镜射”行（紧跟在“旋转”字段下方），右侧两个切换按钮：水平 / 垂直
+ * 与其余数值字段不同，镜射为布尔开关，不使用 prompt 输入，点击即切换
+ */
+function drawMirrorRow() {
+    DrawText(L("镜射", "Mirror"), 1100, MIRROR_ROW_LABEL_Y, "White", "Gray");
+
+    const mirrorH = tempTextureData?.MirrorH === true;
+    const mirrorV = tempTextureData?.MirrorV === true;
+
+    DrawButton(MIRROR_H_BTN_X, MIRROR_ROW_Y, MIRROR_BTN_W, MIRROR_BTN_H,
+        L("水平", "H-Flip"), mirrorH ? "#4CAF50" : "White", null,
+        L("水平镜射翻转图片", "Flip the image horizontally"), false);
+
+    DrawButton(MIRROR_V_BTN_X, MIRROR_ROW_Y, MIRROR_BTN_W, MIRROR_BTN_H,
+        L("垂直", "V-Flip"), mirrorV ? "#4CAF50" : "White", null,
+        L("垂直镜射翻转图片", "Flip the image vertically"), false);
+}
+
+/**
+ * 处理“镜射”行的点击：切换水平/垂直镜射开关
+ * @returns {boolean} 是否命中并处理了某个按钮
+ */
+function handleMirrorRowClick() {
+    if (!tempTextureData) return false;
+
+    if (MouseIn(MIRROR_H_BTN_X, MIRROR_ROW_Y, MIRROR_BTN_W, MIRROR_BTN_H)) {
+        tempTextureData.MirrorH = !(tempTextureData.MirrorH === true);
+        _fieldsDirty = true;
+        return true;
+    }
+
+    if (MouseIn(MIRROR_V_BTN_X, MIRROR_ROW_Y, MIRROR_BTN_W, MIRROR_BTN_H)) {
+        tempTextureData.MirrorV = !(tempTextureData.MirrorV === true);
+        _fieldsDirty = true;
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * 绘制“移动”按钮：点击后切换拖拽模式（开启后可在角色预览区域用鼠标/触摸自由拖动图片）
+ * 坐标固定为 (1435, 510, 150, 40)，与所有其他控件一致为手动写死坐标
+ */
+function drawMoveButton() {
+    DrawButton(MOVE_BTN_X, MOVE_BTN_Y, MOVE_BTN_W, MOVE_BTN_H,
+        L("移动", "Move"), isDragMode ? "#4CAF50" : "White", null,
+        L("开启后可在左侧角色预览区域按住鼠标拖动图片", "When enabled, drag on the character preview to move the image"), false);
+}
+
+/**
+ * 处理“移动”按钮点击：切换拖拽模式开关
+ * @returns {boolean} 是否命中并处理了该按钮
+ */
+function handleMoveButtonClick() {
+    if (!MouseIn(MOVE_BTN_X, MOVE_BTN_Y, MOVE_BTN_W, MOVE_BTN_H)) return false;
+    isDragMode = !isDragMode;
+    dragActive = false;
+    return true;
+}
+
+/**
+ * 每帧检测拖拽模式下的鼠标/触摸状态，实时更新 OffsetX/OffsetY
+ * 复用 setupStepperListeners() 中已有的全局 _pointerDown 指针状态，无需额外注册事件监听器
+ * 拖动范围限制在角色预览区域（虚拟画布坐标 0~1000, 0~1000），避免与右侧功能面板冲突
+ */
+function updateDragMove() {
+    if (!isDragMode || !tempTextureData) {
+        dragActive = false;
+        return;
+    }
+
+    const inPreviewArea = MouseX >= 0 && MouseX <= 1000 && MouseY >= 0 && MouseY <= 1000;
+
+    if (!_pointerDown || !inPreviewArea) {
+        dragActive = false;
+        return;
+    }
+
+    if (!dragActive) {
+        // 开始新的一次拖拽：记录起始鼠标位置与起始偏移量
+        dragActive = true;
+        dragStartMouseX = MouseX;
+        dragStartMouseY = MouseY;
+        dragStartOffsetX = parseInt(tempTextureData.OffsetX) || 0;
+        dragStartOffsetY = parseInt(tempTextureData.OffsetY) || 0;
+        return;
+    }
+
+    // 持续拖拽中：按鼠标位移量实时更新偏移
+    const newOffsetX = Math.round(dragStartOffsetX + (MouseX - dragStartMouseX));
+    const newOffsetY = Math.round(dragStartOffsetY + (MouseY - dragStartMouseY));
+    if (tempTextureData.OffsetX !== newOffsetX || tempTextureData.OffsetY !== newOffsetY) {
+        tempTextureData.OffsetX = newOffsetX;
+        tempTextureData.OffsetY = newOffsetY;
+        _fieldsDirty = true;
+    }
+}
+
+
+const URL_BOX_X = 1220;
+const URL_BOX_Y = 435;
+const URL_BOX_W = 490;
+const URL_BOX_H = 40;
+
+/**
+ * 创建编辑面板用到的两个真实 DOM 元素（贴图网址输入框 + 透明度滑桿），仅创建一次（幂等）。
+ * 应在道具 Load 时调用一次，之后整个对话框生命周期内复用同一批元素，
+ * 通过 positionEditPanelInputs() 控制显示/隐藏，直到 Exit 时才真正移除。
+ *
+ * 贴图网址：原本是 canvas 按钮 + 点击弹出 prompt() 输入，现改为可直接打字的 <input type="text">。
+ * 透明度：原本是数值框 + 左右 +/- 按钮，现改为可任意拖动的 <input type="range">（0~100）。
+ */
+function createEditPanelDomInputs() {
+    if (!document.getElementById(URL_INPUT_ID)) {
+        const input = ElementCreateInput(URL_INPUT_ID, "text", "", 1000);
+        input.placeholder = L("请输入贴图网址（需以 https:// 开头）", "Enter image URL (must start with https://)");
+        input.addEventListener("input", () => {
+            if (!tempTextureData) return;
+            const newUrl = input.value.trim();
+            if (tempTextureData.TextureURL !== newUrl) {
+                tempTextureData.TextureURL = newUrl;
+                _fieldsDirty = true;
+            }
+        });
+    }
+
+    if (!document.getElementById(OPACITY_SLIDER_ID)) {
+        const slider = ElementCreateRangeInput(OPACITY_SLIDER_ID, 100, 0, 100, 1);
+        slider.addEventListener("input", () => {
+            if (!tempTextureData) return;
+            const v = Math.max(0, Math.min(100, parseInt(slider.value, 10) || 0));
+            if (tempTextureData.Opacity !== v) {
+                tempTextureData.Opacity = v;
+                _fieldsDirty = true;
+            }
+        });
+    }
+}
+
+/**
+ * 每帧定位（或移出画面）贴图网址输入框与透明度滑桿
+ * @param {boolean} visible - 是否正在编辑某个图层（currentEditTexture >= 0）
+ */
+function positionEditPanelInputs(visible) {
+    if (!visible) {
+        // 移出可视画面外，避免遮挡列表页 / 隐藏设置页等其他 canvas 内容
+        ElementPosition(URL_INPUT_ID, -999, -999, 0, 0);
+        ElementPosition(OPACITY_SLIDER_ID, -999, -999, 0, 0);
+        return;
+    }
+
+    // 贴图网址输入框：覆盖原本 canvas 按钮所在的区域
+    ElementPosition(URL_INPUT_ID, URL_BOX_X + URL_BOX_W / 2, URL_BOX_Y + URL_BOX_H / 2, URL_BOX_W, URL_BOX_H);
+
+    // 透明度滑桿：覆盖原本「-按钮 + 数值框 + +按钮」三者合计的整段区域，横跨拖动范围更大、更好操作
+    const opacityField = STEPPER_FIELDS.find(f => f.id === INPUT_OPACITY);
+    const sliderW = (STEPPER_PLUS_X + STEPPER_BTN_W) - STEPPER_MINUS_X;
+    const sliderCenterX = STEPPER_MINUS_X + sliderW / 2;
+    const sliderCenterY = opacityField.y + STEPPER_BTN_H / 2;
+    ElementPosition(OPACITY_SLIDER_ID, sliderCenterX, sliderCenterY, sliderW, STEPPER_BTN_H);
+}
+
+/**
+ * 移除贴图网址输入框与透明度滑桿（道具对话框完全关闭时调用）
+ */
+function removeEditPanelInputs() {
+    ElementRemove(URL_INPUT_ID);
+    ElementRemove(OPACITY_SLIDER_ID);
+}
+
+/**
+ * 绘制透明度行的文字标签（数值直接显示在标签文字中，滑桿本体是真实 DOM 元素，由 positionEditPanelInputs 定位）
+ */
+function drawOpacityLabel() {
+    const opacityField = STEPPER_FIELDS.find(f => f.id === INPUT_OPACITY);
+    const value = getFieldValue(opacityField);
+    DrawText(`${L("透明度", "Opacity")} ${value}%`, 1100, opacityField.labelY, "White", "Gray");
 }
 
 /**
@@ -1027,6 +1384,8 @@ function updateSteppers() {
     let activeField = null;
     let activeDirection = 0;
     for (const field of STEPPER_FIELDS) {
+        // 透明度已改为 DOM 滑桿，不再绘制 +/- 步进按钮，故跳过
+        if (field.id === INPUT_OPACITY) continue;
         if (MouseIn(STEPPER_MINUS_X, field.y, STEPPER_BTN_W, STEPPER_BTN_H)) {
             activeField = field;
             activeDirection = -1;
@@ -1084,39 +1443,14 @@ function drawStepperButton(x, y, icon) {
 }
 
 /**
- * 创建编辑输入框
+ * 初始化编辑面板状态
+ * X偏移/Y偏移/缩放/旋转/图层优先级：仍为 canvas 绘制 + 点击 prompt 输入，数值来源为 tempTextureData / tempPriority
+ * 贴图网址 / 透明度：改为真实 DOM 元素（<input type="text"> / <input type="range">），
+ * 这里需要把它们的显示值同步为当前图层的数据，因为 DOM 元素本身在整个对话框期间是复用的
+ * （调用方已在调用本函数前将 tempTextureData 设为当前图层的数据副本）
  */
 function createEditInputs(texture) {
-    let input = ElementCreateInput(INPUT_URL, "text", texture.TextureURL || "", "1000");
-    if (input) {
-        input.setAttribute("placeholder", "https://...");
-        input.style.width = "350px";
-    }
-    ElementPositionFixed(INPUT_URL, 1220, 435, 490, 40);
-
-    input = ElementCreateInput(INPUT_OFFSET_X, "number", String(texture.OffsetX ?? 1), "10");
-    if (input) input.style.width = "80px";
-    ElementPositionFixed(INPUT_OFFSET_X, STEPPER_INPUT_X, 485, STEPPER_INPUT_W, 40);
-
-    input = ElementCreateInput(INPUT_OFFSET_Y, "number", String(texture.OffsetY ?? 1), "10");
-    if (input) input.style.width = "80px";
-    ElementPositionFixed(INPUT_OFFSET_Y, STEPPER_INPUT_X, 535, STEPPER_INPUT_W, 40);
-
-    input = ElementCreateInput(INPUT_SCALE, "number", String(texture.Scale || 100), "10");
-    if (input) input.style.width = "80px";
-    ElementPositionFixed(INPUT_SCALE, STEPPER_INPUT_X, 585, STEPPER_INPUT_W, 40);
-
-    input = ElementCreateInput(INPUT_ROTATION, "number", String(texture.Rotation || 0), "10");
-    if (input) input.style.width = "80px";
-    ElementPositionFixed(INPUT_ROTATION, STEPPER_INPUT_X, 635, STEPPER_INPUT_W, 40);
-
-    input = ElementCreateInput(INPUT_OPACITY, "number", String(texture.Opacity ?? 100), "10");
-    if (input) {
-        input.style.width = "80px";
-        input.min = "0";
-        input.max = "100";
-    }
-    ElementPositionFixed(INPUT_OPACITY, STEPPER_INPUT_X, 685, STEPPER_INPUT_W, 40);
+    _fieldsDirty = false;
 
     // 图层优先级：读取 item.Property.OverridePriority，与 BC 原生 Layering 界面同步
     const item = DialogFocusItem;
@@ -1131,13 +1465,16 @@ function createEditInputs(texture) {
     tempPriority = priorityValue;
     originalOverridePriority = op ? JSON.parse(JSON.stringify(op)) : undefined;
 
-    input = ElementCreateInput(INPUT_PRIORITY, "number", String(priorityValue), "10");
-    if (input) {
-        input.style.width = "80px";
-        input.min = "-99";
-        input.max = "99";
+    // 贴图网址输入框：回填当前图层的网址（元素在 Load 时已创建，此处只需要设置显示值）
+    const urlInput = /** @type {HTMLInputElement|null} */ (document.getElementById(URL_INPUT_ID));
+    if (urlInput) urlInput.value = tempTextureData?.TextureURL || "";
+
+    // 透明度滑桿：回填当前图层的透明度
+    const opacitySlider = /** @type {HTMLInputElement|null} */ (document.getElementById(OPACITY_SLIDER_ID));
+    if (opacitySlider) {
+        const opacityField = STEPPER_FIELDS.find(f => f.id === INPUT_OPACITY);
+        opacitySlider.value = String(getFieldValue(opacityField));
     }
-    ElementPositionFixed(INPUT_PRIORITY, STEPPER_INPUT_X, 735, STEPPER_INPUT_W, 40);
 }
 
 /**
@@ -1178,42 +1515,31 @@ function drawTextureEditPanel(item, textureIndex, data) {
     // 放在最前面：先应用步进变更，再由下方的 tempTextureData 检测检测变更并刷新预览
     setupStepperListeners();
     updateSteppers();
+    // “移动”拖拽模式：每帧检测鼠标/触摸拖拽状态，实时更新 OffsetX/OffsetY
+    updateDragMove();
 
-    const urlInput = document.getElementById(INPUT_URL);
-    const offsetXInput = document.getElementById(INPUT_OFFSET_X);
-    const offsetYInput = document.getElementById(INPUT_OFFSET_Y);
-    const scaleInput = document.getElementById(INPUT_SCALE);
-    const rotationInput = document.getElementById(INPUT_ROTATION);
-    const opacityInput = document.getElementById(INPUT_OPACITY);
-    
     if (tempTextureData) {
-        const newUrl = urlInput?.value?.trim() || "";
-        const newOffsetX = parseInt(offsetXInput?.value) || 0;
-        const newOffsetY = parseInt(offsetYInput?.value) || 0;
-        const newScale = parseInt(scaleInput?.value) || 100;
-        const newRotation = parseInt(rotationInput?.value) || 0;
-        const newOpacity = Math.max(0, Math.min(100, parseInt(opacityInput?.value) || 100));
-        
-        if (tempTextureData.TextureURL !== newUrl ||
-            tempTextureData.OffsetX !== newOffsetX ||
-            tempTextureData.OffsetY !== newOffsetY ||
-            tempTextureData.Scale !== newScale ||
-            tempTextureData.Rotation !== newRotation ||
-            tempTextureData.Opacity !== newOpacity) {
-            
-            const urlChanged = tempTextureData.TextureURL !== newUrl;
-            
-            tempTextureData.TextureURL = newUrl;
-            tempTextureData.OffsetX = newOffsetX;
-            tempTextureData.OffsetY = newOffsetY;
-            tempTextureData.Scale = newScale;
-            tempTextureData.Rotation = newRotation;
-            tempTextureData.Opacity = newOpacity;
-            
+        // X偏移/Y偏移/缩放/旋转/透明度/图层优先级/贴图网址：均由 stepper 按钮或 prompt 点击
+        // 直接写入 tempTextureData / tempPriority，并将 _fieldsDirty 置为 true，这里统一同步
+        if (_fieldsDirty) {
+            _fieldsDirty = false;
+
             if (!item.Property) item.Property = { Textures: [] };
             if (!item.Property.Textures) item.Property.Textures = [];
+
+            const previousUrl = item.Property.Textures[textureIndex]?.TextureURL || "";
+            const newUrl = tempTextureData.TextureURL || "";
+            const urlChanged = previousUrl !== newUrl;
+
             item.Property.Textures[textureIndex] = { ...tempTextureData };
-            
+
+            // 图层优先级：写入 item.Property.OverridePriority，与 BC 原生 Layering 界面同步
+            const layerName = LAYER_NAMES[textureIndex];
+            if (typeof item.Property.OverridePriority !== "object" || item.Property.OverridePriority === null) {
+                item.Property.OverridePriority = {};
+            }
+            item.Property.OverridePriority[layerName] = tempPriority;
+
             // 标记需要刷新（不直接调用 CharacterRefresh，由下方节流逻辑统一处理）
             _pendingTextureRefresh = true;
 
@@ -1230,29 +1556,14 @@ function drawTextureEditPanel(item, textureIndex, data) {
             }
         }
 
-        // 优先级变更检测：写入 item.Property.OverridePriority，与 BC 原生 Layering 界面同步
-        const priorityInput = document.getElementById(INPUT_PRIORITY);
-        if (priorityInput) {
-            const parsedPriority = parseInt(priorityInput.value);
-            const newPriority = Math.max(-99, Math.min(99, isNaN(parsedPriority) ? 50 : parsedPriority));
-            if (newPriority !== tempPriority) {
-                tempPriority = newPriority;
-                if (!item.Property) item.Property = {};
-                const layerName = LAYER_NAMES[textureIndex];
-                // 将数字形式转为对象形式，支持逐层设置
-                if (typeof item.Property.OverridePriority !== "object" || item.Property.OverridePriority === null) {
-                    item.Property.OverridePriority = {};
-                }
-                item.Property.OverridePriority[layerName] = newPriority;
-                _pendingTextureRefresh = true;
-            }
-        }
-
         // 节流刷新：限制 CharacterRefresh 调用频率
         // GLDraw2DCanvas hook 已修复 WebGL 纹理泄漏，可安全进行实时预览
+        // 拖拽移动中使用更短的间隔（TEXTURE_DRAG_REFRESH_INTERVAL），让预览更跟手；
+        // 其余情况（如 stepper 长按）维持原本较保守的间隔，避免长按加速时刷新过于频繁
         if (_pendingTextureRefresh) {
             const now = Date.now();
-            if (now - _lastTextureRefresh >= TEXTURE_REFRESH_INTERVAL) {
+            const interval = dragActive ? TEXTURE_DRAG_REFRESH_INTERVAL : TEXTURE_REFRESH_INTERVAL;
+            if (now - _lastTextureRefresh >= interval) {
                 const C = CharacterGetCurrent();
                 if (C) CharacterRefresh(C, false, false);
                 _lastTextureRefresh = now;
@@ -1267,11 +1578,11 @@ function drawTextureEditPanel(item, textureIndex, data) {
     // 说明文字：id2 (1270.42,385,470,40) → 中心点 (1505,405)
     DrawText(L("修改后自动预览，点击「确认」返回列表", "Auto-previews on change; press ✓ to return"), 1505, 405, "Yellow", "Black");
 
-    // 贴图：id9 标签 (1000,435,200,40) → 中心 (1100,455)；id11 输入框 x=1220，Y 对齐标签高度 455
+    // 贴图：id9 标签 (1000,435,200,40) → 中心 (1100,455)；网址框为真实 DOM <input>（见 createEditPanelDomInputs/
+    // positionEditPanelInputs），这里只绘制标签文字，输入框本体由 DOM 元素叠加在 URL_BOX_X/Y/W/H 区域之上
     DrawText(L("贴图", "Image"), 1100, 455, "White", "Gray");
-    ElementPositionFixed(INPUT_URL, 1220, 435, 490, 40);
     // 信任按钮：id15 (1730,435,100,40)，与贴图 URL 同一行，固定位置显示，不随其他字段变化
-    const currentUrl = urlInput?.value?.trim() || "";
+    const currentUrl = tempTextureData?.TextureURL || "";
     if (currentUrl && !isDomainInWhitelist(currentUrl)) {
         const domain = extractDomain(currentUrl);
         if (domain) {
@@ -1280,41 +1591,24 @@ function drawTextureEditPanel(item, textureIndex, data) {
         }
     }
 
-    // X偏移：id3 标签 (1000,485,200,40) → 中心 (1100,505)；输入框 x=1220，Y 对齐标签高度 505
-    DrawText(L("X偏移", "X Offset"), 1100, 505, "White", "Gray");
-    ElementPositionFixed(INPUT_OFFSET_X, STEPPER_INPUT_X, 485, STEPPER_INPUT_W, 40);
-    drawStepperButton(STEPPER_MINUS_X, 485, "Icons/Minus.png");
-    drawStepperButton(STEPPER_PLUS_X, 485, "Icons/Plus.png");
+    // “移动”按钮：坐标固定 (1435,510,150,40)。开启拖拽模式后，可在左侧角色预览区域按住鼠标/触摸自由拖动图片
+    drawMoveButton();
 
-    // Y偏移：id6 标签 (1000,535,200,40) → 中心 (1100,555)；输入框 Y 对齐 555
-    DrawText(L("Y偏移", "Y Offset"), 1100, 555, "White", "Gray");
-    ElementPositionFixed(INPUT_OFFSET_Y, STEPPER_INPUT_X, 535, STEPPER_INPUT_W, 40);
-    drawStepperButton(STEPPER_MINUS_X, 535, "Icons/Minus.png");
-    drawStepperButton(STEPPER_PLUS_X, 535, "Icons/Plus.png");
+    // X偏移/Y偏移/缩放/旋转/图层优先级：canvas 绘制（数值框 + 悬停说明 + 左右步进按钮），
+    // 数值框点击后弹出 prompt 可直接输入；透明度改为真实 DOM 滑桿，只绘制文字标签，滑桿本体由 DOM 元素叠加
+    for (const field of STEPPER_FIELDS) {
+        if (field.id === INPUT_OPACITY) {
+            drawOpacityLabel();
+            continue;
+        }
+        DrawText(L(field.labelCn, field.labelEn), 1100, field.labelY, "White", "Gray");
+        drawFieldValueBox(field);
+        drawStepperButton(STEPPER_MINUS_X, field.y, "Icons/Minus.png");
+        drawStepperButton(STEPPER_PLUS_X, field.y, "Icons/Plus.png");
+    }
 
-    // 缩放%：id7 标签 (1000,585,200,40) → 中心 (1100,605)；输入框 Y 对齐 605
-    DrawText(L("缩放%", "Scale %"), 1100, 605, "White", "Gray");
-    ElementPositionFixed(INPUT_SCALE, STEPPER_INPUT_X, 585, STEPPER_INPUT_W, 40);
-    drawStepperButton(STEPPER_MINUS_X, 585, "Icons/Minus.png");
-    drawStepperButton(STEPPER_PLUS_X, 585, "Icons/Plus.png");
-
-    // 旋转%：id8 标签 (1000,635,200,40) → 中心 (1100,655)；输入框 Y 对齐 655
-    DrawText(L("旋转%", "Rotation %"), 1100, 655, "White", "Gray");
-    ElementPositionFixed(INPUT_ROTATION, STEPPER_INPUT_X, 635, STEPPER_INPUT_W, 40);
-    drawStepperButton(STEPPER_MINUS_X, 635, "Icons/Minus.png");
-    drawStepperButton(STEPPER_PLUS_X, 635, "Icons/Plus.png");
-
-    // 透明度%：id12 标签 (1000,685,200,40) → 中心 (1100,705)；输入框 Y 对齐 705
-    DrawText(L("透明度%", "Opacity %"), 1100, 705, "White", "Gray");
-    ElementPositionFixed(INPUT_OPACITY, STEPPER_INPUT_X, 685, STEPPER_INPUT_W, 40);
-    drawStepperButton(STEPPER_MINUS_X, 685, "Icons/Minus.png");
-    drawStepperButton(STEPPER_PLUS_X, 685, "Icons/Plus.png");
-
-    // 优先级：与 BC 原生 Layering 界面同步，控制图层遮挡关系（-99~99，越大越上层）
-    DrawText(L("图层优先级", "Layer Priority"), 1100, 755, "White", "Gray");
-    ElementPositionFixed(INPUT_PRIORITY, STEPPER_INPUT_X, 735, STEPPER_INPUT_W, 40);
-    drawStepperButton(STEPPER_MINUS_X, 735, "Icons/Minus.png");
-    drawStepperButton(STEPPER_PLUS_X, 735, "Icons/Plus.png");
+    // 镜射（水平/垂直）：紧跟在“旋转”字段下方的一整行，右侧两个切换按钮
+    drawMirrorRow();
 
     // 确认保存：id13 (1885,135,90,90)
     DrawButton(1885, 135, 90, 90, "", "White", "Icons/Accept.png",
@@ -1328,22 +1622,37 @@ function drawTextureEditPanel(item, textureIndex, data) {
  * 处理编辑点击
  */
 function handleTextureEditClick(item, textureIndex, data) {
+    // 贴图网址框现为真实 DOM <input>，点击/输入由浏览器原生处理，不再需要 canvas 点击检测
+
     // 可信域名按钮（与贴图 URL 同一行，固定位置，不随其他字段变化）
-    const urlInput = document.getElementById(INPUT_URL);
-    const currentUrl = urlInput?.value?.trim() || "";
+    const currentUrl = tempTextureData?.TextureURL || "";
     if (currentUrl && !isDomainInWhitelist(currentUrl)) {
         const domain = extractDomain(currentUrl);
         if (domain && MouseIn(1730, 435, 100, 40)) {
             pendingDomainToAdd = domain;
             currentView = "addDomainConfirm";
-            // 移除编辑页面的输入框，避免遮挡确认对话框
             currentEditTexture = -1;
             tempTextureData = null;
             originalOverridePriority = undefined;
             _pendingTextureRefresh = false;
-            [INPUT_URL, INPUT_OFFSET_X, INPUT_OFFSET_Y, INPUT_SCALE, INPUT_ROTATION, INPUT_OPACITY, INPUT_PRIORITY].forEach(id => ElementRemove(id));
+            resetDragState();
             return;
         }
+    }
+
+    // “移动”按钮：点击切换拖拽模式
+    if (handleMoveButtonClick()) {
+        return;
+    }
+
+    // X偏移/Y偏移/缩放/旋转/透明度/图层优先级：点击数值框弹出 prompt 直接输入
+    if (handleFieldValueBoxClick()) {
+        return;
+    }
+
+    // 镜射（水平/垂直）：点击切换开关
+    if (handleMirrorRowClick()) {
+        return;
     }
 
     // 删除此贴图（右下角图标按钮）
@@ -1354,7 +1663,7 @@ function handleTextureEditClick(item, textureIndex, data) {
         originalOverridePriority = undefined;
         _pendingTextureRefresh = false;
         currentListPage = 0;
-        [INPUT_URL, INPUT_OFFSET_X, INPUT_OFFSET_Y, INPUT_SCALE, INPUT_ROTATION, INPUT_OPACITY, INPUT_PRIORITY].forEach(id => ElementRemove(id));
+        resetDragState();
         syncItemToServer(item);
         const C = CharacterGetCurrent();
         if (C) CharacterRefresh(C, false, false);
@@ -1363,20 +1672,15 @@ function handleTextureEditClick(item, textureIndex, data) {
 
     // 确认保存（右上角图标按钮）
     if (MouseIn(1885, 135, 90, 90)) {
-        const urlInput = document.getElementById(INPUT_URL);
-        const offsetXInput = document.getElementById(INPUT_OFFSET_X);
-        const offsetYInput = document.getElementById(INPUT_OFFSET_Y);
-        const scaleInput = document.getElementById(INPUT_SCALE);
-        const rotationInput = document.getElementById(INPUT_ROTATION);
-        const opacityInput = document.getElementById(INPUT_OPACITY);
-        
         const finalTexture = {
-            TextureURL: urlInput?.value?.trim() || "",
-            OffsetX: parseInt(offsetXInput?.value) || 0,
-            OffsetY: parseInt(offsetYInput?.value) || 0,
-            Scale: parseInt(scaleInput?.value) || 100,
-            Rotation: parseInt(rotationInput?.value) || 0,
-            Opacity: Math.max(0, Math.min(100, parseInt(opacityInput?.value) || 100))
+            TextureURL: tempTextureData?.TextureURL?.trim() || "",
+            OffsetX: parseInt(tempTextureData?.OffsetX) || 0,
+            OffsetY: parseInt(tempTextureData?.OffsetY) || 0,
+            Scale: parseInt(tempTextureData?.Scale) || 100,
+            Rotation: parseInt(tempTextureData?.Rotation) || 0,
+            Opacity: Math.max(0, Math.min(100, parseInt(tempTextureData?.Opacity) || 100)),
+            MirrorH: tempTextureData?.MirrorH === true,
+            MirrorV: tempTextureData?.MirrorV === true
         };
         
         if (!item.Property) item.Property = { Textures: [] };
@@ -1392,6 +1696,13 @@ function handleTextureEditClick(item, textureIndex, data) {
         
         item.Property.Textures[textureIndex] = finalTexture;
 
+        // 图层优先级：写入 item.Property.OverridePriority，与 BC 原生 Layering 界面同步
+        const layerName = LAYER_NAMES[textureIndex];
+        if (typeof item.Property.OverridePriority !== "object" || item.Property.OverridePriority === null) {
+            item.Property.OverridePriority = {};
+        }
+        item.Property.OverridePriority[layerName] = tempPriority;
+
         // 立即同步到服务器
         syncItemToServer(item);
 
@@ -1400,7 +1711,7 @@ function handleTextureEditClick(item, textureIndex, data) {
         originalOverridePriority = undefined;
         _pendingTextureRefresh = false;
         currentListPage = Math.floor(textureIndex / TEXTURES_PER_PAGE);
-        [INPUT_URL, INPUT_OFFSET_X, INPUT_OFFSET_Y, INPUT_SCALE, INPUT_ROTATION, INPUT_OPACITY, INPUT_PRIORITY].forEach(id => ElementRemove(id));
+        resetDragState();
         const C = CharacterGetCurrent();
         if (C) CharacterRefresh(C, false, false);
         return;
@@ -1534,14 +1845,16 @@ function returnToListFromSubview() {
     originalEditTexture = null;
     originalOverridePriority = undefined;
     pendingDomainToAdd = null;
+    resetDragState();
     currentView = "list";
-    [INPUT_URL, INPUT_OFFSET_X, INPUT_OFFSET_Y, INPUT_SCALE, INPUT_ROTATION, INPUT_OPACITY, INPUT_PRIORITY].forEach(id => ElementRemove(id));
 }
 
 /**
  * 注册与对话框交互相关的全局函数 hook
  * 任务5：编辑图层（及其它子页面）时点击退出，应返回贴图管理列表而非整个跳出
  * 任务6：配置本道具时隐藏左侧人物身上的互动格线，避免上传图片时被框线干扰
+ * 任务7：编辑单个图层时，进一步阻止点击角色身上的互动格（避免误触切换到其他部位，
+ *        同时便于「移动」拖拽功能在角色预览区域正常拖动图片而不被切换部位打断）
  * @param {HookManager} HookManager - SDK 的 HookManager
  */
 export function setupDialogHooks(HookManager) {
@@ -1550,6 +1863,20 @@ export function setupDialogHooks(HookManager) {
     if (typeof DrawAssetGroupZone === "function") {
         HookManager.hookFunction("DrawAssetGroupZone", 0, (args, next) => {
             if (DialogFocusItem?.Asset?.Name === asset.Name) return;
+            return next(args);
+        });
+    }
+
+    // 任务7：编辑单个图层时（currentEditTexture >= 0），阻止点击角色身上的互动格
+    // DialogClickedInZone 是 DialogClick 中用于判断「点击是否落在某个部位可点击区域」的唯一命中检测函数，
+    // 命中后会触发 DialogChangeFocusToGroup 切换到其他部位。在此直接让命中检测返回 false，
+    // 使得 DialogClick 内的该分支不会执行，而不影响后续 DialogMenuMode === "extended" 分支对
+    // 本插件自身面板按钮（含新增的「移动」拖拽按钮）的点击处理
+    if (typeof DialogClickedInZone === "function") {
+        HookManager.hookFunction("DialogClickedInZone", 0, (args, next) => {
+            if (DialogFocusItem?.Asset?.Name === asset.Name && currentEditTexture >= 0) {
+                return false;
+            }
             return next(args);
         });
     }
