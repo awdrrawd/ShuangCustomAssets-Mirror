@@ -89,6 +89,40 @@ function showStatus(text, color = "#4CAF50", durationMs = 5000) {
 // 每页显示的贴图数量
 const TEXTURES_PER_PAGE = 6;
 
+// === 固定资源 CDN（Cloudflare Pages 主源 + Netlify 备用源）===
+// 两端部署相同资源，主源加载失败时自动回退到备用源（见 resolveFixedAssetUrl）
+const ASSETS_CDN_PRIMARY = "https://shuang-custom-assets.pages.dev";
+const ASSETS_CDN_FALLBACK = "https://shuang-custom-assets.netlify.app";
+
+// 固定资源已解析 URL 缓存（避免每帧重复检测 fallback）
+const _resolvedAssetUrls = new Map();
+
+/**
+ * 获取固定资源的可用 URL（主源加载失败时自动回退到 Netlify 备用源）
+ * 利用 getCorsImage 的 loaded/failed 状态判断主源是否可用：
+ * - 主源已成功加载 → 缓存并返回主源 URL
+ * - 主源已确认失败 → 缓存并返回备用源 URL
+ * - 主源仍在加载中 → 先返回主源 URL，下帧若失败会自动切换
+ * @param {string} filename - 资源文件名（如 SCA_logo.png）
+ * @returns {string} 可用的 URL
+ */
+function resolveFixedAssetUrl(filename) {
+    if (_resolvedAssetUrls.has(filename)) {
+        return _resolvedAssetUrls.get(filename);
+    }
+    const primaryUrl = `${ASSETS_CDN_PRIMARY}/${filename}`;
+    const fallbackUrl = `${ASSETS_CDN_FALLBACK}/${filename}`;
+    const entry = getCorsImage(primaryUrl);
+    if (entry.failed) {
+        _resolvedAssetUrls.set(filename, fallbackUrl);
+        return fallbackUrl;
+    }
+    if (entry.loaded) {
+        _resolvedAssetUrls.set(filename, primaryUrl);
+    }
+    return primaryUrl;
+}
+
 /**
  * 隐藏分类配置
  * 每个分类包含: key(属性名), label(显示名称), groups(组名数组)
@@ -494,6 +528,11 @@ const extended = {
                 displayOpacity = Math.max(0, Math.min(100, texture.Opacity ?? 100)) / 100;
                 mirrorH = texture.MirrorH === true;
                 mirrorV = texture.MirrorV === true;
+            }
+
+            // 固定资源（插件自身 CDN）：主源加载失败时自动回退到 Netlify 备用源
+            if (imageUrl.startsWith(ASSETS_CDN_PRIMARY + "/")) {
+                imageUrl = resolveFixedAssetUrl(imageUrl.substring((ASSETS_CDN_PRIMARY + "/").length));
             }
 
             // 使用 CORS 安全加载器：仅渲染服务器正确返回 Access-Control-Allow-Origin 的图片，
