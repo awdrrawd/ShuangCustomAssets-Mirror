@@ -203,8 +203,8 @@ function updateHideArray(item) {
     return needsRefresh;
 }
 
-// 数值字段标识符（X偏移/Y偏移/缩放/旋转/图层优先级仍为纯 canvas 绘制，
-// 仅用于 stepperPress 长按状态追踪；透明度已改为真实 DOM 滑桿，见 OPACITY_SLIDER_ID）
+// 数值字段标识符（X偏移/Y偏移/缩放/旋转/透明度/图层优先级均为真实 DOM <input type="number">，
+// 支持鼠标滚轮调值，同时用于 stepperPress 长按状态追踪）
 const INPUT_OFFSET_X = "CustomTextureOffsetXInput";
 const INPUT_OFFSET_Y = "CustomTextureOffsetYInput";
 const INPUT_SCALE = "CustomTextureScaleInput";
@@ -212,11 +212,15 @@ const INPUT_ROTATION = "CustomTextureRotationInput";
 const INPUT_OPACITY = "CustomTextureOpacityInput";
 const INPUT_PRIORITY = "CustomTexturePriorityInput";
 
-// === 真实 DOM 元素 ID（贴图网址输入框 + 透明度拖动滑桿）===
-// 二者都会遮挡其下方 canvas 绘制的内容，因此仅在编辑图层时定位到对应坐标，
+// === 真实 DOM 元素 ID（贴图网址输入框 + 透明度滑桿）===
+// 均会遮挡其下方 canvas 绘制的内容，因此仅在编辑图层时定位到对应坐标，
 // 其余时间（列表页等）统一移出画面外（见 positionEditPanelInputs）
 const URL_INPUT_ID = "ShuangTextureUrlInput";
 const OPACITY_SLIDER_ID = "ShuangTextureOpacitySlider";
+
+// 透明度滑桿位置：放在透明度 +/- 按钮右侧
+const OPACITY_SLIDER_X = 1435;
+const OPACITY_SLIDER_W = 260;
 
 // === 步进按钮（+/-）配置 ===
 // 在每个数值输入框两侧放置加减按钮，支持长按加速
@@ -355,7 +359,7 @@ const extended = {
             _pendingTextureRefresh = false;
             resetDragState();
 
-            // 贴图网址输入框 / 透明度滑桿：整个对话框期间复用同一批 DOM 元素，进入时创建（幂等），
+            // 贴图网址输入框 / 数值输入框：整个对话框期间复用同一批 DOM 元素，进入时创建（幂等），
             // 初始移出画面外，只有进入「编辑图层」面板时才会被定位到可见区域
             createEditPanelDomInputs();
             positionEditPanelInputs(false);
@@ -376,7 +380,7 @@ const extended = {
                 drawTextureListMain(item);
             }
 
-            // 贴图网址输入框 / 透明度滑桿：仅在编辑图层面板时可见，其余页面统一移出画面外
+            // 贴图网址输入框 / 数值输入框 / 透明度滑桿：仅在编辑图层面板时可见，其余页面统一移出画面外
             positionEditPanelInputs(currentEditTexture >= 0);
         },
 
@@ -424,7 +428,7 @@ const extended = {
             currentView = "list";
             resetDragState();
 
-            // 道具对话框完全关闭，真正移除贴图网址输入框 / 透明度滑桿这两个 DOM 元素
+            // 道具对话框完全关闭，真正移除贴图网址输入框 / 数值输入框 / 透明度滑桿等 DOM 元素
             removeEditPanelInputs();
         },
 
@@ -1107,9 +1111,6 @@ function setupStepperListeners() {
     });
 }
 
-// 任务4：编辑图层的 6 个数值字段（X偏移/Y偏移/缩放/旋转/透明度/图层优先级）
-// 原先用 DOM <input> 显示与编辑，DOM 元素会拦截鼠标事件，导致其上方绘制的 canvas 悬停说明文字被遮住、永远不会触发。
-// 现改为纯 canvas 绘制数值 + 点击弹出 prompt() 输入，数值来源改为 tempTextureData / tempPriority。
 // 是否有字段刚被修改（用于驱动 drawTextureEditPanel 同步与节流刷新）
 let _fieldsDirty = false;
 
@@ -1145,6 +1146,20 @@ function setFieldValue(field, value) {
             _fieldsDirty = true;
         }
     }
+
+    // 步进按钮改变数值时，同步更新 DOM 输入框的显示值
+    const domInput = document.getElementById(field.id);
+    if (domInput && domInput.value !== String(value)) {
+        domInput.value = String(value);
+    }
+
+    // 透明度：同步更新滑桿
+    if (field.id === INPUT_OPACITY) {
+        const slider = document.getElementById(OPACITY_SLIDER_ID);
+        if (slider && slider.value !== String(value)) {
+            slider.value = String(value);
+        }
+    }
 }
 
 /**
@@ -1154,38 +1169,6 @@ function setFieldValue(field, value) {
  */
 function applyStepperChange(field, delta) {
     setFieldValue(field, getFieldValue(field) + delta);
-}
-
-/**
- * 绘制数值字段的显示框（canvas 按钮，带悬停说明；点击弹出 prompt 直接输入数值）
- * @param {object} field - STEPPER_FIELDS 中的字段配置
- */
-function drawFieldValueBox(field) {
-    const value = getFieldValue(field);
-    const label = L(field.labelCn, field.labelEn);
-    const rangeHint = (field.min !== null && field.max !== null) ? ` (${field.min}~${field.max})` : "";
-    DrawButton(STEPPER_INPUT_X, field.y, STEPPER_INPUT_W, 40, String(value), "White", null,
-        L(`点击直接输入${label}的数值${rangeHint}`, `Click to type the ${label} value${rangeHint}`), false);
-}
-
-/**
- * 处理数值字段显示框的点击：弹出 prompt 供玩家直接输入数值
- * @returns {boolean} 是否命中并处理了某个字段
- */
-function handleFieldValueBoxClick() {
-    for (const field of STEPPER_FIELDS) {
-        // 透明度已改为可拖动的 DOM 滑桿（见 OPACITY_SLIDER_ID），不再绘制 canvas 数值框，故跳过
-        if (field.id === INPUT_OPACITY) continue;
-        if (MouseIn(STEPPER_INPUT_X, field.y, STEPPER_INPUT_W, 40)) {
-            const label = L(field.labelCn, field.labelEn);
-            const input = prompt(L(`请输入${label}的数值`, `Enter the ${label} value`), String(getFieldValue(field)));
-            if (input !== null && input.trim() !== "") {
-                setFieldValue(field, parseInt(input));
-            }
-            return true;
-        }
-    }
-    return false;
 }
 
 /**
@@ -1295,12 +1278,14 @@ const URL_BOX_W = 490;
 const URL_BOX_H = 40;
 
 /**
- * 创建编辑面板用到的两个真实 DOM 元素（贴图网址输入框 + 透明度滑桿），仅创建一次（幂等）。
+ * 创建编辑面板用到的真实 DOM 元素（贴图网址输入框 + 6 个数值输入框），仅创建一次（幂等）。
  * 应在道具 Load 时调用一次，之后整个对话框生命周期内复用同一批元素，
  * 通过 positionEditPanelInputs() 控制显示/隐藏，直到 Exit 时才真正移除。
  *
- * 贴图网址：原本是 canvas 按钮 + 点击弹出 prompt() 输入，现改为可直接打字的 <input type="text">。
- * 透明度：原本是数值框 + 左右 +/- 按钮，现改为可任意拖动的 <input type="range">（0~100）。
+ * 贴图网址：<input type="text">，可直接打字输入。
+ * 数值字段（X偏移/Y偏移/缩放/旋转/透明度/图层优先级）：<input type="number">，
+ * 支持鼠标滚轮调值和直接键入，数值变更时同步写入 tempTextureData / tempPriority。
+ * 透明度额外附带 <input type="range"> 滑桿（位于 +/- 按钮右侧），与数值框双向同步。
  */
 function createEditPanelDomInputs() {
     if (!document.getElementById(URL_INPUT_ID)) {
@@ -1316,6 +1301,38 @@ function createEditPanelDomInputs() {
         });
     }
 
+    // 6 个数值字段：X偏移/Y偏移/缩放/旋转/透明度/图层优先级
+    for (const field of STEPPER_FIELDS) {
+        if (document.getElementById(field.id)) continue;
+        const input = ElementCreateInput(field.id, "number", String(field.def), "10");
+        input.style.width = "80px";
+        if (field.min !== null) input.min = String(field.min);
+        if (field.max !== null) input.max = String(field.max);
+        input.addEventListener("input", () => {
+            const parsed = parseInt(input.value);
+            if (isNaN(parsed)) return;
+            if (field.prop === null) {
+                if (tempPriority !== parsed) {
+                    tempPriority = parsed;
+                    _fieldsDirty = true;
+                }
+            } else if (tempTextureData) {
+                if (tempTextureData[field.prop] !== parsed) {
+                    tempTextureData[field.prop] = parsed;
+                    _fieldsDirty = true;
+                }
+            }
+            // 透明度：同步更新滑桿
+            if (field.id === INPUT_OPACITY) {
+                const slider = document.getElementById(OPACITY_SLIDER_ID);
+                if (slider && slider.value !== String(parsed)) {
+                    slider.value = String(Math.max(0, Math.min(100, parsed)));
+                }
+            }
+        });
+    }
+
+    // 透明度滑桿：与数值框双向同步
     if (!document.getElementById(OPACITY_SLIDER_ID)) {
         const slider = ElementCreateRangeInput(OPACITY_SLIDER_ID, 100, 0, 100, 1);
         slider.addEventListener("input", () => {
@@ -1325,18 +1342,26 @@ function createEditPanelDomInputs() {
                 tempTextureData.Opacity = v;
                 _fieldsDirty = true;
             }
+            // 同步更新数值输入框
+            const opacityInput = document.getElementById(INPUT_OPACITY);
+            if (opacityInput && opacityInput.value !== String(v)) {
+                opacityInput.value = String(v);
+            }
         });
     }
 }
 
 /**
- * 每帧定位（或移出画面）贴图网址输入框与透明度滑桿
+ * 每帧定位（或移出画面）贴图网址输入框、6 个数值输入框与透明度滑桿
  * @param {boolean} visible - 是否正在编辑某个图层（currentEditTexture >= 0）
  */
 function positionEditPanelInputs(visible) {
     if (!visible) {
         // 移出可视画面外，避免遮挡列表页 / 隐藏设置页等其他 canvas 内容
         ElementPosition(URL_INPUT_ID, -999, -999, 0, 0);
+        for (const field of STEPPER_FIELDS) {
+            ElementPosition(field.id, -999, -999, 0, 0);
+        }
         ElementPosition(OPACITY_SLIDER_ID, -999, -999, 0, 0);
         return;
     }
@@ -1344,29 +1369,25 @@ function positionEditPanelInputs(visible) {
     // 贴图网址输入框：覆盖原本 canvas 按钮所在的区域
     ElementPosition(URL_INPUT_ID, URL_BOX_X + URL_BOX_W / 2, URL_BOX_Y + URL_BOX_H / 2, URL_BOX_W, URL_BOX_H);
 
-    // 透明度滑桿：覆盖原本「-按钮 + 数值框 + +按钮」三者合计的整段区域，横跨拖动范围更大、更好操作
+    // 6 个数值输入框：定位到各自字段行（位于 +/- 步进按钮之间）
+    for (const field of STEPPER_FIELDS) {
+        ElementPositionFixed(field.id, STEPPER_INPUT_X, field.y, STEPPER_INPUT_W, 40);
+    }
+
+    // 透明度滑桿：放在透明度 +/- 按钮右侧
     const opacityField = STEPPER_FIELDS.find(f => f.id === INPUT_OPACITY);
-    const sliderW = (STEPPER_PLUS_X + STEPPER_BTN_W) - STEPPER_MINUS_X;
-    const sliderCenterX = STEPPER_MINUS_X + sliderW / 2;
-    const sliderCenterY = opacityField.y + STEPPER_BTN_H / 2;
-    ElementPosition(OPACITY_SLIDER_ID, sliderCenterX, sliderCenterY, sliderW, STEPPER_BTN_H);
+    ElementPositionFixed(OPACITY_SLIDER_ID, OPACITY_SLIDER_X, opacityField.y+20, OPACITY_SLIDER_W, 40);
 }
 
 /**
- * 移除贴图网址输入框与透明度滑桿（道具对话框完全关闭时调用）
+ * 移除贴图网址输入框、6 个数值输入框与透明度滑桿（道具对话框完全关闭时调用）
  */
 function removeEditPanelInputs() {
     ElementRemove(URL_INPUT_ID);
+    for (const field of STEPPER_FIELDS) {
+        ElementRemove(field.id);
+    }
     ElementRemove(OPACITY_SLIDER_ID);
-}
-
-/**
- * 绘制透明度行的文字标签（数值直接显示在标签文字中，滑桿本体是真实 DOM 元素，由 positionEditPanelInputs 定位）
- */
-function drawOpacityLabel() {
-    const opacityField = STEPPER_FIELDS.find(f => f.id === INPUT_OPACITY);
-    const value = getFieldValue(opacityField);
-    DrawText(`${L("透明度", "Opacity")} ${value}%`, 1100, opacityField.labelY, "White", "Gray");
 }
 
 /**
@@ -1384,8 +1405,6 @@ function updateSteppers() {
     let activeField = null;
     let activeDirection = 0;
     for (const field of STEPPER_FIELDS) {
-        // 透明度已改为 DOM 滑桿，不再绘制 +/- 步进按钮，故跳过
-        if (field.id === INPUT_OPACITY) continue;
         if (MouseIn(STEPPER_MINUS_X, field.y, STEPPER_BTN_W, STEPPER_BTN_H)) {
             activeField = field;
             activeDirection = -1;
@@ -1444,8 +1463,8 @@ function drawStepperButton(x, y, icon) {
 
 /**
  * 初始化编辑面板状态
- * X偏移/Y偏移/缩放/旋转/图层优先级：仍为 canvas 绘制 + 点击 prompt 输入，数值来源为 tempTextureData / tempPriority
- * 贴图网址 / 透明度：改为真实 DOM 元素（<input type="text"> / <input type="range">），
+ * 6 个数值字段（X偏移/Y偏移/缩放/旋转/透明度/图层优先级）均为真实 DOM <input type="number">，
+ * 贴图网址为真实 DOM <input type="text">，
  * 这里需要把它们的显示值同步为当前图层的数据，因为 DOM 元素本身在整个对话框期间是复用的
  * （调用方已在调用本函数前将 tempTextureData 设为当前图层的数据副本）
  */
@@ -1468,6 +1487,12 @@ function createEditInputs(texture) {
     // 贴图网址输入框：回填当前图层的网址（元素在 Load 时已创建，此处只需要设置显示值）
     const urlInput = /** @type {HTMLInputElement|null} */ (document.getElementById(URL_INPUT_ID));
     if (urlInput) urlInput.value = tempTextureData?.TextureURL || "";
+
+    // 6 个数值输入框：回填当前图层的数值
+    for (const field of STEPPER_FIELDS) {
+        const input = /** @type {HTMLInputElement|null} */ (document.getElementById(field.id));
+        if (input) input.value = String(getFieldValue(field));
+    }
 
     // 透明度滑桿：回填当前图层的透明度
     const opacitySlider = /** @type {HTMLInputElement|null} */ (document.getElementById(OPACITY_SLIDER_ID));
@@ -1594,15 +1619,10 @@ function drawTextureEditPanel(item, textureIndex, data) {
     // “移动”按钮：坐标固定 (1435,510,150,40)。开启拖拽模式后，可在左侧角色预览区域按住鼠标/触摸自由拖动图片
     drawMoveButton();
 
-    // X偏移/Y偏移/缩放/旋转/图层优先级：canvas 绘制（数值框 + 悬停说明 + 左右步进按钮），
-    // 数值框点击后弹出 prompt 可直接输入；透明度改为真实 DOM 滑桿，只绘制文字标签，滑桿本体由 DOM 元素叠加
+    // X偏移/Y偏移/缩放/旋转/透明度/图层优先级：绘制文字标签 + 左右步进按钮，
+    // 数值框本体为真实 DOM <input type="number">（由 positionEditPanelInputs 定位），支持鼠标滚轮调值和直接键入
     for (const field of STEPPER_FIELDS) {
-        if (field.id === INPUT_OPACITY) {
-            drawOpacityLabel();
-            continue;
-        }
         DrawText(L(field.labelCn, field.labelEn), 1100, field.labelY, "White", "Gray");
-        drawFieldValueBox(field);
         drawStepperButton(STEPPER_MINUS_X, field.y, "Icons/Minus.png");
         drawStepperButton(STEPPER_PLUS_X, field.y, "Icons/Plus.png");
     }
@@ -1645,10 +1665,8 @@ function handleTextureEditClick(item, textureIndex, data) {
         return;
     }
 
-    // X偏移/Y偏移/缩放/旋转/透明度/图层优先级：点击数值框弹出 prompt 直接输入
-    if (handleFieldValueBoxClick()) {
-        return;
-    }
+    // 数值字段（X偏移/Y偏移/缩放/旋转/透明度/图层优先级）现为真实 DOM <input>，
+    // 点击/输入/滚轮由浏览器原生处理，不再需要 canvas 点击检测
 
     // 镜射（水平/垂直）：点击切换开关
     if (handleMirrorRowClick()) {
