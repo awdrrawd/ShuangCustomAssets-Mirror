@@ -10,8 +10,10 @@ export const ASSET_NAME = "自定义贴图";
 
 /**
  * 单个贴图的默认属性
+ * 全局设置作为所有姿势的默认值，PoseSettings 按姿势独立开启覆盖
  */
 export const DEFAULT_TEXTURE = {
+    // === 全局设置（所有姿势共用）===
     TextureURL: "",
     OffsetX: 1,
     OffsetY: 1,
@@ -20,7 +22,12 @@ export const DEFAULT_TEXTURE = {
     Visible: true,   // 可见开关
     Opacity: 100,    // 透明度（0-100）
     MirrorH: false,  // 水平镜射
-    MirrorV: false   // 垂直镜射
+    MirrorV: false,  // 垂直镜射
+    // === 姿势设置 ===
+    // 每个姿势可独立开启，开启后其设置覆盖全局
+    // 未设置的字段自动回退到全局值
+    // 格式: { "Yoked": { enabled: true, OffsetX: 15, TextureURL: "..." }, ... }
+    PoseSettings: {}
 };
 
 /**
@@ -35,6 +42,30 @@ export const DEFAULT_PROPS = {
     HideClothing: false,   // 隐藏服饰
     HideItems: false       // 隐藏拘束道具
 };
+
+// === 姿势分类 ===
+// BC 的姿势系统按 Category 分为上半身(手臂)、下半身(腿)、全身三类
+// 手臂和腿部姿势可两两组合；全身姿势覆盖手臂和腿部姿势
+export const POSE_CATEGORIES = {
+    BodyUpper: {
+        label: "手部姿势",
+        labelEn: "Arm Pose",
+        poses: ["BaseUpper", "Yoked", "OverTheHead", "BackBoxTie", "BackElbowTouch", "BackCuffs"]
+    },
+    BodyLower: {
+        label: "腿部姿势",
+        labelEn: "Leg Pose",
+        poses: ["BaseLower", "Kneel", "KneelingSpread", "LegsClosed", "Spread"]
+    },
+    BodyFull: {
+        label: "全身姿势",
+        labelEn: "Full Body Pose",
+        poses: ["Hogtied", "AllFours"]
+    }
+};
+
+// 所有姿势名（扁平数组，用于快速查找）
+export const ALL_POSE_NAMES = Object.values(POSE_CATEGORIES).flatMap(c => c.poses);
 
 // 每页显示的贴图数量
 export const TEXTURES_PER_PAGE = 6;
