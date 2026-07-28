@@ -3,7 +3,7 @@
  * 提取自 extended.AfterDraw hook，每图层渲染自定义贴图
  */
 
-import { LAYER_NAMES, ASSETS_CDN_PRIMARY, POSE_CATEGORIES } from "./constants.js";
+import { LAYER_NAMES, ASSETS_CDN_PRIMARY, POSE_CATEGORIES, getPoseKey } from "./constants.js";
 import { resolveFixedAssetUrl } from "./cdnFallback.js";
 import { updateHideArray } from "./hideArray.js";
 import { getCorsImage } from "@lib/utils.js";
@@ -11,16 +11,14 @@ import { isUrlAllowed, isDomainInWhitelist, getDomainWarningEnabled } from "./se
 
 /**
  * 解析当前姿势下的有效渲染参数
- * 优先级：全身姿势 > 腿部姿势 > 手部姿势 > 全局设置
- * - 全身姿势激活时，其 enabled 设置完全替换手部和腿部
- * - 无全身姿势时，enabled 的手部和腿部设置叠加（同字段腿部优先）
- * - 每个姿势设置中未包含的字段自动回退到全局值
+ * 通过 getPoseKey 生成姿势组合键，在 PoseSettings 中查找对应的独立配置
+ * - 找到且 enabled=true：用独立配置覆盖全局（未设置的字段回退到全局）
+ * - 未找到或未启用：使用全局配置
  * @param {object} texture - 贴图配置（含 PoseSettings）
- * @param {string[]} drawPose - C.DrawPose 数组（当前生效的姿势名列表）
+ * @param {string[]} drawPose - C.DrawPose 数组
  * @returns {object} 合并后的渲染参数
  */
 function resolvePoseParams(texture, drawPose) {
-    // 全局设置作为基底
     const base = {
         TextureURL: texture.TextureURL ?? "",
         Visible: texture.Visible ?? true,
@@ -33,41 +31,15 @@ function resolvePoseParams(texture, drawPose) {
         MirrorV: texture.MirrorV ?? false
     };
 
-    const poseSettings = texture.PoseSettings;
-    if (!poseSettings || !drawPose || drawPose.length === 0) return base;
+    const poseKey = getPoseKey(drawPose);
+    if (!poseKey) return base;
 
-    const fullPoses = POSE_CATEGORIES.BodyFull.poses;
-    const upperPoses = POSE_CATEGORIES.BodyUpper.poses;
-    const lowerPoses = POSE_CATEGORIES.BodyLower.poses;
+    const ps = texture.PoseSettings?.[poseKey];
+    if (!ps || ps.enabled !== true) return base;
 
-    // 合并单个姿势的 enabled 设置（排除 enabled 字段本身）
-    function mergePose(pose) {
-        const ps = poseSettings[pose];
-        if (!ps || ps.enabled !== true) return null;
-        const { enabled, ...overrides } = ps;
-        return overrides;
-    }
-
-    // 全身姿势优先，覆盖手部和腿部
-    const activeFull = drawPose.find(p => fullPoses.includes(p));
-    if (activeFull) {
-        const overrides = mergePose(activeFull);
-        if (overrides) return { ...base, ...overrides };
-    }
-
-    // 无全身姿势（或全身姿势未开启）：手部 + 腿部叠加
-    let result = base;
-    const activeUpper = drawPose.find(p => upperPoses.includes(p));
-    if (activeUpper) {
-        const overrides = mergePose(activeUpper);
-        if (overrides) result = { ...result, ...overrides };
-    }
-    const activeLower = drawPose.find(p => lowerPoses.includes(p));
-    if (activeLower) {
-        const overrides = mergePose(activeLower);
-        if (overrides) result = { ...result, ...overrides };
-    }
-    return result;
+    // 合并：全局基底 + 姿势覆盖（排除 enabled 字段）
+    const { enabled, ...overrides } = ps;
+    return { ...base, ...overrides };
 }
 
 /**
