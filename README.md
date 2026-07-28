@@ -23,6 +23,20 @@
 4. 将下载的脚本内容粘贴进去
 5. 保存并刷新游戏页面
 
+## 📚 使用教程
+
+详细的使用文档请参考以下链接：
+
+| 教程 | 说明 |
+|------|------|
+| [使用教程总览](./docs/usage-overview.md) | 功能一览与快速上手 |
+| [贴图管理基础](./docs/usage-textures.md) | 添加、编辑、删除图层，显示/隐藏切换 |
+| [编辑面板详解](./docs/usage-edit-panel.md) | URL、偏移、缩放、旋转、透明度、镜射、移动拖拽 |
+| [姿势独立配置](./docs/usage-pose-settings.md) | 为不同姿势设置不同的贴图参数 |
+| [隐藏设置](./docs/usage-hide-settings.md) | 隐藏身体、服饰、道具等部位 |
+| [导入导出](./docs/usage-import-export.md) | JSON 配置的导出、分享和导入 |
+| [安全设置](./docs/usage-security.md) | 域名白名单管理与不可信域名提示 |
+
 ### 开发版安装
 
 本地开发请使用开发版加载器：[`loader.dev.user.js`](loader.dev.user.js)
@@ -112,6 +126,8 @@
   ]
 }
 ```
+
+
 
 ## 🛠️ 开发
 
