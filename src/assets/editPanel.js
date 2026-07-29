@@ -237,8 +237,8 @@ export function drawPoseSwitchPage() {
     DrawText(L("点击姿势按钮切换，左侧实时预览效果", "Click a pose to switch, preview on the left"),
         1505, 390, "Yellow", "Black");
 
-    // 当前角色的姿势映射
-    const activeMapping = C.ActivePoseMapping || {};
+    // 当前角色的渲染姿势映射（包含 previewPoseMapping 的覆盖）
+    const activeMapping = C.DrawPoseMapping || {};
     let y = 430;
 
     // 按分类绘制姿势按钮
@@ -279,8 +279,8 @@ export function handlePoseSwitchClick() {
             const btnX = POSE_PAGE_START_X + i * (POSE_PAGE_BTN_W + POSE_PAGE_BTN_GAP);
 
             if (MouseIn(btnX, y, POSE_PAGE_BTN_W, POSE_PAGE_BTN_H)) {
-                // 使用 BC 原生函数切换姿势，第三个参数 false 跳过对话框刷新避免退出
-                PoseSetActive(C, poseName, false, false);
+                // 本地预览姿势（仅修改 DrawPoseMapping，不同步服务器）
+                setPreviewPose(poseName);
                 return true;
             }
         }
@@ -695,18 +695,60 @@ export function drawStepperButton(x, y, icon) {
  * （调用方已在调用本函数前将 tempTextureData 设为当前图层的数据副本）
  */
 /**
- * 还原角色姿势到进入编辑前的状态（姿势切换仅用于预览，退出时恢复）
+ * BeforeSortLayers 钩子：在 CharacterLoadCanvas 时用 previewPoseMapping 覆盖 DrawPoseMapping
+ * 仅影响本地渲染，不修改 ActivePoseMapping，不同步服务器
  */
-export function restoreOriginalPose() {
-    // 姿势切换模式期间不还原姿势（防止点击姿势按钮时被误触发）
-    if (state.poseSwitchMode) return;
-    if (!state.originalPoseMapping) return;
+const POSE_HOOK_NAME = "SCA_PosePreview";
+
+export function registerPoseHook() {
     const C = CharacterGetCurrent();
-    if (C) {
-        C.ActivePoseMapping = JSON.parse(JSON.stringify(state.originalPoseMapping));
-        CharacterRefresh(C, false);
+    if (!C) return;
+    state.previewPoseMapping = null;
+    C.RegisterHook("BeforeSortLayers", POSE_HOOK_NAME, () => {
+        if (state.previewPoseMapping) {
+            C.DrawPoseMapping = { ...C.DrawPoseMapping, ...state.previewPoseMapping };
+        }
+    });
+}
+
+export function unregisterPoseHook() {
+    const C = CharacterGetCurrent();
+    if (!C) return;
+    C.UnregisterHook("BeforeSortLayers", POSE_HOOK_NAME);
+    state.previewPoseMapping = null;
+    // 重新加载画布以恢复原始姿势渲染
+    CharacterLoadCanvas(C);
+}
+
+/**
+ * 本地切换预览姿势：仅修改 previewPoseMapping，触发 CharacterLoadCanvas 重绘
+ * 不修改 ActivePoseMapping，不同步服务器
+ */
+export function setPreviewPose(poseName) {
+    const C = CharacterGetCurrent();
+    if (!C) return;
+    const newPose = PoseRecord[poseName];
+    if (!newPose) return;
+
+    // 复制 PoseSetActive 的 ActivePoseMapping 修改逻辑，但只写入 previewPoseMapping
+    const baseMapping = { ...C.ActivePoseMapping };
+    if (newPose.Category === "BodyFull") {
+        // 全身姿势：替换整个映射
+        state.previewPoseMapping = { [newPose.Category]: newPose.Name };
+    } else {
+        // 非全身姿势：清理 BodyFull，设置对应分类
+        for (const [category, name] of Object.entries(baseMapping)) {
+            const pose = PoseRecord[name];
+            if (!pose || !pose.AllowMenu || pose.Category === "BodyFull") {
+                delete baseMapping[category];
+            }
+        }
+        baseMapping[newPose.Category] = newPose.Name;
+        state.previewPoseMapping = baseMapping;
     }
-    state.originalPoseMapping = null;
+
+    // 触发重绘（BeforeSortLayers 钩子会应用 previewPoseMapping 到 DrawPoseMapping）
+    CharacterLoadCanvas(C);
 }
 
 export function createEditInputs(texture) {
@@ -717,9 +759,9 @@ export function createEditInputs(texture) {
     state.lastPoseKey = null; // 下一帧 drawTextureEditPanel 会检测到变化并自动切换
     state.poseSwitchMode = false;
 
-    // 保存角色当前姿势映射，退出编辑时还原（姿势切换仅用于预览，不同步服务器）
-    const C0 = CharacterGetCurrent();
-    state.originalPoseMapping = C0 ? JSON.parse(JSON.stringify(C0.ActivePoseMapping || {})) : null;
+    // 注册 BeforeSortLayers 钩子：在 CharacterLoadCanvas 时覆盖 DrawPoseMapping
+    // 实现本地预览姿势（不修改 ActivePoseMapping，不同步服务器）
+    registerPoseHook();
 
     // 图层优先级：读取 item.Property.OverridePriority，与 BC 原生 Layering 界面同步
     const item = DialogFocusItem;
@@ -909,7 +951,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
             state.poseEditing = null;
             state.tempGlobalData = null;
             state.poseSwitchMode = false;
-            restoreOriginalPose();
+            unregisterPoseHook();
             resetDragState();
             return;
         }
@@ -939,7 +981,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state.poseEditing = null;
         state.tempGlobalData = null;
         state.poseSwitchMode = false;
-        restoreOriginalPose();
+        unregisterPoseHook();
         resetDragState();
         syncItemToServer(item);
         const C = CharacterGetCurrent();
@@ -988,7 +1030,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state.poseEditing = null;
         state.tempGlobalData = null;
         state.poseSwitchMode = false;
-        restoreOriginalPose();
+        unregisterPoseHook();
         resetDragState();
         const C = CharacterGetCurrent();
         if (C) CharacterRefresh(C, false, false);

@@ -44,8 +44,8 @@ export const state = {
     lastPoseKey: null,
     // 是否显示姿势切换页面（在编辑面板中点击"切换姿势"按钮进入）
     poseSwitchMode: false,
-    // 进入编辑前的原始姿势映射（退出编辑时还原，姿势切换仅用于预览不同步服务器）
-    originalPoseMapping: null,
+    // 预览姿势映射（仅修改 DrawPoseMapping，不影响 ActivePoseMapping，不同步服务器）
+    previewPoseMapping: null,
 
     // === 鼠标/触摸按下状态（由 document 事件监听器维护） ===
     _pointerDown: false,
