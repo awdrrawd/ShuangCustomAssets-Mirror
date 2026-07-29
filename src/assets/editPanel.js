@@ -730,13 +730,13 @@ export function setPreviewPose(poseName) {
     const newPose = PoseRecord[poseName];
     if (!newPose) return;
 
-    // 复制 PoseSetActive 的 ActivePoseMapping 修改逻辑，但只写入 previewPoseMapping
-    const baseMapping = { ...C.ActivePoseMapping };
     if (newPose.Category === "BodyFull") {
         // 全身姿势：替换整个映射
         state.previewPoseMapping = { [newPose.Category]: newPose.Name };
     } else {
-        // 非全身姿势：清理 BodyFull，设置对应分类
+        // 非全身姿势：基于当前预览映射（保留其他分类的选择），清理 BodyFull
+        const current = state.previewPoseMapping || C.ActivePoseMapping || {};
+        const baseMapping = { ...current };
         for (const [category, name] of Object.entries(baseMapping)) {
             const pose = PoseRecord[name];
             if (!pose || !pose.AllowMenu || pose.Category === "BodyFull") {
