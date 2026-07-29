@@ -122,8 +122,8 @@ const extended = {
                 drawTextureListMain(item);
             }
 
-            // 贴图网址输入框 / 数值输入框 / 透明度滑桿：仅在编辑图层面板时可见，其余页面统一移出画面外
-            positionEditPanelInputs(state.currentEditTexture >= 0);
+            // 贴图网址输入框 / 数值输入框 / 透明度滑桿：仅在编辑图层面板时可见，其余页面（含姿势切换页）统一移出画面外
+            positionEditPanelInputs(state.currentEditTexture >= 0 && !state.poseSwitchMode);
         },
 
         Click: (data, originalFunction) => {
