@@ -1,6 +1,17 @@
-# ShuangCustomAssets (霜自定义道具)
+<div align="center">
 
-霜系列插件 - 自定义道具与外观扩展，让玩家上传图床链接实现动态贴图效果
+# ShuangCustomAssets
+
+**霜系列插件 - 自定义道具与外观扩展**
+让玩家上传图床链接实现动态贴图效果
+
+[简体中文](./README.md) | [English](./README.en.md)
+
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Bondage%20Club-green.svg)](https://www.bondageprojects.com/)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](./CONTRIBUTING.md)
+
+</div>
 
 ## 📦 安装教程
 
@@ -27,15 +38,17 @@
 
 详细的使用文档请参考以下链接：
 
-| 教程 | 说明 |
-|------|------|
-| [使用教程总览](./docs/usage-overview.md) | 功能一览与快速上手 |
-| [贴图管理基础](./docs/usage-textures.md) | 添加、编辑、删除图层，显示/隐藏切换 |
-| [编辑面板详解](./docs/usage-edit-panel.md) | URL、偏移、缩放、旋转、透明度、镜射、移动拖拽 |
-| [姿势独立配置](./docs/usage-pose-settings.md) | 为不同姿势设置不同的贴图参数 |
-| [隐藏设置](./docs/usage-hide-settings.md) | 隐藏身体、服饰、道具等部位 |
-| [导入导出](./docs/usage-import-export.md) | JSON 配置的导出、分享和导入 |
-| [安全设置](./docs/usage-security.md) | 域名白名单管理与不可信域名提示 |
+| 教程 | 说明 | English |
+|------|------|---------|
+| [使用教程总览](./docs/usage-overview.md) | 功能一览与快速上手 | [Overview](./docs/en/usage-overview.md) |
+| [贴图管理基础](./docs/usage-textures.md) | 添加、编辑、删除图层，显示/隐藏切换 | [Textures](./docs/en/usage-textures.md) |
+| [编辑面板详解](./docs/usage-edit-panel.md) | URL、偏移、缩放、旋转、透明度、镜射、移动拖拽 | [Edit Panel](./docs/en/usage-edit-panel.md) |
+| [姿势独立配置](./docs/usage-pose-settings.md) | 为不同姿势设置不同的贴图参数 | [Per-Pose](./docs/en/usage-pose-settings.md) |
+| [隐藏设置](./docs/usage-hide-settings.md) | 隐藏身体、服饰、道具等部位（6 个分类） | [Hide Settings](./docs/en/usage-hide-settings.md) |
+| [导入导出](./docs/usage-import-export.md) | JSON 配置的导出、分享和导入 | [Import/Export](./docs/en/usage-import-export.md) |
+| [安全设置](./docs/usage-security.md) | 域名白名单、不可信域名提示、动图播放 | [Security](./docs/en/usage-security.md) |
+
+> 英文版完整文档见 [docs/en/](./docs/en/) 目录，英文版 README 见 [README.en.md](./README.en.md)。
 
 ### 开发版安装
 
