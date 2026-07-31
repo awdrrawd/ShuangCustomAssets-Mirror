@@ -41,7 +41,7 @@ The list page provides two separate import buttons at the bottom — click eithe
 ```json
 {
   "type": "ShuangCustomAssets",
-  "version": 5,
+  "version": 6,
   "textures": [
     {
       "TextureURL": "https://example.com/image1.png",
@@ -69,7 +69,9 @@ The list page provides two separate import buttons at the bottom — click eithe
   "hideEmoticon": false,
   "hideCosplay": false,
   "hideFacial": false,
-  "hideBody": false,
+  "hideHead": false,
+  "hideBodyUpper": false,
+  "hideBodyLower": false,
   "hideClothing": false,
   "hideItems": false
 }
@@ -89,9 +91,10 @@ The list page provides two separate import buttons at the bottom — click eithe
 | `MirrorH` / `MirrorV` | boolean | Horizontal / vertical mirror |
 | `PoseSettings` | object | Per-pose settings; keys are pose-combination names |
 | `overridePriority` | object | Layer priorities; keys are LayerN |
-| `hide*` | boolean | Hide category toggles |
+| `hide*` | boolean | Hide category toggles (`hideEmoticon` / `hideCosplay` / `hideFacial` / `hideHead` / `hideBodyUpper` / `hideBodyLower` / `hideClothing` / `hideItems`) |
 
 ## Compatibility
 
 - When importing older config versions, missing fields use default values
 - `PoseSettings` is optional; when absent, the layer has no per-pose overrides
+- When importing v5 and earlier configs, the old `hideBody=true` is automatically migrated to `hideHead` / `hideBodyUpper` / `hideBodyLower` all enabled (applies in replace mode; append mode does not modify hide toggles)

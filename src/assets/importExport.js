@@ -18,7 +18,7 @@ export function exportConfig(item) {
         : {};
     const config = {
         type: "ShuangCustomAssets",
-        version: 5,
+        version: 6,
         textures: textures,
         overridePriority: overridePriority, // 图层优先级（键为 LayerN，值为 -99~99）
     };
@@ -146,6 +146,12 @@ export function importConfig(item, mode) {
                 // 覆盖模式同步导入隐藏分类开关（兼容旧版配置：无该字段时默认 false）
                 for (const cat of HIDE_CATEGORIES) {
                     item.Property[cat.key] = config[cat.key.charAt(0).toLowerCase() + cat.key.slice(1)] === true;
+                }
+                // 兼容 v5 及以前配置：旧 hideBody=true 等价于 头部+上半身+下半身 全部隐藏
+                if (config.hideBody === true) {
+                    item.Property.HideHead = true;
+                    item.Property.HideBodyUpper = true;
+                    item.Property.HideBodyLower = true;
                 }
 
                 // 图层优先级：覆盖模式直接用导入内容替换（兼容旧版配置：无该字段时清空）

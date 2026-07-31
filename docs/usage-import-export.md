@@ -41,7 +41,7 @@
 ```json
 {
   "type": "ShuangCustomAssets",
-  "version": 5,
+  "version": 6,
   "textures": [
     {
       "TextureURL": "https://example.com/image1.png",
@@ -69,7 +69,9 @@
   "hideEmoticon": false,
   "hideCosplay": false,
   "hideFacial": false,
-  "hideBody": false,
+  "hideHead": false,
+  "hideBodyUpper": false,
+  "hideBodyLower": false,
   "hideClothing": false,
   "hideItems": false
 }
@@ -89,9 +91,10 @@
 | `MirrorH` / `MirrorV` | 布尔 | 水平/垂直镜射 |
 | `PoseSettings` | 对象 | 姿势独立配置，键为姿势组合名 |
 | `overridePriority` | 对象 | 图层优先级，键为 LayerN |
-| `hide*` | 布尔 | 隐藏分类开关 |
+| `hide*` | 布尔 | 隐藏分类开关（`hideEmoticon` / `hideCosplay` / `hideFacial` / `hideHead` / `hideBodyUpper` / `hideBodyLower` / `hideClothing` / `hideItems`） |
 
 ## 兼容性
 
 - 导入旧版本配置时，缺失的字段自动使用默认值
 - `PoseSettings` 为可选字段，缺失时该图层无姿势独立配置
+- 导入 v5 及更早配置时，旧的 `hideBody=true` 会自动迁移为 `hideHead` / `hideBodyUpper` / `hideBodyLower` 三个开关全部开启（覆盖导入模式下生效；追加导入不修改隐藏开关）
