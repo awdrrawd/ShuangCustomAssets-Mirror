@@ -288,21 +288,7 @@ export function getGifFrameState(entry, elapsedMs) {
     return { index: entry.frames.length - 1, remainingMs: lastFrame.delay };
 }
 
-/**
- * 依经过的时间，从已解码的帧数组中选出目前应显示的帧「索引」
- * （回传索引而非直接回传 canvas，方便呼叫端用索引本身当作缓存 key 的一部分，
- * 只有索引改变时才需要重绘，索引不变时可以直接跳过，不会有持续重绘的开销）
- * 保留此函式做向下兼容；新代码请改用 getGifFrameState 以同时拿到 remainingMs。
- * @param {GifEntry} entry
- * @param {number} elapsedMs
- * @returns {number} 帧索引；尚未就绪或没有帧时回传 -1
- */
-export function getCurrentGifFrameIndex(entry, elapsedMs) {
-    return getGifFrameState(entry, elapsedMs).index;
-}
-
 export default {
     getAnimatedImage,
-    getGifFrameState,
-    getCurrentGifFrameIndex
+    getGifFrameState
 };

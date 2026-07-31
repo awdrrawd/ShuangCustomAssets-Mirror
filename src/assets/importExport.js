@@ -85,15 +85,21 @@ export function importConfig(item, mode) {
             }
 
             // 验证并清理数据
+            // 用 Number.isFinite 判断而非 `|| 后备值`：Scale=0（完全缩小）、Opacity=0（全透明）
+            // 都是合法的有效值，用 `||` 会把它们误判成「没填」而强制拉回默认值（与 editPanel.js 一致）
+            const toIntOr = (val, fallback) => {
+                const n = parseInt(val, 10);
+                return Number.isFinite(n) ? n : fallback;
+            };
             const validTextures = config.textures.map(t => {
                 const cleaned = {
                     TextureURL: String(t.TextureURL || ""),
-                    OffsetX: parseInt(t.OffsetX) || 0,
-                    OffsetY: parseInt(t.OffsetY) || 0,
-                    Scale: parseInt(t.Scale) || 100,
-                    Rotation: parseInt(t.Rotation) || 0,
+                    OffsetX: toIntOr(t.OffsetX, 0),
+                    OffsetY: toIntOr(t.OffsetY, 0),
+                    Scale: toIntOr(t.Scale, 100),
+                    Rotation: toIntOr(t.Rotation, 0),
                     Visible: t.Visible !== false,
-                    Opacity: Math.max(0, Math.min(100, parseInt(t.Opacity) || 100)),
+                    Opacity: Math.max(0, Math.min(100, toIntOr(t.Opacity, 100))),
                     MirrorH: t.MirrorH === true,
                     MirrorV: t.MirrorV === true
                 };

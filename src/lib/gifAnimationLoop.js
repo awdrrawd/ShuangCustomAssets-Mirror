@@ -59,31 +59,6 @@ const _knownAnimatedCharacters = new Map();
 
 let _timerStarted = false;
 
-// === 诊断用计数器 ===
-// 用于验证到期排程实际省下了多少无效重绘：kickDueAnimated 每次因为「还没到期」
-// 而跳过一个角色时计一次 skip，真的触发 refreshCharacterAppearance 时计一次
-// refresh。每 5 秒把这段期间的累计数字印出来一次，方便直接从 console 读数字，
-// 不用另外开 Performance 面板。数字本身不影响任何逻辑，纯观察用。
-let _statRefreshCount = 0;
-let _statSkipCount = 0;
-let _statIntervalStarted = false;
-function _ensureStatIntervalStarted() {
-    if (_statIntervalStarted) return;
-    _statIntervalStarted = true;
-    setInterval(() => {
-        if (_statRefreshCount === 0 && _statSkipCount === 0) return;
-        const total = _statRefreshCount + _statSkipCount;
-        const skipRatio = total > 0 ? Math.round((_statSkipCount / total) * 100) : 0;
-        console.log(
-            `[ShuangAssets][诊断] 过去 5 秒：实际重绘 ${_statRefreshCount} 次，` +
-            `因未到期而跳过 ${_statSkipCount} 次（跳过率 ${skipRatio}%），` +
-            `目前追踪中的动图角色数：${_knownAnimatedCharacters.size}`
-        );
-        _statRefreshCount = 0;
-        _statSkipCount = 0;
-    }, 5000);
-}
-
 /**
  * 判断角色是否在「最近一次完整渲染」中真的被画到了屏幕上。
  * BC 每个 requestAnimationFrame 都会清空并重新填充全局的 DrawLastCharacters
@@ -105,12 +80,10 @@ function isCurrentlyVisible(C) {
  * 用于一次性的「补踢」场景（画面切换、分页切回前景、登入），这几种情况改动
  * 幅度大且频率低，直接无差别叫醒确保不会停在切换前的旧的一帧比较划算，
  * 不需要在意「是否到期」这件事。
- * @param {boolean} onlyVisible - 为 true 时只重绘「这一帧确实被画到屏幕上」的角色。
  */
-export function kickAllKnownAnimated(onlyVisible = false) {
+export function kickAllKnownAnimated() {
     if (_knownAnimatedCharacters.size === 0) return;
     for (const [C, entry] of _knownAnimatedCharacters) {
-        if (onlyVisible && !isCurrentlyVisible(C)) continue;
         // 重绘前先重置到期时间：即将触发的这次重绘会让 render.js 替每个还在播的
         // 图层重新调用一次 notifyGifFrame，届时会写回真实的新到期时间；这里重置
         // 只是避免沿用一个「本来就要被这次重绘覆盖掉」的旧数值
@@ -175,7 +148,7 @@ function ensureTimerStarted() {
             if (document.visibilityState !== "visible") return;
             // 浏览器对背景分页的计时器会大幅节流甚至暂停，切回前景时无差别
             // 全部补踢一次，把循环重新踢起来，不用等下一次 tick
-            kickAllKnownAnimated(false);
+            kickAllKnownAnimated();
         });
     }
 }
@@ -201,7 +174,7 @@ export function setupGifAnimationHooks(HookManager) {
             const ret = next(args);
             // 新画面的角色外观可能要到这次同步调用结束后才真正就绪，
             // 用一个 0ms 的 setTimeout 让它先跑完，再补一次强制刷新
-            setTimeout(() => kickAllKnownAnimated(false), 0);
+            setTimeout(() => kickAllKnownAnimated(), 0);
             pruneCachesNow();
             return ret;
         });
@@ -212,7 +185,7 @@ export function setupGifAnimationHooks(HookManager) {
     // 玩家刚登入时也补踢一次，避免登入后第一屏动图卡在静止帧
     if (typeof HookManager.afterPlayerLogin === "function") {
         try {
-            HookManager.afterPlayerLogin(() => setTimeout(() => kickAllKnownAnimated(false), 0));
+            HookManager.afterPlayerLogin(() => setTimeout(() => kickAllKnownAnimated(), 0));
         } catch (err) {
             Logger.error("[ShuangAssets] 注册登入动图钩子失败", err);
         }
