@@ -114,12 +114,26 @@ export function setupModTagHooks(HookManager) {
                 const iconW = ICON_SIZE * Zoom;
                 const iconH = ICON_SIZE * Zoom;
                 DrawImageResize(BADGE_IMAGE_URL, iconX, iconY, iconW, iconH);
-                // 鼠标悬停时显示插件名+版本号：DrawHoverElements 在主绘制末尾统一渲染，
-                // 保证悬浮框在最上层不被遮挡；DrawButtonHover 自动按鼠标位置决定框画在左/右
-                if (typeof MouseIn === "function" && MouseIn(iconX, iconY, iconW, iconH)
-                    && Array.isArray(DrawHoverElements) && typeof DrawButtonHover === "function") {
+                // 鼠标悬停时显示简称+版本号：在图标正下方画一个小悬浮框（SCA v0.2.x）
+                // DrawHoverElements 在主绘制末尾统一渲染，保证悬浮框在最上层不被遮挡
+                if (typeof MouseIn === "function" && typeof MainCanvas !== "undefined"
+                    && MouseIn(iconX, iconY, iconW, iconH) && Array.isArray(DrawHoverElements)) {
                     const ver = C[TAG_KEY]?.version ?? ModInfo.version;
-                    DrawHoverElements.push(() => DrawButtonHover(iconX, iconY, iconW, iconH, `${ModInfo.fullName} v${ver}`));
+                    DrawHoverElements.push(() => {
+                        const boxW = 120 * Zoom;
+                        const boxH = 24 * Zoom;
+                        const boxX = iconX + (iconW - boxW) / 2;  // 水平居中于图标
+                        const boxY = iconY + iconH + 3 * Zoom;     // 图标下方留 3 间距
+                        MainCanvas.save();
+                        MainCanvas.fillStyle = "rgba(0,0,0,0.8)";
+                        MainCanvas.fillRect(boxX, boxY, boxW, boxH);
+                        MainCanvas.textAlign = "center";
+                        MainCanvas.textBaseline = "middle";
+                        MainCanvas.font = `${Math.round(13 * Zoom)}px Arial`;
+                        MainCanvas.fillStyle = "#FFF";
+                        MainCanvas.fillText(`SCA v${ver}`, boxX + boxW / 2, boxY + boxH / 2);
+                        MainCanvas.restore();
+                    });
                 }
             } catch (e) { Logger.error("[ShuangAssets] 绘制 mod 图标失败", e); }
         });
