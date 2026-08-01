@@ -631,8 +631,10 @@ export function updateScaleDrag() {
         scaleDrag.active = true;
         scaleDrag.startMouseX = MouseX;
         scaleDrag.startMouseY = MouseY;
-        scaleDrag.startScaleX = parseInt(target.ScaleX) || 100;
-        scaleDrag.startScaleY = parseInt(target.ScaleY) || 100;
+        const sx = Number(target.ScaleX);
+        const sy = Number(target.ScaleY);
+        scaleDrag.startScaleX = Number.isFinite(sx) ? sx : 100;
+        scaleDrag.startScaleY = Number.isFinite(sy) ? sy : 100;
         return;
     }
 

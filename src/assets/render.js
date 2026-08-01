@@ -27,8 +27,10 @@ function resolvePoseParams(texture, drawPose) {
         Visible: texture.Visible ?? true,
         OffsetX: texture.OffsetX ?? 1,
         OffsetY: texture.OffsetY ?? 1,
-        ScaleX: texture.ScaleX ?? 100,
-        ScaleY: texture.ScaleY ?? 100,
+        // 回退到旧版单一 Scale 字段：其他玩家的贴图数据来自服务器同步，
+        // 不经过 Load hook 迁移，可能仍使用旧 Scale 而非 ScaleX/ScaleY
+        ScaleX: texture.ScaleX ?? texture.Scale ?? 100,
+        ScaleY: texture.ScaleY ?? texture.Scale ?? 100,
         Rotation: texture.Rotation ?? 0,
         Opacity: texture.Opacity ?? 100,
         MirrorH: texture.MirrorH ?? false,
@@ -41,8 +43,13 @@ function resolvePoseParams(texture, drawPose) {
     const ps = texture.PoseSettings?.[poseKey];
     if (!ps || ps.enabled !== true) return base;
 
-    // 合并：全局基底 + 姿势覆盖（排除 enabled 字段）
-    const { enabled, ...overrides } = ps;
+    // 合并：全局基底 + 姿势覆盖（排除 enabled 和旧版 Scale 字段）
+    const { enabled, Scale: legacyScale, ...overrides } = ps;
+    // 旧版 PoseSettings 用单一 Scale，迁移到 ScaleX/ScaleY（仅在没有 ScaleX/ScaleY 时回退）
+    if (legacyScale !== undefined && overrides.ScaleX === undefined) {
+        overrides.ScaleX = legacyScale;
+        overrides.ScaleY = legacyScale;
+    }
     return { ...base, ...overrides };
 }
 

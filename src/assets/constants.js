@@ -65,7 +65,7 @@ export const POSE_CATEGORIES = {
     BodyLower: {
         label: "腿部姿势",
         labelEn: "Leg Pose",
-        poses: ["BaseLower", "Kneel", "KneelingSpread", "Spread"]
+        poses: ["BaseLower", "LegsClosed", "Kneel", "KneelingSpread", "Spread"]
     },
     BodyFull: {
         label: "全身姿势",
@@ -86,6 +86,7 @@ export const POSE_LABELS = {
     BackElbowTouch: { cn: "紧绷背手",   en: "Elbow Touch" },
     BackCuffs:      { cn: "背后手铐",   en: "Back Cuffs" },
     BaseLower:      { cn: "站立",       en: "Standing" },
+    LegsClosed:     { cn: "站立闭合",   en: "Legs Closed" },
     Kneel:          { cn: "跪姿",       en: "Kneel" },
     KneelingSpread: { cn: "跪地张腿",   en: "Kneeling Spread" },
     Spread:         { cn: "站立张腿",       en: "Spread" },
