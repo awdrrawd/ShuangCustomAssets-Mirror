@@ -183,7 +183,7 @@ export function drawPoseBar() {
     const poseKey = getPoseKey(C?.DrawPose);
     if (poseKey) {
         // 小字标签"视角"（开关1上方）
-        DrawText(L("视角", "View"), POSE_EDIT_TOGGLE_X + POSE_EDIT_TOGGLE_W / 2, POSE_BAR_Y - 28, "Gray", "Black");
+        DrawText(L("视角", "View"), POSE_EDIT_TOGGLE_X + POSE_EDIT_TOGGLE_W / 2, POSE_BAR_Y - 28, "White", "Black");
 
         // 开关1：全局视角 / 当前视角
         DrawButton(POSE_EDIT_TOGGLE_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
@@ -193,7 +193,7 @@ export function drawPoseBar() {
             L("切换视角：全局视角或当前姿势视角", "Switch view: global or current pose"), false);
 
         // 小字标签"生效"（开关2上方）+ 开关2：始终显示
-        DrawText(L("生效", "Active"), POSE_ACTIVE_TOGGLE_X + POSE_ACTIVE_TOGGLE_W / 2, POSE_BAR_Y - 28, "Gray", "Black");
+        DrawText(L("生效", "Active"), POSE_ACTIVE_TOGGLE_X + POSE_ACTIVE_TOGGLE_W / 2, POSE_BAR_Y - 28, "White", "Black");
 
         const ps = state.tempTextureData?.PoseSettings?.[poseKey];
         const isActive = ps?.enabled === true;
@@ -308,7 +308,7 @@ export function drawPoseSwitchPage() {
     // 标题（与 贴图管理/编辑图层/隐藏设置 三页统一坐标+颜色）
     DrawText(L("切换姿势", "Switch Pose"), 1500, 360, "White", "Gray");
     // 说明文字
-    DrawText(L("选择需要特殊配置的姿势", "Select poses for special configuration"),
+    DrawText(L("选择要批量配置的姿势", "Select poses for batch configuration"),
         1505, 405, "Yellow", "Black");
 
     let rowY = POSE_PAGE_START_Y;
@@ -340,17 +340,17 @@ export function drawPoseSwitchPage() {
         rowY = categoryFirstRowY + rowCount * POSE_PAGE_ROW_STEP + POSE_PAGE_CATEGORY_GAP;
     }
 
-    // 底部按钮：进入特殊配置 + 确认
+    // 底部按钮：编辑选中姿势 + 确认
     const upperPoses = POSE_CATEGORIES.BodyUpper.poses;
     const lowerPoses = POSE_CATEGORIES.BodyLower.poses;
     const hasUpper = state.poseSelectedList.some(p => upperPoses.includes(p));
     const hasLower = state.poseSelectedList.some(p => lowerPoses.includes(p));
     const hasFull = state.poseSelectedList.some(p => POSE_CATEGORIES.BodyFull.poses.includes(p));
-    // 必须同时选了上身和下身姿势（或选了全身姿势）才能进入特殊配置
+    // 必须同时选了上身和下身姿势（或选了全身姿势）才能批量编辑
     const canEnter = (hasUpper && hasLower) || hasFull;
     DrawButton(POSE_SPECIAL_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_SPECIAL_BTN_W, POSE_PAGE_BTN_H,
-        L("进入特殊配置", "Special Config"), canEnter ? "White" : "Gray", null,
-        L("对已选姿势进行笛卡尔积组合并统一配置（需同时选择上身和下身姿势）", "Configure all combinations of selected poses (requires both upper and lower poses)"), false);
+        L("编辑选中姿势", "Edit Selected"), canEnter ? "White" : "Gray", null,
+        L("为选中的姿势组合设置统一配置（需同时选上身和下身姿势）", "Set unified config for selected pose combinations (requires both upper and lower poses)"), false);
     DrawButton(POSE_CONFIRM_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_CONFIRM_BTN_W, POSE_PAGE_BTN_H,
         L("确认", "Confirm"), "White", null,
         L("返回编辑面板", "Back to edit panel"), false);
@@ -364,7 +364,7 @@ export function handlePoseSwitchClick() {
     const C = CharacterGetCurrent();
     if (!C) return false;
 
-    // "进入特殊配置"按钮
+    // "编辑选中姿势"按钮
     if (MouseIn(POSE_SPECIAL_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_SPECIAL_BTN_W, POSE_PAGE_BTN_H)) {
         const upperPoses = POSE_CATEGORIES.BodyUpper.poses;
         const lowerPoses = POSE_CATEGORIES.BodyLower.poses;
@@ -375,7 +375,7 @@ export function handlePoseSwitchClick() {
             enterSpecialConfig();
         } else {
             showStatus(
-                L("需要同时选择上身和下身姿势才能进入特殊配置", "Select both upper and lower poses to enter special config"),
+                L("需要同时选择上身和下身姿势", "Need to select both upper and lower poses"),
                 "#FF6B6B", 3000
             );
         }
@@ -1305,9 +1305,9 @@ export function setPreviewPose(poseName) {
 
 export function createEditInputs(texture) {
     state._fieldsDirty = false;
-    // 重置姿势编辑状态：进入新图层编辑时始终从全局配置开始
+    // 重置姿势编辑状态：进入新图层编辑时默认当前姿势视角
     state.poseEditing = null;
-    state.poseViewMode = false;
+    state.poseViewMode = true;
     state.tempGlobalData = null;
     state.lastPoseKey = null; // 下一帧 drawTextureEditPanel 会检测到变化并自动切换
     state.poseSwitchMode = false;
@@ -1454,7 +1454,7 @@ export function drawTextureEditPanel(item, textureIndex, data) {
 
     // 标题
     if (state.poseSwitchMode === "special") {
-        DrawText(L("特殊配置", "Special Config"), 1500, 360, "White", "Gray");
+        DrawText(L("批量编辑", "Batch Edit"), 1500, 360, "White", "Gray");
     } else {
         DrawText(L(`编辑图层${textureIndex + 1}`, `Edit Layer ${textureIndex + 1}`), 1500, 360, "White", "Gray");
         // 说明文字：id2 (1270.42,385,470,40) -> 中心点 (1505,405)
