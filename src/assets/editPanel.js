@@ -593,7 +593,7 @@ export function drawScaleDragButton() {
     DrawButton(SCALE_DRAG_BTN_X, SCALE_DRAG_BTN_Y, SCALE_DRAG_BTN_W, SCALE_DRAG_BTN_H,
         L("拖移", "Drag"), state.isScaleDragMode ? "#4CAF50" : "White", null, null, false);
     if (MouseIn(SCALE_DRAG_BTN_X, SCALE_DRAG_BTN_Y, SCALE_DRAG_BTN_W, SCALE_DRAG_BTN_H)) {
-        const hintX = 1850;
+        const hintX = 1820;
         const hintY = SCALE_DRAG_BTN_Y + SCALE_DRAG_BTN_H / 2;
         const lines = isChineseLang()
             ? ["开启后可在左侧", "预览区域拖动", "缩放图片"]
@@ -678,7 +678,7 @@ export function drawAspectLockButton() {
     DrawButton(ASPECT_LOCK_BTN_X, ASPECT_LOCK_BTN_Y, ASPECT_LOCK_BTN_W, ASPECT_LOCK_BTN_H,
         L("等比", "Lock"), locked ? "#4CAF50" : "White", null, null, false);
     if (MouseIn(ASPECT_LOCK_BTN_X, ASPECT_LOCK_BTN_Y, ASPECT_LOCK_BTN_W, ASPECT_LOCK_BTN_H)) {
-        const hintX = 1850;
+        const hintX = 1820;
         const hintY = ASPECT_LOCK_BTN_Y + ASPECT_LOCK_BTN_H / 2;
         const lines = isChineseLang()
             ? ["锁定缩放X/Y", "比例始终一致"]
