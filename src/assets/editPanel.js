@@ -583,13 +583,25 @@ export function updateBarDrag() {
 }
 
 /**
- * 绘制"拖移"按钮（缩放X/Y 行右侧，坐标固定 1510,680）：点击后切换缩放拖拽模式，
+ * 绘制"拖移"按钮（缩放X/Y 行右侧）：点击后切换缩放拖拽模式，
  * 开启后可在左侧角色预览区域按住鼠标/触摸拖动来缩放图片（等比锁定时 X/Y 同步变化）
+ *
+ * 悬停说明文字不使用 DrawButton 内置 tooltip（会被 DOM 输入框遮挡），
+ * 改为在按钮右侧固定位置手动绘制，与"移动"按钮共用同一片提示区域。
  */
 export function drawScaleDragButton() {
     DrawButton(SCALE_DRAG_BTN_X, SCALE_DRAG_BTN_Y, SCALE_DRAG_BTN_W, SCALE_DRAG_BTN_H,
-        L("拖移", "Drag"), state.isScaleDragMode ? "#4CAF50" : "White", null,
-        L("开启后可在左侧预览区域拖动缩放图片", "When enabled, drag on the preview to resize the image"), false);
+        L("拖移", "Drag"), state.isScaleDragMode ? "#4CAF50" : "White", null, null, false);
+    if (MouseIn(SCALE_DRAG_BTN_X, SCALE_DRAG_BTN_Y, SCALE_DRAG_BTN_W, SCALE_DRAG_BTN_H)) {
+        const hintX = 1770;
+        const hintY = SCALE_DRAG_BTN_Y + SCALE_DRAG_BTN_H / 2;
+        const lines = isChineseLang()
+            ? ["开启后可在左侧", "预览区域拖动", "缩放图片"]
+            : ["When enabled,", "drag on the preview", "to resize the image"];
+        for (let i = 0; i < lines.length; i++) {
+            DrawText(lines[i], hintX, hintY - 22 + i * 30, "Yellow", "Black");
+        }
+    }
 }
 
 /**
@@ -664,8 +676,17 @@ export function drawAspectLockButton() {
     const target = getEditTarget();
     const locked = target?.ScaleLocked !== false;
     DrawButton(ASPECT_LOCK_BTN_X, ASPECT_LOCK_BTN_Y, ASPECT_LOCK_BTN_W, ASPECT_LOCK_BTN_H,
-        L("等比", "Lock"), locked ? "#4CAF50" : "White", null,
-        L("锁定缩放X/Y比例始终一致", "Lock the X/Y scale ratio together"), false);
+        L("等比", "Lock"), locked ? "#4CAF50" : "White", null, null, false);
+    if (MouseIn(ASPECT_LOCK_BTN_X, ASPECT_LOCK_BTN_Y, ASPECT_LOCK_BTN_W, ASPECT_LOCK_BTN_H)) {
+        const hintX = 1770;
+        const hintY = ASPECT_LOCK_BTN_Y + ASPECT_LOCK_BTN_H / 2;
+        const lines = isChineseLang()
+            ? ["锁定缩放X/Y", "比例始终一致"]
+            : ["Lock the X/Y", "scale ratio together"];
+        for (let i = 0; i < lines.length; i++) {
+            DrawText(lines[i], hintX, hintY - 15 + i * 30, "Yellow", "Black");
+        }
+    }
 }
 
 /**
