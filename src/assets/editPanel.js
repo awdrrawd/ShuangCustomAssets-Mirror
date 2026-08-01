@@ -1380,7 +1380,15 @@ export function drawTextureEditPanel(item, textureIndex, data) {
             const newUrl = state.tempTextureData.TextureURL || "";
             const urlChanged = previousUrl !== newUrl;
 
-            item.Property.Textures[textureIndex] = JSON.parse(JSON.stringify(state.tempTextureData));
+            // 全局视角：临时禁用所有姿势配置，强制使用全局渲染
+            // 当前姿势视角：保留 enabled 原样，渲染跟随生效开关
+            const renderData = JSON.parse(JSON.stringify(state.tempTextureData));
+            if (!state.poseViewMode && renderData.PoseSettings) {
+                for (const key of Object.keys(renderData.PoseSettings)) {
+                    renderData.PoseSettings[key].enabled = false;
+                }
+            }
+            item.Property.Textures[textureIndex] = renderData;
 
             // 图层优先级：写入 item.Property.OverridePriority，与 BC 原生 Layering 界面同步
             const layerName = LAYER_NAMES[textureIndex];
