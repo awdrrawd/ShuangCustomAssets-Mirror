@@ -21,7 +21,6 @@ import {
     POSE_LABELS, getPoseKey, POSE_BAR_Y, POSE_TOGGLE_H,
     POSE_EDIT_TOGGLE_X, POSE_EDIT_TOGGLE_W, POSE_ACTIVE_TOGGLE_X, POSE_ACTIVE_TOGGLE_W,
     POSE_SWITCH_X, POSE_SWITCH_W,
-    POSE_NAME_LABEL_X, POSE_NAME_VALUE_X, POSE_NAME_VALUE_W, POSE_NAME_VALUE_H,
     POSE_PAGE_BTN_W, POSE_PAGE_BTN_H, POSE_PAGE_BTN_GAP, POSE_PAGE_START_X,
     POSE_PAGE_COLS, POSE_PAGE_START_Y, POSE_PAGE_ROW_STEP, POSE_PAGE_CATEGORY_GAP,
     POSE_PAGE_LABEL_X, POSE_PAGE_LABEL_Y_OFFSET,
@@ -148,59 +147,46 @@ export function switchPose(newPoseKey) {
 }
 
 /**
- * 绘制姿势信息栏：显示当前角色姿势名称 + 双开关系统 + "设定"按钮
+ * 绘制姿势信息栏：双开关系统 + 批量配置按钮
  * 位于编辑面板底部（POSE_BAR_Y）：
- * - "单独设置"开关：ON=正在编辑当前姿势独立配置，OFF=编辑全局配置
- * - "生效设置"开关：ON=使用该姿势的独立配置，OFF=不使用（仅当独立配置已创建时显示）
- * - "设定"按钮：进入姿势选择页面
+ * - "编辑"开关：全姿势(白)=编辑全局配置 / 当前姿势(绿)=编辑当前姿势独立配置
+ * - "生效"开关：全局(白)=当前姿势使用全局配置 / 独特(绿)=使用独立配置（仅有独立配置时显示）
+ * - "批量配置"按钮：进入姿势选择页面
  */
 export function drawPoseBar() {
-    // 标签：固定文字，不随内容变化，因此不会因为姿势名称长短不同而产生位移
-    DrawText(L("特定姿势: ", "Specific Pose: "), POSE_NAME_LABEL_X, POSE_BAR_Y, "White", "Gray");
-
-    // 姿势名称值：显示当前正在编辑的姿势独立配置名称，无则显示"无"
-    let poseValueText;
-    if (state.poseEditing) {
-        const labels = state.poseEditing.split("+").map(p => {
-            const label = POSE_LABELS[p];
-            return label ? L(label.cn, label.en) : p;
-        });
-        poseValueText = labels.join(" + ");
-    } else {
-        poseValueText = L("无", "None");
-    }
-    MainCanvas.textAlign = "center";
-    DrawTextFit(poseValueText, POSE_NAME_VALUE_X + POSE_NAME_VALUE_W / 2, POSE_BAR_Y, POSE_NAME_VALUE_W, "Yellow", "Black");
-    MainCanvas.textAlign = "center";
-
     const C = CharacterGetCurrent();
     const poseKey = getPoseKey(C?.DrawPose);
     if (poseKey) {
-        // "单独设置"开关：ON=正在编辑此姿势，OFF=编辑全局
+        // 小字标签"编辑"（开关1上方）
+        DrawText(L("编辑", "Edit"), POSE_EDIT_TOGGLE_X + POSE_EDIT_TOGGLE_W / 2, POSE_BAR_Y - 28, "Gray", "Black");
+
+        // 开关1：全姿势 / 当前姿势
         const isEditing = state.poseEditing === poseKey;
         DrawButton(POSE_EDIT_TOGGLE_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
             POSE_EDIT_TOGGLE_W, POSE_TOGGLE_H,
-            isEditing ? L("单独", "Solo") : L("全局", "Global"),
+            isEditing ? L("当前姿势", "This Pose") : L("全姿势", "All Poses"),
             isEditing ? "#4CAF50" : "White", null,
-            L("切换独立配置编辑模式", "Toggle solo config editing"), false);
+            L("切换编辑对象：全姿势配置或当前姿势配置", "Switch edit target: all poses or current pose"), false);
 
-        // "生效设置"开关：仅当该姿势已有独立配置时显示
+        // 小字标签"生效"（开关2上方）+ 开关2：仅当该姿势已有独立配置时显示
         const ps = state.tempTextureData?.PoseSettings?.[poseKey];
         if (ps) {
+            DrawText(L("生效", "Active"), POSE_ACTIVE_TOGGLE_X + POSE_ACTIVE_TOGGLE_W / 2, POSE_BAR_Y - 28, "Gray", "Black");
+
             const isActive = ps.enabled === true;
             DrawButton(POSE_ACTIVE_TOGGLE_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
                 POSE_ACTIVE_TOGGLE_W, POSE_TOGGLE_H,
-                isActive ? L("生效", "Active") : L("无效", "Inactive"),
+                isActive ? L("独特", "Unique") : L("全局", "Global"),
                 isActive ? "#4CAF50" : "White", null,
-                L("切换是否使用该姿势的独立配置", "Toggle whether to use this pose's solo config"), false);
+                L("切换当前姿势使用的配置来源", "Switch config source for current pose"), false);
         }
     }
 
-    // "设定"按钮：打开姿势选择页面
+    // "批量配置"按钮：打开姿势选择页面
     DrawButton(POSE_SWITCH_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
         POSE_SWITCH_W, POSE_TOGGLE_H,
-        L("设定", "Configure"), "White", null,
-        L("打开姿势选择页面", "Open pose selection page"), false);
+        L("批量配置", "Batch"), "White", null,
+        L("打开姿势选择页面，批量配置多个姿势", "Open pose selection page for batch configuration"), false);
 }
 
 /**
