@@ -196,8 +196,11 @@ export const POSE_COMBO_LEFT_X = 1265;       // 上一组合按钮 X
 export const POSE_COMBO_RIGHT_X = 1700;      // 下一组合按钮 X
 export const POSE_COMBO_BTN_W = 60;          // 左右按钮宽
 export const POSE_COMBO_NAME_Y = 405;        // 组合名称行 Y
-export const POSE_COMBO_AUTO_X = 1100;       // 自动轮询开关 X（特殊配置页底部）
-export const POSE_COMBO_AUTO_Y = 900;        // 自动轮询开关 Y（与poseBar同一行）
+export const POSE_COMBO_DROPDOWN_ID = "ShuangPoseComboDropdown"; // 下拉框 DOM 元素 ID
+export const POSE_COMBO_DROPDOWN_X = 1330;   // 下拉框 X（左箭头右侧）
+export const POSE_COMBO_DROPDOWN_Y = 385;    // 下拉框 Y
+export const POSE_COMBO_DROPDOWN_W = 360;    // 下拉框宽（到右箭头左侧）
+export const POSE_COMBO_DROPDOWN_H = 40;     // 下拉框高
 export const POSE_COMBO_SAVE_X = 1700;       // "保存并返回"按钮 X
 export const POSE_COMBO_SAVE_Y = 900;        // "保存并返回"按钮 Y
 

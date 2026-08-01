@@ -28,10 +28,11 @@ import {
     POSE_PAGE_BOTTOM_Y,
     POSE_SPECIAL_BTN_X, POSE_SPECIAL_BTN_W, POSE_CONFIRM_BTN_X, POSE_CONFIRM_BTN_W,
     POSE_COMBO_LEFT_X, POSE_COMBO_RIGHT_X, POSE_COMBO_BTN_W, POSE_COMBO_NAME_Y,
-    POSE_COMBO_AUTO_X, POSE_COMBO_AUTO_Y, POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y,
+    POSE_COMBO_DROPDOWN_ID, POSE_COMBO_DROPDOWN_X, POSE_COMBO_DROPDOWN_Y, POSE_COMBO_DROPDOWN_W, POSE_COMBO_DROPDOWN_H,
+    POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y,
     POSE_CATEGORIES
 } from "./constants.js";
-import { state, resetDragState } from "./state.js";
+import { state, resetDragState, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { L, isChineseLang, getCorsImage, Logger, hideNumberInputSpinner } from "@lib/utils.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
@@ -312,10 +313,16 @@ export function drawPoseSwitchPage() {
     }
 
     // 底部按钮：进入特殊配置 + 确认
-    const hasSelection = state.poseSelectedList.length > 0;
+    const upperPoses = POSE_CATEGORIES.BodyUpper.poses;
+    const lowerPoses = POSE_CATEGORIES.BodyLower.poses;
+    const hasUpper = state.poseSelectedList.some(p => upperPoses.includes(p));
+    const hasLower = state.poseSelectedList.some(p => lowerPoses.includes(p));
+    const hasFull = state.poseSelectedList.some(p => POSE_CATEGORIES.BodyFull.poses.includes(p));
+    // 必须同时选了上身和下身姿势（或选了全身姿势）才能进入特殊配置
+    const canEnter = (hasUpper && hasLower) || hasFull;
     DrawButton(POSE_SPECIAL_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_SPECIAL_BTN_W, POSE_PAGE_BTN_H,
-        L("进入特殊配置", "Special Config"), hasSelection ? "White" : "Gray", null,
-        L("对已选姿势进行笛卡尔积组合并逐一配置", "Configure all combinations of selected poses"), false);
+        L("进入特殊配置", "Special Config"), canEnter ? "White" : "Gray", null,
+        L("对已选姿势进行笛卡尔积组合并统一配置（需同时选择上身和下身姿势）", "Configure all combinations of selected poses (requires both upper and lower poses)"), false);
     DrawButton(POSE_CONFIRM_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_CONFIRM_BTN_W, POSE_PAGE_BTN_H,
         L("确认", "Confirm"), "White", null,
         L("返回编辑面板", "Back to edit panel"), false);
@@ -331,8 +338,18 @@ export function handlePoseSwitchClick() {
 
     // "进入特殊配置"按钮
     if (MouseIn(POSE_SPECIAL_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_SPECIAL_BTN_W, POSE_PAGE_BTN_H)) {
-        if (state.poseSelectedList.length > 0) {
+        const upperPoses = POSE_CATEGORIES.BodyUpper.poses;
+        const lowerPoses = POSE_CATEGORIES.BodyLower.poses;
+        const hasUpper = state.poseSelectedList.some(p => upperPoses.includes(p));
+        const hasLower = state.poseSelectedList.some(p => lowerPoses.includes(p));
+        const hasFull = state.poseSelectedList.some(p => POSE_CATEGORIES.BodyFull.poses.includes(p));
+        if ((hasUpper && hasLower) || hasFull) {
             enterSpecialConfig();
+        } else {
+            showStatus(
+                L("需要同时选择上身和下身姿势才能进入特殊配置", "Select both upper and lower poses to enter special config"),
+                "#FF6B6B", 3000
+            );
         }
         return true;
     }
@@ -402,9 +419,7 @@ function enterSpecialConfig() {
 
     state.poseComboList = combos;
     state.poseComboIndex = 0;
-    state.poseAutoRotate = true;
     state.poseSwitchMode = "special";
-    state._poseRotateLastTime = Date.now();
 
     // 为所有组合创建 PoseSettings 条目（从全局继承，enabled: true）
     if (!state.tempTextureData.PoseSettings) {
@@ -423,6 +438,7 @@ function enterSpecialConfig() {
     // 预览第一个组合
     state.poseEditing = combos[0];
     setPreviewPoseCombo(combos[0]);
+    createComboDropdown();
     refreshEditInputs();
 }
 
@@ -438,26 +454,76 @@ function setPreviewPoseCombo(poseKey) {
 }
 
 /**
- * 自动轮询预览：每 2 秒切换到下一个组合
- * 在 drawTextureEditPanel 中每帧调用（仅当 poseSwitchMode === "special" 时）
+ * 创建姿势组合下拉框（DOM <select>），仅在特殊配置页面使用
  */
-function updateAutoRotate() {
-    if (!state.poseAutoRotate || state.poseComboList.length <= 1) return;
-    const now = Date.now();
-    if (now - state._poseRotateLastTime >= 2000) {
-        state.poseComboIndex = (state.poseComboIndex + 1) % state.poseComboList.length;
-        const newKey = state.poseComboList[state.poseComboIndex];
-        state.poseEditing = newKey;
-        state._poseRotateLastTime = now;
-        setPreviewPoseCombo(newKey);
-        refreshEditInputs();
+function createComboDropdown() {
+    let sel = document.getElementById(POSE_COMBO_DROPDOWN_ID);
+    if (!sel) {
+        sel = document.createElement("select");
+        sel.id = POSE_COMBO_DROPDOWN_ID;
+        sel.style.position = "fixed";
+        sel.style.zIndex = "100";
+        sel.style.fontSize = "14px";
+        sel.addEventListener("change", () => {
+            const idx = parseInt(sel.value, 10);
+            if (Number.isFinite(idx) && idx >= 0 && idx < state.poseComboList.length) {
+                state.poseComboIndex = idx;
+                state.poseEditing = state.poseComboList[idx];
+                setPreviewPoseCombo(state.poseEditing);
+                refreshEditInputs();
+            }
+        });
+        document.body.appendChild(sel);
     }
+    // 填充选项
+    sel.innerHTML = "";
+    for (let i = 0; i < state.poseComboList.length; i++) {
+        const comboKey = state.poseComboList[i];
+        const labels = comboKey.split("+").map(p => {
+            const label = POSE_LABELS[p];
+            return label ? L(label.cn, label.en) : p;
+        });
+        const opt = document.createElement("option");
+        opt.value = String(i);
+        opt.textContent = `(${i + 1}/${state.poseComboList.length}) ${labels.join(" + ")}`;
+        sel.appendChild(opt);
+    }
+    sel.value = String(state.poseComboIndex);
+    positionComboDropdown();
+}
+
+/**
+ * 定位下拉框到画布坐标（每帧调用）
+ */
+function positionComboDropdown() {
+    const sel = document.getElementById(POSE_COMBO_DROPDOWN_ID);
+    if (!sel) return;
+    sel.value = String(state.poseComboIndex);
+    // 与 BC 的 ElementPosition 类似：将 CSS 坐标映射到画布坐标
+    const canvas = MainCanvas?.canvas;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width / (MainCanvas?.width || 2000);
+    const scaleY = rect.height / (MainCanvas?.height || 1000);
+    sel.style.left = `${rect.left + POSE_COMBO_DROPDOWN_X * scaleX}px`;
+    sel.style.top = `${rect.top + POSE_COMBO_DROPDOWN_Y * scaleY}px`;
+    sel.style.width = `${POSE_COMBO_DROPDOWN_W * scaleX}px`;
+    sel.style.height = `${POSE_COMBO_DROPDOWN_H * scaleY}px`;
+    sel.style.display = state.poseSwitchMode === "special" ? "block" : "none";
+}
+
+/**
+ * 移除下拉框（离开特殊配置页面时调用）
+ */
+function removeComboDropdown() {
+    const sel = document.getElementById(POSE_COMBO_DROPDOWN_ID);
+    if (sel) sel.remove();
 }
 
 /**
  * 绘制特殊配置页面的组合选择器
- * - 顶部（Y=405）：左箭头 | 当前组合名称 | 右箭头
- * - 底部（Y=900）：自动轮询开关 | 保存并返回按钮
+ * - 顶部（Y=405）：左箭头 | 下拉框 | 右箭头
+ * - 底部（Y=900）：保存并返回按钮
  */
 function drawComboSelector() {
     // 左箭头按钮
@@ -465,27 +531,13 @@ function drawComboSelector() {
         POSE_COMBO_BTN_W, POSE_TOGGLE_H,
         "\u25C0", "White", null, L("上一个组合", "Previous combo"), false);
 
-    // 当前组合名称
-    const comboKey = state.poseComboList[state.poseComboIndex] || "";
-    const labels = comboKey.split("+").map(p => {
-        const label = POSE_LABELS[p];
-        return label ? L(label.cn, label.en) : p;
-    });
-    const comboText = `(${state.poseComboIndex + 1}/${state.poseComboList.length}) ${labels.join(" + ")}`;
-    MainCanvas.textAlign = "center";
-    DrawTextFit(comboText, 1500, POSE_COMBO_NAME_Y, 400, "Yellow", "Black");
-    MainCanvas.textAlign = "center";
-
     // 右箭头按钮
     DrawButton(POSE_COMBO_RIGHT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
         POSE_COMBO_BTN_W, POSE_TOGGLE_H,
         "\u25B6", "White", null, L("下一个组合", "Next combo"), false);
 
-    // 底部：自动轮询开关
-    DrawButton(POSE_COMBO_AUTO_X, POSE_COMBO_AUTO_Y - POSE_TOGGLE_H / 2,
-        100, POSE_TOGGLE_H,
-        L("轮询", "Auto"), state.poseAutoRotate ? "#4CAF50" : "White", null,
-        L("自动轮询预览所有组合", "Auto-rotate through all combos"), false);
+    // 下拉框定位（DOM 元素由 createComboDropdown 创建，这里每帧同步位置和选中项）
+    positionComboDropdown();
 
     // 底部：保存并返回按钮
     DrawButton(POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y - POSE_TOGGLE_H / 2,
@@ -519,16 +571,6 @@ function handlePoseSpecialConfigClick(item, textureIndex, data) {
         return true;
     }
 
-    // 自动轮询开关
-    if (MouseIn(POSE_COMBO_AUTO_X, POSE_COMBO_AUTO_Y - POSE_TOGGLE_H / 2,
-            100, POSE_TOGGLE_H)) {
-        state.poseAutoRotate = !state.poseAutoRotate;
-        if (state.poseAutoRotate) {
-            state._poseRotateLastTime = Date.now();
-        }
-        return true;
-    }
-
     // 保存并返回按钮
     if (MouseIn(POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y - POSE_TOGGLE_H / 2,
             POSE_CONFIRM_BTN_W, POSE_TOGGLE_H)) {
@@ -538,6 +580,7 @@ function handlePoseSpecialConfigClick(item, textureIndex, data) {
                 state.tempTextureData.PoseSettings[comboKey].enabled = true;
             }
         }
+        removeComboDropdown();
         state.poseSwitchMode = "select";
         state.poseEditing = null;
         refreshEditInputs();
@@ -749,6 +792,8 @@ export function removeEditPanelInputs() {
         const el = document.getElementById(id);
         if (el) el.remove();
     }
+    // 同时移除特殊配置页面的下拉框
+    removeComboDropdown();
 }
 
 /**
@@ -1281,11 +1326,6 @@ export function drawTextureEditPanel(item, textureIndex, data) {
     // "拖移"缩放拖拽模式：每帧检测鼠标/触摸拖拽状态，实时更新 ScaleX/ScaleY
     updateScaleDrag();
 
-    // 自动轮询（仅特殊配置页面）
-    if (state.poseSwitchMode === "special") {
-        updateAutoRotate();
-    }
-
     // 检测姿势变化：角色姿势改变时自动切换编辑目标（仅正常编辑模式）
     // 用 lastPoseKey 追踪实际姿势变化，而非 poseEditing（poseEditing 为 null 时也需要检测）
     if (!state.poseSwitchMode) {
@@ -1333,6 +1373,21 @@ export function drawTextureEditPanel(item, textureIndex, data) {
                         Logger.info(`[ShuangAssets] 图片加载完成: ${newUrl.substring(0, 50)}...`);
                         if (C) CharacterRefresh(C, false, false);
                     }, { once: true });
+                }
+            }
+
+            // 特殊配置页面：统一配置同步 -- 将当前组合的配置复制到所有其他组合
+            if (state.poseSwitchMode === "special" && state.poseComboList.length > 1 && state.poseEditing) {
+                const srcConfig = state.tempTextureData?.PoseSettings?.[state.poseEditing];
+                if (srcConfig) {
+                    for (const comboKey of state.poseComboList) {
+                        if (comboKey !== state.poseEditing && state.tempTextureData.PoseSettings?.[comboKey]) {
+                            // 复制全部字段，保留各自的 enabled 状态
+                            const destEnabled = state.tempTextureData.PoseSettings[comboKey].enabled;
+                            Object.assign(state.tempTextureData.PoseSettings[comboKey], srcConfig);
+                            state.tempTextureData.PoseSettings[comboKey].enabled = destEnabled;
+                        }
+                    }
                 }
             }
         }
