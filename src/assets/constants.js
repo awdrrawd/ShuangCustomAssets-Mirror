@@ -112,6 +112,8 @@ export function migrateScaleField(texture) {
     if (texture.Scale !== undefined && texture.ScaleX === undefined) {
         texture.ScaleX = texture.Scale;
         texture.ScaleY = texture.Scale;
+        // 旧版单一 Scale 等价于 X/Y 等比锁定，显式设置以保留行为
+        texture.ScaleLocked = true;
         delete texture.Scale;
     }
     if (texture.PoseSettings && typeof texture.PoseSettings === "object") {
