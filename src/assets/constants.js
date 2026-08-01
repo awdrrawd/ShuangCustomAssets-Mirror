@@ -163,13 +163,6 @@ export const POSE_ACTIVE_TOGGLE_W = 110;    // "生效设置"开关宽
 export const POSE_SWITCH_X = POSE_ACTIVE_TOGGLE_X + POSE_ACTIVE_TOGGLE_W + 10; // "设定"按钮 X
 export const POSE_SWITCH_W = 100;        // "设定"按钮宽度
 
-// "特定姿势"名称值：独立于标签的固定宽度对象，用 DrawTextFit 绘制，避免姿势名称长度不同时
-// 挤压/偏移旁边的独立配置开关、"设定"按钮等其他元素
-export const POSE_NAME_LABEL_X = 1100;   // "特定姿势: " 标签 X 坐标（与其余字段标签统一对齐列）
-export const POSE_NAME_VALUE_X = 1210;   // 姿势名称值框 X 坐标（紧跟标签之后）
-export const POSE_NAME_VALUE_W = 350;    // 姿势名称值框宽度（超出部分由 DrawTextFit 自动收缩字号 / 截断）
-export const POSE_NAME_VALUE_H = 35;     // 姿势名称值框高度
-
 // 姿势切换页面 UI 坐标
 // 布局：分类标题在左侧(X1100)，与该分类第一行按钮同一行对齐；按钮从 X1265 开始，每行固定 3 个，超过自动换行
 // 手部姿势 6 个 = 3+3（两行），腿部姿势 4 个 = 3+1（两行），全身姿势 2 个（一行）

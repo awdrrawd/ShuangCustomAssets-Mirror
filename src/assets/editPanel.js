@@ -81,46 +81,6 @@ function inheritGlobalFields() {
 }
 
 /**
- * 进入姿势独立配置编辑模式
- * 如果该姿势的 PoseSettings 不存在，则从全局配置继承创建
- * @param {string} poseKey - 姿势键名（如 "Yoked" 或 "Yoked+Kneel"）
- */
-export function enterPoseEditing(poseKey) {
-    if (!state.tempTextureData) return;
-    if (!state.tempTextureData.PoseSettings) {
-        state.tempTextureData.PoseSettings = {};
-    }
-    if (!state.tempTextureData.PoseSettings[poseKey]) {
-        state.tempTextureData.PoseSettings[poseKey] = inheritGlobalFields();
-    }
-    state.poseEditing = poseKey;
-    refreshEditInputs();
-}
-
-/**
- * 退出姿势独立配置编辑模式（仅切回全局视图，不删除已编辑的姿势配置）
- * 姿势配置在 tempTextureData 中保留，直到玩家点击保存（提交）或取消（还原原始数据）
- */
-export function exitPoseEditing() {
-    state.poseEditing = null;
-    refreshEditInputs();
-}
-
-/**
- * 禁用并删除某个姿势的独立配置（点击开关"关"时调用）
- * @param {string} poseKey - 要删除的姿势键名
- */
-export function deletePoseEditing(poseKey) {
-    if (state.tempTextureData?.PoseSettings?.[poseKey]) {
-        delete state.tempTextureData.PoseSettings[poseKey];
-    }
-    if (state.poseEditing === poseKey) {
-        state.poseEditing = null;
-    }
-    refreshEditInputs();
-}
-
-/**
  * 清除预览姿势（恢复角色实际姿势）
  */
 function clearPreviewPose() {
@@ -270,31 +230,6 @@ export function handlePoseBarClick() {
         }
     }
     return false;
-}
-
-/**
- * 将姿势切换页面中选中的单个姿势名转换为 PoseSettings 的键名
- * - 全身姿势：直接返回姿势名（如 "Hogtied"）
- * - 上身姿势：与当前下身姿势组合（如 "Yoked+BaseLower"）
- * - 下身姿势：与当前上身姿势组合（如 "BaseUpper+Kneel"）
- * @param {string} poseName - 选中的姿势名
- * @returns {string} PoseSettings 键名
- */
-function buildPoseKeyFromName(poseName) {
-    const fullPoses = POSE_CATEGORIES.BodyFull.poses;
-    const upperPoses = POSE_CATEGORIES.BodyUpper.poses;
-    const lowerPoses = POSE_CATEGORIES.BodyLower.poses;
-
-    if (fullPoses.includes(poseName)) return poseName;
-
-    const C = CharacterGetCurrent();
-    const drawPose = C?.DrawPose || [];
-    const currentUpper = drawPose.find(p => upperPoses.includes(p)) || "BaseUpper";
-    const currentLower = drawPose.find(p => lowerPoses.includes(p)) || "BaseLower";
-
-    if (upperPoses.includes(poseName)) return `${poseName}+${currentLower}`;
-    if (lowerPoses.includes(poseName)) return `${currentUpper}+${poseName}`;
-    return poseName;
 }
 
 /**
@@ -807,6 +742,9 @@ export function positionEditPanelInputs() {
             ElementPosition(field.id, -999, -999, 0, 0);
         }
     }
+
+    // 下拉框：每帧定位，内部根据 poseSwitchMode 自动隐藏
+    positionComboDropdown();
 }
 
 /**
@@ -1308,7 +1246,6 @@ export function createEditInputs(texture) {
     // 重置姿势编辑状态：进入新图层编辑时默认当前姿势视角
     state.poseEditing = null;
     state.poseViewMode = true;
-    state.tempGlobalData = null;
     state.lastPoseKey = null; // 下一帧 drawTextureEditPanel 会检测到变化并自动切换
     state.poseSwitchMode = false;
     state.poseSelectedList = [];
@@ -1547,7 +1484,6 @@ export function handleTextureEditClick(item, textureIndex, data) {
             state.originalOverridePriority = undefined;
             state._pendingTextureRefresh = false;
             state.poseEditing = null;
-            state.tempGlobalData = null;
             state.poseSwitchMode = false;
             state.poseSelectedList = [];
             state.poseComboList = [];
@@ -1592,7 +1528,6 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state._pendingTextureRefresh = false;
         state.currentListPage = 0;
         state.poseEditing = null;
-        state.tempGlobalData = null;
         state.poseSwitchMode = false;
         state.poseSelectedList = [];
         state.poseComboList = [];
@@ -1652,7 +1587,6 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state._pendingTextureRefresh = false;
         state.currentListPage = Math.floor(textureIndex / TEXTURES_PER_PAGE);
         state.poseEditing = null;
-        state.tempGlobalData = null;
         state.poseSwitchMode = false;
         state.poseSelectedList = [];
         state.poseComboList = [];

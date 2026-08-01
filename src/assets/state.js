@@ -45,8 +45,6 @@ export const state = {
     poseEditing: null,
     // 视角模式：false=全局视角（角色不换姿势，渲染全局配置），true=当前姿势视角（角色切到当前姿势预览）
     poseViewMode: false,
-    // 进入姿势编辑模式前的全局 tempTextureData 备份（切换回全局时恢复）
-    tempGlobalData: null,
     // 上一帧的角色姿势键名，用于检测姿势变化并自动切换编辑目标
     lastPoseKey: null,
     // 姿势页面状态：false=正常编辑, "select"=姿势选择页, "special"=特殊配置页
