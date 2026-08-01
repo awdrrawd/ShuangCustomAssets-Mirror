@@ -1285,7 +1285,6 @@ export function createEditInputs(texture) {
     state.poseSelectedList = [];
     state.poseComboList = [];
     state.poseComboIndex = 0;
-    state.poseAutoRotate = true;
 
     // 注册 BeforeSortLayers 钩子：在 CharacterLoadCanvas 时覆盖 DrawPoseMapping
     // 实现本地预览姿势（不修改 ActivePoseMapping，不同步服务器）
@@ -1516,7 +1515,6 @@ export function handleTextureEditClick(item, textureIndex, data) {
             state.poseSelectedList = [];
             state.poseComboList = [];
             state.poseComboIndex = 0;
-            state.poseAutoRotate = true;
             unregisterPoseHook();
             resetDragState();
             return;
@@ -1562,7 +1560,6 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state.poseSelectedList = [];
         state.poseComboList = [];
         state.poseComboIndex = 0;
-        state.poseAutoRotate = true;
         unregisterPoseHook();
         resetDragState();
         syncItemToServer(item);
@@ -1623,7 +1620,6 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state.poseSelectedList = [];
         state.poseComboList = [];
         state.poseComboIndex = 0;
-        state.poseAutoRotate = true;
         unregisterPoseHook();
         resetDragState();
         const C = CharacterGetCurrent();

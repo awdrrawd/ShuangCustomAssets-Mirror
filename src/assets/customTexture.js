@@ -215,7 +215,6 @@ const extended = {
             state.poseSelectedList = [];
             state.poseComboList = [];
             state.poseComboIndex = 0;
-            state.poseAutoRotate = true;
             resetDragState();
             unregisterPoseHook();
             removeEditPanelInputs();

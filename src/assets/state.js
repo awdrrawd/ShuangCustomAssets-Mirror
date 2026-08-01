@@ -59,10 +59,6 @@ export const state = {
     poseComboList: [],
     // 当前预览的组合索引
     poseComboIndex: 0,
-    // 是否开启自动轮询预览
-    poseAutoRotate: true,
-    // 上次自动轮询时间戳
-    _poseRotateLastTime: 0,
 
     // === 鼠标/触摸按下状态（由 document 事件监听器维护） ===
     _pointerDown: false,
