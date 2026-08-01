@@ -47,17 +47,22 @@ export const state = {
     tempGlobalData: null,
     // 上一帧的角色姿势键名，用于检测姿势变化并自动切换编辑目标
     lastPoseKey: null,
-    // 是否显示姿势切换页面（在编辑面板中点击"切换姿势"按钮进入）
+    // 姿势页面状态：false=正常编辑, "select"=姿势选择页, "special"=特殊配置页
     poseSwitchMode: false,
     // 预览姿势映射（仅修改 DrawPoseMapping，不影响 ActivePoseMapping，不同步服务器）
     previewPoseMapping: null,
 
-    // === 姿势多选批量设置 ===
-    // 是否在姿势切换页面开启了多选模式
-    poseMultiSelect: false,
-    // 多选模式下选中的姿势名列表（如 ["Yoked", "OverTheHead", "Kneel", "Hogtied"]）
-    // 返回编辑面板后，点击"启用"会将当前配置批量应用到这些姿势
-    poseMultiSelectList: [],
+    // === 姿势多选 + 特殊配置 ===
+    // 选中的姿势名列表（如 ["Yoked", "OverTheHead", "Kneel", "Hogtied"]）
+    poseSelectedList: [],
+    // 笛卡尔积生成的姿势组合键列表（如 ["Yoked+BaseLower", "Yoked+Kneel", "Hogtied"]）
+    poseComboList: [],
+    // 当前预览的组合索引
+    poseComboIndex: 0,
+    // 是否开启自动轮询预览
+    poseAutoRotate: true,
+    // 上次自动轮询时间戳
+    _poseRotateLastTime: 0,
 
     // === 鼠标/触摸按下状态（由 document 事件监听器维护） ===
     _pointerDown: false,

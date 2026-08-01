@@ -211,8 +211,11 @@ const extended = {
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";
-            state.poseMultiSelect = false;
-            state.poseMultiSelectList = [];
+            state.poseSwitchMode = false;
+            state.poseSelectedList = [];
+            state.poseComboList = [];
+            state.poseComboIndex = 0;
+            state.poseAutoRotate = true;
             resetDragState();
             unregisterPoseHook();
             removeEditPanelInputs();
