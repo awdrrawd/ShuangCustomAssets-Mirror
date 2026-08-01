@@ -21,6 +21,7 @@ let _noSpinnerStyleInjected = false;
  * @param {HTMLInputElement} input - 要处理的 number 输入框
  */
 export function hideNumberInputSpinner(input) {
+    if (!input) return;
     if (!_noSpinnerStyleInjected) {
         const style = document.createElement("style");
         style.textContent = `

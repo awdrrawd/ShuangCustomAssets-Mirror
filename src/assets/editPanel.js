@@ -390,8 +390,10 @@ export function setFieldValue(field, value) {
             if (target.ScaleLocked !== false) {
                 if (field.prop === "ScaleX" && target.ScaleY !== value) {
                     target.ScaleY = value;
+                    state._fieldsDirty = true;
                 } else if (field.prop === "ScaleY" && target.ScaleX !== value) {
                     target.ScaleX = value;
+                    state._fieldsDirty = true;
                 }
             }
         }
