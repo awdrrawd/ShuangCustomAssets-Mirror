@@ -27,7 +27,8 @@ function resolvePoseParams(texture, drawPose) {
         Visible: texture.Visible ?? true,
         OffsetX: texture.OffsetX ?? 1,
         OffsetY: texture.OffsetY ?? 1,
-        Scale: texture.Scale ?? 100,
+        ScaleX: texture.ScaleX ?? 100,
+        ScaleY: texture.ScaleY ?? 100,
         Rotation: texture.Rotation ?? 0,
         Opacity: texture.Opacity ?? 100,
         MirrorH: texture.MirrorH ?? false,
@@ -90,14 +91,14 @@ export function renderTexture(data, originalFunction, drawData) {
     // 域名警告处理（检查解析后的 URL，支持姿势级切换不同图片源）
     const warnEnabled = getDomainWarningEnabled();
 
-    let imageUrl, offsetX, offsetY, scale, rotation, displayOpacity, mirrorH, mirrorV;
+    let imageUrl, offsetX, offsetY, scaleX, scaleY, rotation, displayOpacity, mirrorH, mirrorV;
 
     if (warnEnabled && !isDomainInWhitelist(params.TextureURL)) {
         // 不可信域名：使用固定参数显示警告图片
         imageUrl = 'https://shuang-custom-assets.pages.dev/SCA_untrusted_domain.png';
         offsetX = 167;
         offsetY = -256;
-        scale = 16 / 100;
+        scaleX = scaleY = 16 / 100;
         rotation = 0;
         displayOpacity = 1.0;
         mirrorH = false;
@@ -110,8 +111,9 @@ export function renderTexture(data, originalFunction, drawData) {
         imageUrl = params.TextureURL;
         offsetX = params.OffsetX || 0;
         offsetY = params.OffsetY || 0;
-        // 用 ?? 而非 ||：Scale 合法值可以是 0（完全缩小），不该被当成「未设定」强制拉回 100%
-        scale = (params.Scale ?? 100) / 100;
+        // 用 ?? 而非 ||：ScaleX/Y 合法值可以是 0（完全缩小），不该被当成「未设定」强制拉回 100%
+        scaleX = (params.ScaleX ?? 100) / 100;
+        scaleY = (params.ScaleY ?? 100) / 100;
         rotation = params.Rotation || 0;
         displayOpacity = Math.max(0, Math.min(100, params.Opacity ?? 100)) / 100;
         mirrorH = params.MirrorH === true;
@@ -193,8 +195,8 @@ export function renderTexture(data, originalFunction, drawData) {
         sourceHeight = img.naturalHeight;
     }
 
-    const width = Math.round(sourceWidth * scale);
-    const height = Math.round(sourceHeight * scale);
+    const width = Math.round(sourceWidth * scaleX);
+    const height = Math.round(sourceHeight * scaleY);
 
     // 计算旋转后的包围盒，避免旋转后图像被裁剪
     const rad = rotation * Math.PI / 180;
