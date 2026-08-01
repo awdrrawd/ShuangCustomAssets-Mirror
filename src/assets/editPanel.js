@@ -121,65 +121,87 @@ export function deletePoseEditing(poseKey) {
 }
 
 /**
+ * 清除预览姿势（恢复角色实际姿势）
+ */
+function clearPreviewPose() {
+    const C = CharacterGetCurrent();
+    if (!C) return;
+    state.previewPoseMapping = null;
+    CharacterLoadCanvas(C);
+}
+
+/**
+ * 根据视角模式和生效状态派生 poseEditing
+ * - 全局视角：poseEditing 始终为 null
+ * - 当前姿势视角 + 生效=独特：poseEditing = poseKey
+ * - 当前姿势视角 + 生效=全局：poseEditing = null
+ * @param {string} poseKey - 当前姿势键名
+ */
+function derivePoseEditing(poseKey) {
+    if (!state.poseViewMode) {
+        state.poseEditing = null;
+        return;
+    }
+    const ps = state.tempTextureData?.PoseSettings?.[poseKey];
+    state.poseEditing = (ps && ps.enabled === true) ? poseKey : null;
+}
+
+/**
  * 切换到另一个姿势的编辑视图
- * - 如果新姿势已有 enabled 的独立配置：切换到编辑该姿势配置
- * - 如果新姿势没有独立配置：切回全局编辑模式（保留旧姿势的配置不删除）
- * - newPoseKey 为 null（基础站姿）：切回全局编辑模式
+ * - 全局视角：poseEditing 始终 null
+ * - 当前姿势视角：根据新姿势的 enabled 状态决定 poseEditing
  * @param {string|null} newPoseKey - 新姿势键名
  */
 export function switchPose(newPoseKey) {
     if (!newPoseKey) {
-        exitPoseEditing();
+        state.poseEditing = null;
+        refreshEditInputs();
         return;
     }
-    if (state.poseEditing === newPoseKey) return;
-    if (!state.tempTextureData) return;
 
-    // 仅当新姿势已有 enabled 的独立配置时才切换到姿势编辑模式
-    const ps = state.tempTextureData.PoseSettings?.[newPoseKey];
-    if (ps && ps.enabled === true) {
-        state.poseEditing = newPoseKey;
-    } else {
-        // 新姿势没有独立配置，切回全局编辑（旧姿势配置保留在 tempTextureData 中）
-        state.poseEditing = null;
+    // 当前姿势视角：需要设置预览姿势
+    if (state.poseViewMode) {
+        // 获取姿势名用于预览（取上身或下身姿势名）
+        const parts = newPoseKey.split("+");
+        const poseName = parts[0] || newPoseKey;
+        setPreviewPose(poseName);
     }
+
+    derivePoseEditing(newPoseKey);
     refreshEditInputs();
 }
 
 /**
- * 绘制姿势信息栏：双开关系统 + 批量配置按钮
+ * 绘制姿势信息栏：视角开关 + 生效开关 + 批量配置按钮
  * 位于编辑面板底部（POSE_BAR_Y）：
- * - "编辑"开关：全姿势(白)=编辑全局配置 / 当前姿势(绿)=编辑当前姿势独立配置
- * - "生效"开关：全局(白)=当前姿势使用全局配置 / 独特(绿)=使用独立配置（仅有独立配置时显示）
+ * - "视角"开关：全局视角(白)=角色不换姿势,编辑全局 / 当前视角(绿)=角色切到当前姿势预览,按生效状态编辑
+ * - "生效"开关：全局(白)=当前姿势使用全局配置 / 独特(绿)=使用独立配置
  * - "批量配置"按钮：进入姿势选择页面
  */
 export function drawPoseBar() {
     const C = CharacterGetCurrent();
     const poseKey = getPoseKey(C?.DrawPose);
     if (poseKey) {
-        // 小字标签"编辑"（开关1上方）
-        DrawText(L("编辑", "Edit"), POSE_EDIT_TOGGLE_X + POSE_EDIT_TOGGLE_W / 2, POSE_BAR_Y - 28, "Gray", "Black");
+        // 小字标签"视角"（开关1上方）
+        DrawText(L("视角", "View"), POSE_EDIT_TOGGLE_X + POSE_EDIT_TOGGLE_W / 2, POSE_BAR_Y - 28, "Gray", "Black");
 
-        // 开关1：全姿势 / 当前姿势
-        const isEditing = state.poseEditing === poseKey;
+        // 开关1：全局视角 / 当前视角
         DrawButton(POSE_EDIT_TOGGLE_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
             POSE_EDIT_TOGGLE_W, POSE_TOGGLE_H,
-            isEditing ? L("当前姿势", "This Pose") : L("全姿势", "All Poses"),
-            isEditing ? "#4CAF50" : "White", null,
-            L("切换编辑对象：全姿势配置或当前姿势配置", "Switch edit target: all poses or current pose"), false);
+            state.poseViewMode ? L("当前视角", "Pose View") : L("全局视角", "Global View"),
+            state.poseViewMode ? "#4CAF50" : "White", null,
+            L("切换视角：全局视角或当前姿势视角", "Switch view: global or current pose"), false);
 
-        // 小字标签"生效"（开关2上方）+ 开关2：仅当该姿势已有独立配置时显示
+        // 小字标签"生效"（开关2上方）+ 开关2：始终显示
+        DrawText(L("生效", "Active"), POSE_ACTIVE_TOGGLE_X + POSE_ACTIVE_TOGGLE_W / 2, POSE_BAR_Y - 28, "Gray", "Black");
+
         const ps = state.tempTextureData?.PoseSettings?.[poseKey];
-        if (ps) {
-            DrawText(L("生效", "Active"), POSE_ACTIVE_TOGGLE_X + POSE_ACTIVE_TOGGLE_W / 2, POSE_BAR_Y - 28, "Gray", "Black");
-
-            const isActive = ps.enabled === true;
-            DrawButton(POSE_ACTIVE_TOGGLE_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
-                POSE_ACTIVE_TOGGLE_W, POSE_TOGGLE_H,
-                isActive ? L("独特", "Unique") : L("全局", "Global"),
-                isActive ? "#4CAF50" : "White", null,
-                L("切换当前姿势使用的配置来源", "Switch config source for current pose"), false);
-        }
+        const isActive = ps?.enabled === true;
+        DrawButton(POSE_ACTIVE_TOGGLE_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
+            POSE_ACTIVE_TOGGLE_W, POSE_TOGGLE_H,
+            isActive ? L("独特", "Unique") : L("全局", "Global"),
+            isActive ? "#4CAF50" : "White", null,
+            L("切换当前姿势使用的配置来源", "Switch config source for current pose"), false);
     }
 
     // "批量配置"按钮：打开姿势选择页面
@@ -190,14 +212,14 @@ export function drawPoseBar() {
 }
 
 /**
- * 处理姿势信息栏的点击：双开关系统 + "设定"按钮
+ * 处理姿势信息栏的点击：视角开关 + 生效开关 + 批量配置按钮
  * @returns {boolean} 是否命中并处理了某个按钮
  */
 export function handlePoseBarClick() {
     const C = CharacterGetCurrent();
     const poseKey = getPoseKey(C?.DrawPose);
 
-    // "设定"按钮：进入姿势选择页面
+    // "批量配置"按钮：进入姿势选择页面
     if (MouseIn(POSE_SWITCH_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
             POSE_SWITCH_W, POSE_TOGGLE_H)) {
         state.poseSwitchMode = "select";
@@ -205,24 +227,44 @@ export function handlePoseBarClick() {
     }
 
     if (poseKey) {
-        // "单独设置"开关
+        // "视角"开关
         if (MouseIn(POSE_EDIT_TOGGLE_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
                 POSE_EDIT_TOGGLE_W, POSE_TOGGLE_H)) {
-            if (state.poseEditing === poseKey) {
-                // 当前正在编辑此姿势 -> 退出（回到全局）
-                exitPoseEditing();
+            state.poseViewMode = !state.poseViewMode;
+            if (state.poseViewMode) {
+                // 切到当前姿势视角：设置预览姿势
+                const parts = poseKey.split("+");
+                setPreviewPose(parts[0] || poseKey);
+                derivePoseEditing(poseKey);
             } else {
-                // 开启此姿势的独立配置编辑（enabled=false，需用户手动"生效设置"）
-                enterPoseEditing(poseKey);
+                // 切到全局视角：清除预览，poseEditing = null
+                clearPreviewPose();
+                state.poseEditing = null;
             }
+            refreshEditInputs();
             return true;
         }
 
-        // "生效设置"开关（仅当 PoseSettings[poseKey] 存在时）
-        const ps = state.tempTextureData?.PoseSettings?.[poseKey];
-        if (ps && MouseIn(POSE_ACTIVE_TOGGLE_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
+        // "生效"开关：始终可点击
+        if (MouseIn(POSE_ACTIVE_TOGGLE_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
                 POSE_ACTIVE_TOGGLE_W, POSE_TOGGLE_H)) {
-            ps.enabled = !(ps.enabled === true);
+            if (!state.tempTextureData) return true;
+            if (!state.tempTextureData.PoseSettings) {
+                state.tempTextureData.PoseSettings = {};
+            }
+            let ps = state.tempTextureData.PoseSettings[poseKey];
+            if (!ps) {
+                // 不存在则创建（从全局继承），直接设为 enabled=true
+                ps = inheritGlobalFields();
+                ps.enabled = true;
+                state.tempTextureData.PoseSettings[poseKey] = ps;
+            } else {
+                ps.enabled = !(ps.enabled === true);
+            }
+            // 如果视角模式为当前姿势视角，需要更新 poseEditing
+            if (state.poseViewMode) {
+                derivePoseEditing(poseKey);
+            }
             state._fieldsDirty = true;
             return true;
         }
@@ -1265,6 +1307,7 @@ export function createEditInputs(texture) {
     state._fieldsDirty = false;
     // 重置姿势编辑状态：进入新图层编辑时始终从全局配置开始
     state.poseEditing = null;
+    state.poseViewMode = false;
     state.tempGlobalData = null;
     state.lastPoseKey = null; // 下一帧 drawTextureEditPanel 会检测到变化并自动切换
     state.poseSwitchMode = false;

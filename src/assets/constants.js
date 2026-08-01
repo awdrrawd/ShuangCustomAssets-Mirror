@@ -151,7 +151,7 @@ export function getPoseKey(drawPose) {
 // 姿势信息栏 UI 坐标（下移以容纳新增的 缩放Y 行 + 旋转/图层优先级 BAR）
 // item5：整行（标签+姿势名称值）X 坐标整体左移 40；独立配置开关 / "设定"按钮不再单独占一行，
 // 改为紧接在姿势名称值框之后、同一行（POSE_BAR_Y）
-export const POSE_BAR_Y = 900;           // 姿势信息行 Y 坐标
+export const POSE_BAR_Y = 930;           // 姿势信息行 Y 坐标（下移避开图层优先级BAR滑桿）
 export const POSE_TOGGLE_H = 40;         // 开关按钮高度
 
 // 双开关系统："单独设置"(编辑目标) + "生效设置"(是否使用独立配置)
