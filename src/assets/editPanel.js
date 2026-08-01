@@ -24,6 +24,8 @@ import {
     POSE_PAGE_BTN_W, POSE_PAGE_BTN_H, POSE_PAGE_BTN_GAP, POSE_PAGE_START_X,
     POSE_PAGE_COLS, POSE_PAGE_START_Y, POSE_PAGE_ROW_STEP, POSE_PAGE_CATEGORY_GAP,
     POSE_PAGE_LABEL_X, POSE_PAGE_LABEL_Y_OFFSET,
+    POSE_PAGE_BOTTOM_Y, POSE_MULTI_SELECT_X, POSE_MULTI_SELECT_W,
+    POSE_BACK_X, POSE_BACK_W,
     POSE_CATEGORIES
 } from "./constants.js";
 import { state, resetDragState } from "./state.js";
@@ -176,12 +178,19 @@ export function drawPoseBar() {
         // 开关状态：当前正在编辑此姿势 OR 此姿势已有 enabled 的独立配置（继续用灰色/绿色切换）
         const ps = state.tempTextureData?.PoseSettings?.[poseKey];
         const isEnabled = state.poseEditing === poseKey || (ps && ps.enabled === true);
+        // 多选模式下有选中姿势时，按钮标签提示批量应用
+        const batchCount = state.poseMultiSelectList.length;
         const btnText = isEnabled
             ? L("启用", "On")
-            : L("停用", "Off");
+            : (batchCount > 0
+                ? L(`启用(+${batchCount})`, `On(+${batchCount})`)
+                : L("停用", "Off"));
+        const btnTooltip = batchCount > 0 && !isEnabled
+            ? L(`批量启用当前姿势及${batchCount}个已选姿势`, `Batch enable current pose and ${batchCount} selected pose(s)`)
+            : null;
         DrawButton(POSE_TOGGLE_X, POSE_BAR_Y - POSE_TOGGLE_H / 2,
             POSE_TOGGLE_W, POSE_TOGGLE_H,
-            btnText, isEnabled ? "#4CAF50" : "White", null, null, false);
+            btnText, isEnabled ? "#4CAF50" : "White", null, btnTooltip, false);
     }
 
     // "设定"按钮：始终显示，紧跟在独立配置开关之后，同一行
@@ -214,6 +223,19 @@ export function handlePoseBarClick() {
         } else {
             // 开启此姿势的独立配置（从全局继承）
             enterPoseEditing(poseKey);
+            // 批量设置：为多选的所有姿势创建独立配置（从全局继承），
+            // 后续编辑的配置在保存时会同步复制到这些姿势
+            if (state.poseMultiSelectList.length > 0) {
+                for (const poseName of state.poseMultiSelectList) {
+                    const pk = buildPoseKeyFromName(poseName);
+                    if (pk && pk !== poseKey && !state.tempTextureData.PoseSettings?.[pk]) {
+                        if (!state.tempTextureData.PoseSettings) {
+                            state.tempTextureData.PoseSettings = {};
+                        }
+                        state.tempTextureData.PoseSettings[pk] = inheritGlobalFields();
+                    }
+                }
+            }
         }
         return true;
     }
@@ -221,8 +243,34 @@ export function handlePoseBarClick() {
 }
 
 /**
+ * 将姿势切换页面中选中的单个姿势名转换为 PoseSettings 的键名
+ * - 全身姿势：直接返回姿势名（如 "Hogtied"）
+ * - 上身姿势：与当前下身姿势组合（如 "Yoked+BaseLower"）
+ * - 下身姿势：与当前上身姿势组合（如 "BaseUpper+Kneel"）
+ * @param {string} poseName - 选中的姿势名
+ * @returns {string} PoseSettings 键名
+ */
+function buildPoseKeyFromName(poseName) {
+    const fullPoses = POSE_CATEGORIES.BodyFull.poses;
+    const upperPoses = POSE_CATEGORIES.BodyUpper.poses;
+    const lowerPoses = POSE_CATEGORIES.BodyLower.poses;
+
+    if (fullPoses.includes(poseName)) return poseName;
+
+    const C = CharacterGetCurrent();
+    const drawPose = C?.DrawPose || [];
+    const currentUpper = drawPose.find(p => upperPoses.includes(p)) || "BaseUpper";
+    const currentLower = drawPose.find(p => lowerPoses.includes(p)) || "BaseLower";
+
+    if (upperPoses.includes(poseName)) return `${poseName}+${currentLower}`;
+    if (lowerPoses.includes(poseName)) return `${currentUpper}+${poseName}`;
+    return poseName;
+}
+
+/**
  * 绘制姿势切换页面：分三组显示所有可选手部/腿部/全身姿势
  * 点击姿势按钮通过 PoseSetActive 切换角色姿势，实时预览
+ * 开启"多选"模式后，点击姿势按钮改为切换选中状态，用于批量设置
  */
 export function drawPoseSwitchPage() {
     const C = CharacterGetCurrent();
@@ -230,8 +278,16 @@ export function drawPoseSwitchPage() {
 
     // 标题（与 贴图管理/编辑图层/隐藏设置 三页统一坐标+颜色）
     DrawText(L("切换姿势", "Switch Pose"), 1500, 360, "White", "Gray");
-    DrawText(L("点击姿势按钮切换，左侧实时预览效果", "Click a pose to switch, preview on the left"),
-        1505, 405, "Yellow", "Black");
+    if (state.poseMultiSelect) {
+        const count = state.poseMultiSelectList.length;
+        DrawText(L(
+            `多选模式：已选 ${count} 个姿势，点击姿势切换选中`,
+            `Multi-select: ${count} pose(s) selected, click to toggle`
+        ), 1505, 405, "Yellow", "Black");
+    } else {
+        DrawText(L("点击姿势按钮切换，左侧实时预览效果", "Click a pose to switch, preview on the left"),
+            1505, 405, "Yellow", "Black");
+    }
 
     // 当前角色的渲染姿势映射（包含 previewPoseMapping 的覆盖）
     const activeMapping = C.DrawPoseMapping || {};
@@ -251,16 +307,30 @@ export function drawPoseSwitchPage() {
             const btnX = POSE_PAGE_START_X + col * (POSE_PAGE_BTN_W + POSE_PAGE_BTN_GAP);
             const btnY = categoryFirstRowY + row * POSE_PAGE_ROW_STEP;
             const isActive = activeMapping[catKey] === poseName;
+            const isSelected = state.poseMultiSelectList.includes(poseName);
             const label = POSE_LABELS[poseName];
             const btnText = label ? L(label.cn, label.en) : poseName;
 
+            // 多选模式下：选中=橙色，未选中=白色（不显示当前姿势的绿色）
+            // 非多选模式：当前姿势=绿色，其余=白色
+            const bgColor = state.poseMultiSelect
+                ? (isSelected ? "#FF9800" : "White")
+                : (isActive ? "#4CAF50" : "White");
             DrawButton(btnX, btnY, POSE_PAGE_BTN_W, POSE_PAGE_BTN_H,
-                btnText, isActive ? "#4CAF50" : "White", null, null, false);
+                btnText, bgColor, null, null, false);
         }
 
         const rowCount = Math.ceil(cat.poses.length / POSE_PAGE_COLS);
         rowY = categoryFirstRowY + rowCount * POSE_PAGE_ROW_STEP + POSE_PAGE_CATEGORY_GAP;
     }
+
+    // 底部按钮：多选开关 + 返回
+    DrawButton(POSE_MULTI_SELECT_X, POSE_PAGE_BOTTOM_Y, POSE_MULTI_SELECT_W, POSE_PAGE_BTN_H,
+        L("多选", "Multi"), state.poseMultiSelect ? "#FF9800" : "White", null,
+        L("开启后可多选姿势，返回后点击启用可批量应用配置", "Enable to select multiple poses, then click On to batch apply"), false);
+    DrawButton(POSE_BACK_X, POSE_PAGE_BOTTOM_Y, POSE_BACK_W, POSE_PAGE_BTN_H,
+        L("返回", "Back"), "White", null,
+        L("返回编辑面板", "Back to edit panel"), false);
 }
 
 /**
@@ -270,6 +340,24 @@ export function drawPoseSwitchPage() {
 export function handlePoseSwitchClick() {
     const C = CharacterGetCurrent();
     if (!C) return false;
+
+    // 底部"多选"按钮
+    if (MouseIn(POSE_MULTI_SELECT_X, POSE_PAGE_BOTTOM_Y, POSE_MULTI_SELECT_W, POSE_PAGE_BTN_H)) {
+        state.poseMultiSelect = !state.poseMultiSelect;
+        if (!state.poseMultiSelect) {
+            // 关闭多选时清空选中列表
+            state.poseMultiSelectList = [];
+        }
+        return true;
+    }
+
+    // 底部"返回"按钮
+    if (MouseIn(POSE_BACK_X, POSE_PAGE_BOTTOM_Y, POSE_BACK_W, POSE_PAGE_BTN_H)) {
+        state.poseSwitchMode = false;
+        state.poseMultiSelect = false;
+        // 保留 poseMultiSelectList 供后续批量应用使用
+        return true;
+    }
 
     // 命中判定必须与 drawPoseSwitchPage 的网格布局完全一致（每行 3 个按钮，自动换行）
     let rowY = POSE_PAGE_START_Y;
@@ -284,8 +372,18 @@ export function handlePoseSwitchClick() {
             const btnY = categoryFirstRowY + row * POSE_PAGE_ROW_STEP;
 
             if (MouseIn(btnX, btnY, POSE_PAGE_BTN_W, POSE_PAGE_BTN_H)) {
-                // 本地预览姿势（仅修改 DrawPoseMapping，不同步服务器）
-                setPreviewPose(poseName);
+                if (state.poseMultiSelect) {
+                    // 多选模式：切换选中状态
+                    const idx = state.poseMultiSelectList.indexOf(poseName);
+                    if (idx >= 0) {
+                        state.poseMultiSelectList.splice(idx, 1);
+                    } else {
+                        state.poseMultiSelectList.push(poseName);
+                    }
+                } else {
+                    // 非多选模式：本地预览姿势（仅修改 DrawPoseMapping，不同步服务器）
+                    setPreviewPose(poseName);
+                }
                 return true;
             }
         }
@@ -1218,6 +1316,8 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state.poseEditing = null;
         state.tempGlobalData = null;
         state.poseSwitchMode = false;
+        state.poseMultiSelect = false;
+        state.poseMultiSelectList = [];
         unregisterPoseHook();
         resetDragState();
         syncItemToServer(item);
@@ -1252,6 +1352,20 @@ export function handleTextureEditClick(item, textureIndex, data) {
         finalTexture.Visible = (existing && existing.Visible !== undefined) ? existing.Visible : true;
         // PoseSettings is already in finalTexture from the deep copy
 
+        // 批量设置：将当前正在编辑的姿势配置复制到多选的所有姿势
+        if (state.poseMultiSelectList.length > 0 && state.poseEditing) {
+            const srcConfig = finalTexture.PoseSettings?.[state.poseEditing];
+            if (srcConfig) {
+                if (!finalTexture.PoseSettings) finalTexture.PoseSettings = {};
+                for (const poseName of state.poseMultiSelectList) {
+                    const pk = buildPoseKeyFromName(poseName);
+                    if (pk && pk !== state.poseEditing) {
+                        finalTexture.PoseSettings[pk] = JSON.parse(JSON.stringify(srcConfig));
+                    }
+                }
+            }
+        }
+
         if (!item.Property) item.Property = { Textures: [] };
         if (!item.Property.Textures) item.Property.Textures = [];
 
@@ -1275,6 +1389,8 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state.poseEditing = null;
         state.tempGlobalData = null;
         state.poseSwitchMode = false;
+        state.poseMultiSelect = false;
+        state.poseMultiSelectList = [];
         unregisterPoseHook();
         resetDragState();
         const C = CharacterGetCurrent();

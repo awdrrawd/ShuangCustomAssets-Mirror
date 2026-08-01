@@ -52,6 +52,13 @@ export const state = {
     // 预览姿势映射（仅修改 DrawPoseMapping，不影响 ActivePoseMapping，不同步服务器）
     previewPoseMapping: null,
 
+    // === 姿势多选批量设置 ===
+    // 是否在姿势切换页面开启了多选模式
+    poseMultiSelect: false,
+    // 多选模式下选中的姿势名列表（如 ["Yoked", "OverTheHead", "Kneel", "Hogtied"]）
+    // 返回编辑面板后，点击"启用"会将当前配置批量应用到这些姿势
+    poseMultiSelectList: [],
+
     // === 鼠标/触摸按下状态（由 document 事件监听器维护） ===
     _pointerDown: false,
     _stepperListenerReady: false,

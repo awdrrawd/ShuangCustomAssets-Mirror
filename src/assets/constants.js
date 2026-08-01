@@ -179,6 +179,13 @@ export const POSE_PAGE_CATEGORY_GAP = 30;// 换到下一个分类时，在 ROW_S
 export const POSE_PAGE_LABEL_X = 1100;   // 分类标题 X 坐标
 export const POSE_PAGE_LABEL_Y_OFFSET = 20; // 分类标题 Y = 该分类第一行按钮 Y + 此偏移（与按钮垂直居中对齐）
 
+// 姿势切换页面底部按钮（多选 / 返回）
+export const POSE_PAGE_BOTTOM_Y = 760;       // 底部按钮行 Y 坐标（全身姿势最后一行 Y675 + 40 + 45 间距）
+export const POSE_MULTI_SELECT_X = 1265;     // "多选"按钮 X（与姿势按钮起始 X 对齐）
+export const POSE_MULTI_SELECT_W = 150;      // "多选"按钮宽度（与单个姿势按钮同尺寸）
+export const POSE_BACK_X = 1700;             // "返回"按钮 X
+export const POSE_BACK_W = 150;              // "返回"按钮宽度
+
 // 每页显示的贴图数量
 export const TEXTURES_PER_PAGE = 6;
 
