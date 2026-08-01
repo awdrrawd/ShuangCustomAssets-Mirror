@@ -109,13 +109,18 @@ export function setupModTagHooks(HookManager) {
                 // ChatRoomHideIconState === 0 (SHOW_ALL) 时才画，尊重玩家「隐藏状态图标」设置
                 if (typeof ChatRoomHideIconState !== "undefined" && ChatRoomHideIconState !== 0) return;
                 if (!C?.[TAG_KEY]) return;
-                DrawImageResize(
-                    BADGE_IMAGE_URL,
-                    CharX + ICON_X * Zoom,
-                    CharY + ICON_Y * Zoom,
-                    ICON_SIZE * Zoom,
-                    ICON_SIZE * Zoom
-                );
+                const iconX = CharX + ICON_X * Zoom;
+                const iconY = CharY + ICON_Y * Zoom;
+                const iconW = ICON_SIZE * Zoom;
+                const iconH = ICON_SIZE * Zoom;
+                DrawImageResize(BADGE_IMAGE_URL, iconX, iconY, iconW, iconH);
+                // 鼠标悬停时显示插件名+版本号：DrawHoverElements 在主绘制末尾统一渲染，
+                // 保证悬浮框在最上层不被遮挡；DrawButtonHover 自动按鼠标位置决定框画在左/右
+                if (typeof MouseIn === "function" && MouseIn(iconX, iconY, iconW, iconH)
+                    && Array.isArray(DrawHoverElements) && typeof DrawButtonHover === "function") {
+                    const ver = C[TAG_KEY]?.version ?? ModInfo.version;
+                    DrawHoverElements.push(() => DrawButtonHover(iconX, iconY, iconW, iconH, `${ModInfo.fullName} v${ver}`));
+                }
             } catch (e) { Logger.error("[ShuangAssets] 绘制 mod 图标失败", e); }
         });
     }
