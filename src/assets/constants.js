@@ -103,6 +103,18 @@ export const POSE_LABELS = {
  * @returns {string|null}
  */
 /**
+ * 清除数组尾部的 null 元素（槽位制：删除中间槽位设为 null，尾部连续 null 可安全移除以节省空间）
+ * 就地修改传入数组
+ * @param {Array} textures
+ */
+export function trimTrailingNulls(textures) {
+    if (!Array.isArray(textures)) return;
+    while (textures.length > 0 && textures[textures.length - 1] === null) {
+        textures.pop();
+    }
+}
+
+/**
  * 旧数据兼容：单一 Scale 字段拆分为 ScaleX/ScaleY 两个字段（保留缩放比例的旧行为，默认等比锁定）
  * 就地修改传入对象；同时处理 texture 本身与其 PoseSettings 里每个姿势覆盖对象
  * @param {object} texture - 单个贴图配置对象
