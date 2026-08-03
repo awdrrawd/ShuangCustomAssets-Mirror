@@ -166,6 +166,10 @@ export function drawTextureListMain(item) {
     DrawButton(1665, 25, 90, 90, "", "White", "Icons/Private.png",
         L("隐藏设置：隐藏身体部位/服饰等", "Hide settings: hide body parts / clothing"));
 
+    // 教程按钮（确认并退出按钮下方）
+    DrawButton(1885, 235, 90, 90, "", "White", "Icons/Question.png",
+        L("使用教程", "Tutorial"));
+
     const startY = 450;
     const itemHeight = 60;
     // 新增按钮基准 Y 与每多一层的下移步长
@@ -255,6 +259,13 @@ export function handleTextureListClick(item, data) {
     // 隐藏设置跳转
     if (MouseIn(1665, 25, 90, 90)) {
         state.currentView = "hide";
+        return;
+    }
+
+    // 教程按钮
+    if (MouseIn(1885, 235, 90, 90)) {
+        state.currentView = "tutorial";
+        state.tutorialPage = 0;
         return;
     }
 

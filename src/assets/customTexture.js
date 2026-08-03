@@ -24,6 +24,7 @@ import {
     drawHideSettings, handleHideSettingsClick,
     drawTextureListMain, handleTextureListClick
 } from "./listView.js";
+import { drawTutorial, handleTutorialClick } from "./tutorial.js";
 import { renderTexture } from "./render.js";
 
 // 为 main.js 向后兼容重新导出
@@ -142,6 +143,8 @@ const extended = {
 
             if (state.currentView === "addDomainConfirm") {
                 drawAddDomainConfirm();
+            } else if (state.currentView === "tutorial") {
+                drawTutorial();
             } else if (state.currentEditTexture >= 0) {
                 drawTextureEditPanel(item, state.currentEditTexture, data);
             } else if (state.currentView === "hide") {
@@ -176,6 +179,8 @@ const extended = {
 
             if (state.currentView === "addDomainConfirm") {
                 handleAddDomainConfirmClick(item, data);
+            } else if (state.currentView === "tutorial") {
+                handleTutorialClick();
             } else if (state.currentEditTexture >= 0) {
                 handleTextureEditClick(item, state.currentEditTexture, data);
             } else if (state.currentView === "hide") {
@@ -211,6 +216,7 @@ const extended = {
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";
+            state.tutorialPage = 0;
             state.poseSwitchMode = false;
             state.poseSelectedList = [];
             state.poseComboList = [];
