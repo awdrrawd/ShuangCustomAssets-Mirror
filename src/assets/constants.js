@@ -14,6 +14,7 @@ export const ASSET_NAME = "自定义贴图";
  */
 export const DEFAULT_TEXTURE = {
     // === 全局设置（所有姿势共用）===
+    Alias: "",        // 图层别名（玩家自定义，方便管理）
     TextureURL: "",
     OffsetX: 1,
     OffsetY: 1,

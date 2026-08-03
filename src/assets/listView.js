@@ -188,13 +188,14 @@ export function drawTextureListMain(item) {
         DrawText(L(`槽位${i + 1}:`, `Slot ${i + 1}:`), 1100, y + 20, "White");
 
         if (texture) {
-            // 已使用槽位：URL 预览、显示/隐藏开关、编辑按钮、信任按钮
+            // 已使用槽位：别名/URL 预览、显示/隐藏开关、编辑按钮、信任按钮
             const urlPreview = texture.TextureURL
                 ? (texture.TextureURL.length > 12 ? texture.TextureURL.substring(0, 12) + "..." : texture.TextureURL)
                 : L("(空)", "(empty)");
+            const displayText = texture.Alias || urlPreview;
 
-            DrawButton(1200, y, 400, 40, urlPreview, "White", null,
-                texture.TextureURL || L("(空)", "(empty)"), false);
+            DrawButton(1200, y, 400, 40, displayText, "White", null,
+                L("点击修改别名", "Click to edit alias"), false);
 
             const isVisible = texture.Visible !== false;
             DrawButton(1620, y, 100, 40, isVisible ? L("显示", "Shown") : L("隐藏", "Hidden"),
@@ -279,7 +280,18 @@ export function handleTextureListClick(item, data) {
         const texture = textures[i];
 
         if (texture) {
-            // 已使用槽位：可见开关、编辑、信任按钮
+            // 已使用槽位：别名编辑、可见开关、编辑、信任按钮
+            // 槽位按钮：点击修改别名
+            if (MouseIn(1200, y, 400, 40)) {
+                const current = texture.Alias || "";
+                const newAlias = prompt(L("请输入图层别名（留空清除别名）：", "Enter layer alias (leave empty to clear):"), current);
+                if (newAlias !== null) {
+                    texture.Alias = newAlias.trim();
+                    syncItemToServer(item);
+                }
+                return;
+            }
+            // 可见开关
             if (MouseIn(1620, y, 100, 40)) {
                 textures[i].Visible = textures[i].Visible === false ? true : false;
                 syncItemToServer(item);

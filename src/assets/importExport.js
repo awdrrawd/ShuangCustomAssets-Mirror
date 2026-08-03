@@ -97,6 +97,7 @@ export function importConfig(item, mode) {
                 // 兼容旧版单一 Scale 字段导出的配置文件：没有 ScaleX/ScaleY 时用旧 Scale 值填充两者
                 const legacyScale = toIntOr(t.Scale, 100);
                 const cleaned = {
+                    Alias: String(t.Alias || ""),
                     TextureURL: String(t.TextureURL || ""),
                     OffsetX: toIntOr(t.OffsetX, 0),
                     OffsetY: toIntOr(t.OffsetY, 0),
