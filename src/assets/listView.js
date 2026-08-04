@@ -294,6 +294,7 @@ export function handleTextureListClick(item, data) {
             // 可见开关
             if (MouseIn(1620, y, 100, 40)) {
                 textures[i].Visible = textures[i].Visible === false ? true : false;
+                textures[i].CurrentConfigurator = typeof Player?.MemberNumber === "number" ? Player.MemberNumber : 0;
                 syncItemToServer(item);
                 const C = CharacterGetCurrent();
                 if (C) CharacterRefresh(C, false, false);
