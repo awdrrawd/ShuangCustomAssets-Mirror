@@ -285,7 +285,7 @@ export function handleTextureListClick(item, data) {
             if (MouseIn(1200, y, 400, 40)) {
                 const current = texture.Alias || "";
                 const newAlias = prompt(L("请输入图层别名（留空清除别名）：", "Enter layer alias (leave empty to clear):"), current);
-                if (newAlias !== null) {
+                if (newAlias !== null && newAlias !== undefined) {
                     texture.Alias = newAlias.trim();
                     syncItemToServer(item);
                 }
