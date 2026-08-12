@@ -1590,8 +1590,8 @@ export function handleTextureEditClick(item, textureIndex, data) {
         }
         item.Property.OverridePriority[layerName] = state.tempPriority;
 
-        // 立即同步到服务器（确认保存是一次明确提交，含姿势独立配置的落盘，强制广播编辑动作）
-        syncItemToServer(item, { forceBroadcast: true });
+        // 立即同步到服务器
+        syncItemToServer(item);
 
         state.currentEditTexture = -1;
         state.tempTextureData = null;

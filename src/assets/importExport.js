@@ -204,8 +204,8 @@ export function importConfig(item, mode) {
             showStatus(L(`✔ ${modeText}导入成功，共 ${count} 个图层`,
                 `✔ ${modeTextEn} import OK, ${count} layers`), "#4CAF50");
 
-            // 同步到服务器并刷新角色（导入是一次性整块替换，强制广播编辑动作）
-            syncItemToServer(item, { forceBroadcast: true });
+            // 同步到服务器并刷新角色
+            syncItemToServer(item);
             const C = CharacterGetCurrent();
             if (C) CharacterRefresh(C, false, false);
         } catch (err) {
