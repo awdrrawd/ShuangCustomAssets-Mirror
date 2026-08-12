@@ -38,7 +38,7 @@ export function recordItemBaseline(item) {
  * ChatRoomCharacterUpdate: 更新服务器端 ChatRoomData，确保新进入房间的玩家能获取最新配置
  * ServerPlayerAppearanceSync: 持久化到 Player 账号数据，确保玩家重新登录时能恢复配置
  */
-export function syncItemToServer(item) {
+export function syncItemToServer(item, { forceBroadcast = false } = {}) {
     // 在制作(Crafting)页面中不同步到服务器，制作页面有自己的保存机制
     if (CurrentScreen === "Crafting") return;
 
@@ -46,13 +46,18 @@ export function syncItemToServer(item) {
     if (!C || typeof ChatRoomCharacterItemUpdate !== "function") return;
 
     // ===== 配置变化检测 + 编辑动作广播 =====
+    // 一般改动：靠「前后快照对比」自动判断是否广播（并受 3s 防抖限制）。
+    // forceBroadcast=true：导入、确认保存等「离散的、明确的一次提交」强制广播一次，
+    // 不受快照对比/防抖影响 —— 这些动作往往一次性替换整块配置，或紧接在其他编辑之后
+    // （落在 3s 防抖窗口内），若仍走自动判断可能被静默吞掉，导致房间内其他玩家收不到播报。
     const key = itemKeyOf(item);
     const snap = JSON.stringify(item.Property ?? {});
     const prev = snapshotStore.get(key);
-    if (prev !== undefined && prev !== snap) {
+    const changed = prev !== undefined && prev !== snap;
+    if (forceBroadcast || changed) {
         const now = Date.now();
         const last = lastBroadcast.get(key) || 0;
-        if (now - last >= BEACON_DEBOUNCE_MS) {
+        if (forceBroadcast || now - last >= BEACON_DEBOUNCE_MS) {
             sendItemEditBeacon(C);
             lastBroadcast.set(key, now);
         }

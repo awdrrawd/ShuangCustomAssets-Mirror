@@ -28,7 +28,8 @@ BC（Bondage Club）游戏的自定义贴图/装扮插件，油猴脚本形式�
 > 每次重要改动后更新本节，保持精简（几百字内）。历史细节看 `git log`，功能说明看 `docs/`。
 
 ### 当前进度
-- 最近完成：设置页面全面重构为 DOM 布局（flex/grid 替代 canvas 手算）、贴图按玩家屏蔽、APNG/Animated WebP 动图支持、旋转角度支持负值。
+- 最近完成：图层上限 16 → 18；导入/确认保存强制广播编辑动作信标（syncItemToServer 的 forceBroadcast 选项，绕过快照对比与 3s 防抖）；消除逐图层底图 404（afterLoad 里给每层 `HasImage=false`）；日志降噪（Logger.info 默认不输出，控制台开 `ShuangAssets.Logger.debugEnabled=true` 打开，唯一常驻加载行）；导入失败改用 warn 不吓玩家。
+- 更早：设置页面全面重构为 DOM 布局（flex/grid 替代 canvas 手算）、贴图按玩家屏蔽、APNG/Animated WebP 动图支持、旋转角度支持负值。
 
 ### 技术要点 / 关键结构
 - **入口**：`src/main.js`（HookManager 注册所有 hooks）
@@ -45,6 +46,8 @@ BC（Bondage Club）游戏的自定义贴图/装扮插件，油猴脚本形式�
 - **Block 拦截**：贴图需 `Block=[]` + `InventoryGroupIsBlockedForCharacter` 豁免，避免被其他道具 Block。
 - **拖拽卡顿**：`CharacterRefresh` 节流 200ms，拖拽场景需独立更短的刷新间隔。
 - **CDN 双源 fallback**：固定资源（logo、警告图）主源失败自动回退备用源。
+- **图层底图 404**：贴图靠 AfterDraw 手绘，图层本身没有服务器 PNG。BC 会为每个 `HasImage` 的图层请求 `<Group>/<AssetName>_LayerN.png` → 全部 404。解法：afterLoad 里给每层设 `HasImage=false`（AfterDraw 与 HasImage 相互独立，仍照常逐层触发），比映射 1x1 透明 PNG 更干净。
+- **图层数量**：改 `MAX_TEXTURE_COUNT`（constants.js）即可，LAYER_NAMES / asset.Layer / 分页 / 导入上限全部由它派生；仅 tutorial.js 有两句写死的数字文案需同步。
 
 ### 部署 / 分发
 - Netlify（`netlify.toml`）+ Cloudflare Pages 双源分发。
