@@ -219,3 +219,7 @@ The item properties are stored in `Item.Property.Textures` and synced to other p
 ## License
 
 MIT
+
+## Build and maintenance
+
+Run `npm ci`, `npm test`, and `npm run build`. Deploy the whole `dist/` directory; the entry is `dist/assets/main.js`. SDK and application modules are bundled locally. [Loading, backup and translation architecture](./docs/architecture.md).

@@ -74,7 +74,7 @@
 
 ### 自定义贴图道具
 
-- **多图层支持**：单个道具支持最多 16 个独立图层
+- **多图层支持**：单个道具支持最多 18 个独立图层
 - **全部位可用**：注册到所有物品部位组，任意位置都可使用
 - **URL 贴图**：玩家输入图床链接，动态加载自定义贴图
 - **参数调节**：每个图层可独立调整 X/Y 偏移、缩放、旋转
@@ -250,3 +250,7 @@ const ALL_ITEM_GROUPS = [
 ## License
 
 MIT
+
+## Build and maintenance
+
+Run `npm ci`, `npm test`, and `npm run build`. Deploy the whole `dist/` directory; the entry is `dist/assets/main.js`. SDK and application modules are bundled locally. [Loading, backup and translation architecture](./docs/architecture.md).
