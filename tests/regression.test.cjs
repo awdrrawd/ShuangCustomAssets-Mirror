@@ -49,6 +49,27 @@ function session(overrides = {}) {
 }
 
 const texture = () => ({ TextureURL: 'https://example.com/image.png', ScaleX: 100, ScaleY: 100 });
+test('settings registration uses its own key for immediate and delayed initialization', () => {
+    for (const delayed of [false, true]) {
+        const registrations = [], pending = [];
+        const register = entry => registrations.push(entry);
+        const { api, context } = session({
+            PreferenceRegisterExtensionSetting: delayed ? undefined : register,
+            setTimeout: callback => pending.push(callback)
+        });
+        api.settings.initSettings();
+        if (delayed) {
+            assert.equal(registrations.length, 0);
+            assert.equal(pending.length, 1);
+            context.PreferenceRegisterExtensionSetting = register;
+            pending.shift()();
+        }
+        assert.equal(registrations.length, 1);
+        assert.equal(registrations[0].Identifier, 'ShuangCustomAssets');
+        assert.equal(typeof registrations[0].load, 'function');
+    }
+});
+
 function item(textures = [texture()]) {
     return { Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } }, Property: { Textures: textures } };
 }
