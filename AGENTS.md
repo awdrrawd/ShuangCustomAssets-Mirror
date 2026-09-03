@@ -2,7 +2,7 @@
 
 ## 项目简介
 
-BC（Bondage Club）游戏的自定义贴图/装扮插件，油猴脚本形式加载。支持多层贴图编辑、隐藏系统、姿势独立配置、域名白名单、玩家屏蔽、动图/APNG 播放、多语言文档。构建产物为单文件 iife 脚本，经 Netlify/Cloudflare 分发。
+BC（Bondage Club）游戏的自定义贴图/装扮插件，油猴脚本形式加载。支持多层贴图编辑、隐藏系统、姿势独立配置、域名白名单、玩家屏蔽、动图/APNG 播放、多语言文档。构建产物为 ES 模块入口及应用包，经 Netlify/Cloudflare 分发。
 
 ## 核心规则
 
@@ -28,26 +28,33 @@ BC（Bondage Club）游戏的自定义贴图/装扮插件，油猴脚本形式�
 > 每次重要改动后更新本节，保持精简（几百字内）。历史细节看 `git log`，功能说明看 `docs/`。
 
 ### 当前进度
-- 最近完成：图层上限 16 → 18；导入/确认保存强制广播编辑动作信标（syncItemToServer 的 forceBroadcast 选项，绕过快照对比与 3s 防抖）；消除逐图层底图 404（afterLoad 里给每层 `HasImage=false`）；日志降噪（Logger.info 默认不输出，控制台开 `ShuangAssets.Logger.debugEnabled=true` 打开，唯一常驻加载行）；导入失败改用 warn 不吓玩家。
-- 更早：设置页面全面重构为 DOM 布局（flex/grid 替代 canvas 手算）、贴图按玩家屏蔽、APNG/Animated WebP 动图支持、旋转角度支持负值。
+- 仅使用两个 ExtensionSettings KEY：ShuangCustomAssets 保存原偏好/白名单及 appearanceBackup，ShuangCustomAssetsCraft 保存 Craft，分别同步；不迁移未发布的旧合并备份。登录校验前捕获原始资料，资产就绪后恢复；正常删除同步备份，冲突槽位保留但不覆盖。实现与限制见 docs/architecture.md。
+- 槽位采用 Canvas 顺序布局，与其他页面一致；方形放大镜悬停预览，加载失败改为警告图标，支持批量删除模式；取消恢复优先级，导入超限不再部分写入，姿势字段统一校验。
+- 设置页从 Y=75 加宽，四区锚点导航及 200px 备份容量摘要；独立插件总开关与加载贴图开关，停用插件拒绝他人新增/修改自己的贴图。容量仅显示 ShuangCustomAssetsCraft 估算，外观备份并入原设置 KEY；缓存管理导入/导出外观与 Craft JSON 备份。他人管理页可快捷封锁佩戴者。登入还原前重建 Craft 索引，残缺登入/验证结果不覆盖完整备份。
+- 编辑页保留原始 MouseX/MouseY 差值「移动」与缩放「拖移」两个 100×40 按钮，和任意变形互斥；缩放拖移每像素 0.5%，支持等比与独立 XY，旋转保留 BAR。BAR 使用 SCA_slider.png 缩为 35px；容量摘要带底框与线性进度条。
+- 实验任意变形：编辑页新增独立按钮，支持中心缩放/旋转与平移，仅当前编辑角色/物件/图层启用；与旧移动/拖移互斥。不可见/未信任或无有效绘图捕获时不画框；最小边长约 32 CSS px，启用工具时恢复旧零/极小尺寸。
+- 清理完成：容量只保留纯计算，不再 hook ServerSend 统计历史；拖曳鼠标/触控共用开始/结束处理；移除旧容量词条与重复封锁按钮分派。
+- 图片下载有超时/大小限制，动图解码有单图和全局预算；关闭动图跳过完整 JS 解码。翻译引擎、字库及教程结构集中 src/i18n/。npm test 运行回归测试。
+- Rollup 输出 dist/assets/main.js + 内容哈希应用模块，SDK 随包，入口在载入相依模块前检查同名 SDK 注册（等待游戏后再次检查）；旧 shuang-assets.js 保留相容入口，构建复制 PNG 资源。部署整个 dist。
 
 ### 技术要点 / 关键结构
 - **入口**：`src/main.js`（HookManager 注册所有 hooks）
 - **贴图逻辑**：`src/assets/customTexture.js`（asset 定义、extended hooks、Load/Click/Draw）
 - **模块拆分**：`src/assets/`（constants / state / editPanel / listView / render / importExport / dialogHooks / hideArray / serverSync / loginBadge / cdnFallback / tutorial / modTag / settings）+ `src/lib/`（gifPlayer / gifAnimationLoop / refreshScheduler / utils / modTag）
-- **构建**：rollup 输出 iife，版本号 tag-based（`git describe --tags`），`package.json` + `rollup.config.js`
-- **UI 偏好**：用 HTML/CSS（flexbox/grid）自动布局，不用 canvas 手算坐标
+- **构建**：rollup 输出 ES 模块，版本号 tag-based（`git describe --tags`），`package.json` + `rollup.config.js`
+- **UI 偏好**：设置页使用 HTML/CSS；贴图管理按用户要求使用 Canvas，与其他道具页面一致，绘制与点击共用布局
 - **配置版本**：导入导出有 version 字段（当前 v7），改动需配套迁移逻辑
 - **兼容性**：配置需兼容旧数据导入（Load 钩子做字段迁移）；canvas 绘制与 DOM 输入框生命周期挂在道具 Load/Draw/Exit 钩子上
 
 ### 已知坑（踩过，别再踩）
+- **拖曳与 Canvas**：旧变形框曾在实机错位。新实验模式由 render.js 捕获当前编辑角色/物件/图层几何，通过 DrawCharacter 内最终 DrawImageEx 的 SourcePos/目标尺寸/上下文矩阵映射到 SVG，反矩阵处理指针。GLDraw2DCanvas 捕获当前贴图实际 atlas 偏移（含 ECHO 扩画布），排除眨眼。 不 hook 原生 Canvas；受控浏览器已验证，仍待完整游戏测试。原始移动/拖移保留。
 - **Crafting 校验**：BC 的 `CraftingValidate` 用 `typeof value !== typeof baseline[key]` 校验，删字段会导致老配置被静默丢弃 → 删字段时必须留兼容字段 + Load 钩子迁移。
 - **锁机制**：noarch archetype 的 `ChangeWhenLocked` 不自动生效，需手动检查 `item.Property.LockedBy`。
 - **Block 拦截**：贴图需 `Block=[]` + `InventoryGroupIsBlockedForCharacter` 豁免，避免被其他道具 Block。
 - **拖拽卡顿**：`CharacterRefresh` 节流 200ms，拖拽场景需独立更短的刷新间隔。
 - **CDN 双源 fallback**：固定资源（logo、警告图）主源失败自动回退备用源。
 - **图层底图 404**：贴图靠 AfterDraw 手绘，图层本身没有服务器 PNG。BC 会为每个 `HasImage` 的图层请求 `<Group>/<AssetName>_LayerN.png` → 全部 404。解法：afterLoad 里给每层设 `HasImage=false`（AfterDraw 与 HasImage 相互独立，仍照常逐层触发），比映射 1x1 透明 PNG 更干净。
-- **图层数量**：改 `MAX_TEXTURE_COUNT`（constants.js）即可，LAYER_NAMES / asset.Layer / 分页 / 导入上限全部由它派生；仅 tutorial.js 有两句写死的数字文案需同步。
+- **图层数量**：改 `MAX_TEXTURE_COUNT`（constants.js）即可，LAYER_NAMES / asset.Layer / 分页 / 导入上限全部由它派生；教程数字文案位于 src/i18n/messages.js，修改上限时需同步。
 
 ### 部署 / 分发
 - Netlify（`netlify.toml`）+ Cloudflare Pages 双源分发。
@@ -64,6 +71,7 @@ BC（Bondage Club）游戏的自定义贴图/装扮插件，油猴脚本形式�
 - 避免魔法数字，使用有意义的常量。
 
 ### 5. Git 操作规范
+- 只有用户明确说「幫我推送」时才可 push；本地 commit 不代表授权推送。
 - 禁止未经用户确认执行 `git push --force`、`git reset --hard`、`git clean -f` 等破坏性操作。
 - 禁止直接 push 到 `main` / `master` 分支。
 - 提交前进行 `git diff` 检查，确认变更内容。
