@@ -36,6 +36,19 @@ export function isScaUser(memberNumber) {
         && hasScaTag(ChatRoomCharacter.find(C => C.MemberNumber === memberNumber));
 }
 
+/**
+ * 丢弃某成员的标记缓存（Map + 角色对象上的残留字段）
+ *
+ * 用于离房与再次进房：对方可能这次没装插件，不能沿用上一次的标记。
+ * @param {number} memberNumber
+ */
+function forgetTag(memberNumber) {
+    tagsByMember.delete(memberNumber);
+    if (typeof ChatRoomCharacter === "undefined" || !Array.isArray(ChatRoomCharacter)) return;
+    const C = ChatRoomCharacter.find(c => c.MemberNumber === memberNumber);
+    if (C && C !== Player) delete C[TAG_KEY];
+}
+
 // 图标位置与大小（角色顶部状态图标第一行下方，单独占第二行，避免与 BC 原生 / echo 图标重叠）
 // BC 原生图标：X=70/110/150/310/350/390，Y=CharY，大小 40；echo：X=420，Y=CharY+5，大小 35
 const ICON_X = 320;     // 与 echo 图标水平对齐（echo 在 CharX+420, CharY+5）
@@ -90,18 +103,19 @@ export function setupModTagHooks(HookManager) {
     if (typeof ChatRoomSyncMemberLeave === "function") {
         HookManager.hookFunction("ChatRoomSyncMemberLeave", 0, (args, next) => {
             const member = args[0]?.SourceMemberNumber;
-            if (typeof member === "number") tagsByMember.delete(member);
+            if (typeof member === "number") forgetTag(member);
             return next(args);
         });
     }
 
     // ③ 有人进房时定向发给进房者（让新人立即看到老成员的图标，不必等下次 ChatRoomSync）
+    //    同时清掉他的旧标记：他可能这次没装插件，不能沿用上一次进房时的标记
     if (typeof ChatRoomSyncMemberJoin === "function") {
         HookManager.hookFunction("ChatRoomSyncMemberJoin", 0, (args, next) => {
             const ret = next(args);
             try {
                 const source = args[0]?.SourceMemberNumber;
-                if (typeof source === "number") sendTag(source);
+                if (typeof source === "number") { forgetTag(source); sendTag(source); }
             } catch (e) { Logger.error("[ShuangAssets] 定向发送 mod 状态失败", e); }
             return ret;
         });

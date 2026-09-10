@@ -84,7 +84,8 @@ export async function start() {
         // Hide custom assets from characters without SCA instead of letting BC equip
         // and subsequently remove them during synchronization.
         AssetManager.enableCustomAssetUseValidation(hasScaTag);
-        AssetManager.enableFromModUserValidation(param => isScaUser(param.sourceMemberNumber));
+        // Source 0 is the server/script origin (BC special-cases it in ChatRoom.js): never treat it as a mod-less player.
+        AssetManager.enableFromModUserValidation(param => param.sourceMemberNumber === 0 || isScaUser(param.sourceMemberNumber));
         setupPersistence(HookManager);
         setupSettingsHooks(HookManager);
 

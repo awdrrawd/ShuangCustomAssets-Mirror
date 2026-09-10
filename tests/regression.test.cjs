@@ -54,7 +54,8 @@ test('custom assets are available only to players advertising SCA', () => {
     const tagged = { MemberNumber: 8 };
     const untagged = { MemberNumber: 9 };
     const { api, context, player } = session({
-        ChatRoomCharacter: [tagged, untagged], ChatRoomMessage() {}, ChatRoomSyncMemberLeave() {}
+        ChatRoomCharacter: [tagged, untagged], ChatRoomMessage() {},
+        ChatRoomSyncMemberLeave() {}, ChatRoomSyncMemberJoin() {}
     });
     api.modTag.setupModTagHooks({
         hookFunction: (name, priority, callback) => { hooks[name] = callback; },
@@ -71,6 +72,12 @@ test('custom assets are available only to players advertising SCA', () => {
     context.ChatRoomCharacter[0] = { MemberNumber: 8 };
     assert.equal(api.modTag.isScaUser(tagged.MemberNumber), true);
     hooks.ChatRoomSyncMemberLeave([{ SourceMemberNumber:8 }], () => {});
+    assert.equal(api.modTag.isScaUser(tagged.MemberNumber), false);
+    // Rejoining without the plugin must not resurrect the previous tag.
+    hooks.ChatRoomMessage([{ Type:'Hidden', Content:'SCA_INFO', Sender:8,
+        Dictionary:[{ Type:'SCA_INFO', Content:{ version:'1.0.0' } }] }], () => {});
+    assert.equal(api.modTag.isScaUser(tagged.MemberNumber), true);
+    hooks.ChatRoomSyncMemberJoin([{ SourceMemberNumber:8 }], () => {});
     assert.equal(api.modTag.isScaUser(tagged.MemberNumber), false);
 });
 
