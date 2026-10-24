@@ -109,6 +109,7 @@ const extended = {
         HideBodyLower: false,  // 隐藏下半身
         HideClothing: false,   // 隐藏服饰
         HideItems: false,      // 隐藏拘束道具
+        HideOnlyWhenReady: false, // 贴图全部就绪时才隐藏部位，异常时保留原服装
         // 兼容字段：保留 HideBody 让老自制道具(v5)的 ItemProperty 能通过 CraftingValidate，
         // 避免 Textures 被连带丢弃。详见 DEFAULT_PROPS 中同样位置的注释。
         HideBody: false
@@ -133,6 +134,7 @@ const extended = {
             for (const cat of HIDE_CATEGORIES) {
                 if (item.Property[cat.key] === undefined) item.Property[cat.key] = false;
             }
+            if (typeof item.Property.HideOnlyWhenReady !== "boolean") item.Property.HideOnlyWhenReady = false;
             // 根据开关刷新 Hide 数组，确保生效
             updateHideArray(item);
 

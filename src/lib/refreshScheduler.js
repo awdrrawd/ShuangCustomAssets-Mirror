@@ -68,4 +68,27 @@ export function queueOneShotRefresh(C) {
     }, 0);
 }
 
-export default { refreshCharacterAppearance, queueOneShotRefresh };
+/** 本轮事件循环内，已经排入「重新计算外观图层」的角色集合 */
+const _pendingLayerRefresh = new Set();
+
+/**
+ * 排入「下一轮事件循环重新计算外观图层」。
+ * Hide 数组变化会改变哪些服装参与绘制，必须走完整的 CharacterRefresh 重建
+ * AppearanceLayers；轻量的 CharacterAppearanceBuildCanvas 只会用旧图层重画像素，
+ * 不足以让隐藏/恢复生效。
+ * @param {object} C - 角色对象
+ */
+export function queueLayerRefresh(C) {
+    if (!C || _pendingLayerRefresh.has(C)) return;
+    _pendingLayerRefresh.add(C);
+    setTimeout(() => {
+        _pendingLayerRefresh.delete(C);
+        try {
+            if (typeof CharacterRefresh === "function") CharacterRefresh(C, false, false);
+        } catch (err) {
+            Logger.error("[ShuangAssets] 角色外观图层重算失败", err);
+        }
+    }, 0);
+}
+
+export default { refreshCharacterAppearance, queueOneShotRefresh, queueLayerRefresh };

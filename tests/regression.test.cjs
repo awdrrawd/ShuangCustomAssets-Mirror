@@ -13,7 +13,7 @@ before(async () => {
     const modules = {
         gizmo: 'assets/freeTransform', settings: 'assets/settings', capacity: 'lib/accountCapacity', editor: 'assets/editPanel', validation: 'assets/textureValidation', renderer: 'assets/render', importer: 'assets/importExport',
         persistence: 'lib/persistence', list: 'assets/listView', slots: 'assets/textureListCanvas',
-        shared: 'assets/state', constants: 'assets/constants', limits: 'lib/imageLimits',
+        hide: 'assets/hideArray', shared: 'assets/state', constants: 'assets/constants', limits: 'lib/imageLimits',
         tutorial: 'assets/tutorial', tutorialPages: 'i18n/tutorial', images: 'lib/gifPlayer', i18n: 'i18n/index', catalog: 'i18n/messages', animation: 'lib/gifAnimationLoop', modTag: 'lib/modTag'
     };
     const bundle = await rollup({
@@ -219,6 +219,33 @@ test('pose input is sanitized, legacy scale migrates, zero values remain valid',
     assert.equal(result.Opacity, 0);
     assert.equal(value.ScaleX, 0);
     assert.equal(result.Rotation, 0);
+});
+
+test('hide guard keeps the original outfit until every texture is ready', () => {
+    const { api, player } = session();
+    api.settings.getSettings().urlLoadMode = 'unrestricted';
+    const target = item([texture()]);
+    target.Property.HideHead = true;
+    target.Property.HideOnlyWhenReady = true;
+
+    // 贴图尚未加载完成：不写入 Hide，原服装保留
+    assert.equal(api.hide.updateHideArray(target, player), false);
+    assert.equal(target.Property.Hide, undefined);
+
+    // 关闭保护：恢复原本的隐藏行为
+    target.Property.HideOnlyWhenReady = false;
+    assert.equal(api.hide.updateHideArray(target, player), true);
+    assert.deepEqual(Array.from(target.Property.Hide), ['Head']);
+
+    // 重新开启保护：贴图仍未就绪，撤销隐藏（需要刷新角色）
+    target.Property.HideOnlyWhenReady = true;
+    assert.equal(api.hide.updateHideArray(target, player), true);
+    assert.equal(target.Property.Hide, undefined);
+
+    // 没有任何贴图时没有可等待的对象，隐藏照常生效
+    target.Property.Textures = [];
+    assert.equal(api.hide.updateHideArray(target, player), true);
+    assert.deepEqual(Array.from(target.Property.Hide), ['Head']);
 });
 
 test('append overflow is atomic, including hole-filling', async () => {

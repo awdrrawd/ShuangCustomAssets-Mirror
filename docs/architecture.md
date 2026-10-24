@@ -32,6 +32,10 @@ Hover previews use the active pose's URL and the existing image cache. Neither p
 
 Image downloads time out after 15 seconds and are limited to 20 MiB, including streamed bodies without Content-Length. Animation decoding checks dimensions/frame counts before expanding frames: 300 frames, 16 megapixels per frame, 32 megapixels across one animation and 64 megapixels reserved across the animation cache. Turning animation off avoids the JavaScript full-frame decoder. Render canvases also have a pixel limit. These bounds trade unusually large animations for predictable memory use.
 
+## Hide guard
+
+`HideOnlyWhenReady` is a per-item boolean in the Craft baseline. When enabled, `updateHideArray` writes `Property.Hide` only if every texture that should render for the current pose is ready: the URL passes the domain whitelist, no source/configurator/wearer is blocked, and the image/GIF cache reports a decoded frame. Loading counts as not ready, so the original outfit stays visible until the first successful frame. `render.js` schedules one full `CharacterRefresh` whenever the computed Hide array changes (load completion, failure, trust or block changes) so `AppearanceLayers` are rebuilt; unchanged results schedule nothing, preventing loops. The switch syncs with the item, but readiness is evaluated per viewer, so hidden state can differ between players.
+
 ## Drag movement
 
 The editor keeps the original direct MouseX/MouseY delta controls alongside the free-transform tool described below. Move changes texture offsets; Drag changes scale by 0.5 percentage points per pixel, using horizontal movement for both axes when aspect lock is enabled. Otherwise X/Y are independent. These two 100×40 buttons and Transform are mutually exclusive. Scale drag retains the existing 0–2000% field range. All modes use the temporary pose target and existing preview/save/cancel lifecycle.

@@ -17,6 +17,11 @@ import { exportConfig, importConfig } from "./importExport.js";
 import { Logger } from "@lib/utils.js";
 import { extractDomain, addDomainToWhitelist, isPlayerBlocked, togglePlayerBlocked } from "./settings.js";
 
+// 隐藏设置页布局：异常保护独占顶部一行，分类行从 505 开始，9 行仍在画布内
+const HIDE_GUARD_Y = 450;
+const HIDE_ROWS_START_Y = 505;
+const HIDE_ROW_HEIGHT = 55;
+
 /**
  * 绘制添加可信域名确认页面
  */
@@ -73,13 +78,17 @@ export function drawHideSettings(item) {
     DrawText(t("listView.hide_settings"), 1500, 360, "White", "Gray");
     DrawText(t("listView.choose_which_part_categories_to_hide"), 1505, 410, "#fff942", "Gray");
 
-    const startY = 450;
-    // 身体拆为 头部/上半身/下半身 后分类数 6→8，行高收紧避免溢出画布底部
-    const rowHeight = 55;
+    // 异常保护总开关：开启后，贴图未就绪/失败/域名不可信时不隐藏任何已选部位
+    const guardOn = item.Property?.HideOnlyWhenReady === true;
+    const guardHint = t("listView.hide_guard_help");
+    // 标签横跨到开关左侧，避免俄语/乌克兰语等长译文与中间列重叠
+    DrawText(t("listView.hide_guard"), 1100, HIDE_GUARD_Y + 20, "White");
+    DrawButton(1620, HIDE_GUARD_Y, 100, 40, guardOn ? t("settings.on") : t("settings.off"),
+        guardOn ? "#4CAF50" : "#666666", null, guardHint, false);
 
     for (let i = 0; i < HIDE_CATEGORIES.length; i++) {
         const cat = HIDE_CATEGORIES[i];
-        const y = startY + i * rowHeight;
+        const y = HIDE_ROWS_START_Y + i * HIDE_ROW_HEIGHT;
         const isHidden = item.Property?.[cat.key] === true;
         const catLabel = L(cat.label, cat.labelEn);
 
@@ -101,20 +110,28 @@ export function drawHideSettings(item) {
  * 处理隐藏设置页面点击
  */
 export function handleHideSettingsClick(item) {
-    const startY = 450;
-    // 身体拆为 头部/上半身/下半身 后分类数 6→8，行高收紧避免溢出画布底部
-    const rowHeight = 55;
+    // 异常保护总开关
+    if (MouseIn(1620, HIDE_GUARD_Y, 100, 40)) {
+        if (!item.Property) item.Property = { ...DEFAULT_PROPS };
+        item.Property.HideOnlyWhenReady = !(item.Property.HideOnlyWhenReady === true);
+        const C = CharacterGetCurrent();
+        updateHideArray(item, C);
+        Logger.info(`贴图异常保护切换为: ${item.Property.HideOnlyWhenReady}`);
+        syncItemToServer(item);
+        if (C) CharacterRefresh(C, false, false);
+        return;
+    }
 
     for (let i = 0; i < HIDE_CATEGORIES.length; i++) {
         const cat = HIDE_CATEGORIES[i];
-        const y = startY + i * rowHeight;
+        const y = HIDE_ROWS_START_Y + i * HIDE_ROW_HEIGHT;
         if (MouseIn(1620, y, 100, 40)) {
             if (!item.Property) item.Property = { ...DEFAULT_PROPS };
             item.Property[cat.key] = !(item.Property[cat.key] === true);
-            updateHideArray(item);
+            const C = CharacterGetCurrent();
+            updateHideArray(item, C);
             Logger.info(`${cat.label} 切换为: ${item.Property[cat.key]}`);
             syncItemToServer(item);
-            const C = CharacterGetCurrent();
             if (C) CharacterRefresh(C, false, false);
             return;
         }
@@ -236,7 +253,7 @@ export function handleTextureListClick(item, data) {
             if (!item.Property) item.Property = { Textures: [] };
             if (!item.Property.Textures) item.Property.Textures = [];
             // 保存前确保 Hide 数组与开关一致
-            updateHideArray(item);
+            updateHideArray(item, C);
 
             Logger.info("保存贴图数据:", JSON.stringify(item.Property.Textures));
             Logger.info(`隐藏分类 - ${HIDE_CATEGORIES.map(c => `${c.label}: ${item.Property[c.key]}`).join(', ')}`);

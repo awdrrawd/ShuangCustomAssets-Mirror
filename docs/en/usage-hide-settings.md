@@ -21,15 +21,26 @@ There are 8 categories, each toggled independently:
 
 > The old "Body" category has been split into "Head", "Body Upper", and "Body Lower". When importing an old config or loading an old item, the previous `HideBody=true` is automatically migrated to all three new categories enabled.
 
+## Texture Failure Guard
+
+The "Texture Failure Guard" switch at the top of the page (off by default) controls whether the original outfit stays visible when textures fail:
+
+- When on, if any texture that should render is still loading, failed to load, is on a domain outside the whitelist / considered untrusted, or comes from a blocked player, no `Property.Hide` is written and the game's original body and clothing remain visible.
+- Hiding only takes effect once every texture renders successfully. The character is recalculated and refreshed when textures finish loading, fail, or change trust state.
+- With no renderable textures configured there is nothing to wait for, so hiding applies normally.
+- The switch is an item property (`HideOnlyWhenReady`) and syncs/exports with the item, but "is this texture visible?" is judged by each player's own network, whitelist, and block settings, so different players may see different hide results.
+
+> Typical use: textures replace the character's clothing while the original outfit is hidden. With the guard on, a dead image host, an untrusted domain, or a blocked source keeps the original outfit instead of leaving the character with hidden clothes and no visible texture.
+
 ## How to Use
 
 1. On the texture management list page, click the "Hide Settings" button (shield icon, top-right)
-2. The hide settings page shows 8 category toggles
+2. The hide settings page shows the "Texture Failure Guard" switch at the top and 8 category toggles below it
 3. Click a toggle to switch show/hide (green = Shown, gray = Hidden)
 4. Click the top-right checkmark "Confirm & back to list"
 5. On the list page, click the top-right checkmark "Confirm & Exit" to sync to the server
 
-> Hide settings are written to the item's `Property.Hide` array. BC hides the corresponding part layers based on this array. Other players see the hidden effect too.
+> Hide settings are written to the item's `Property.Hide` array. BC hides the corresponding part layers based on this array. Other players apply the hides according to their own texture loading results.
 
 ## Use Cases
 
