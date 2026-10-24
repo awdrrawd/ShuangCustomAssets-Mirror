@@ -17,10 +17,12 @@ import { exportConfig, importConfig } from "./importExport.js";
 import { Logger } from "@lib/utils.js";
 import { extractDomain, addDomainToWhitelist, isPlayerBlocked, togglePlayerBlocked } from "./settings.js";
 
-// 隐藏设置页布局：异常保护独占顶部一行，分类行从 505 开始，9 行仍在画布内
+// 隐藏设置页布局：异常保护行 + 一行常驻说明 + 8 个分类行，仍能放进画布
+// 行高从 55 收紧到 50，用省下的空间放正常字号的说明文字
 const HIDE_GUARD_Y = 450;
-const HIDE_ROWS_START_Y = 505;
-const HIDE_ROW_HEIGHT = 55;
+const HIDE_HELP_Y = 522;
+const HIDE_ROWS_START_Y = 535;
+const HIDE_ROW_HEIGHT = 50;
 
 /**
  * 绘制添加可信域名确认页面
@@ -80,11 +82,11 @@ export function drawHideSettings(item) {
 
     // 异常保护总开关：开启后，贴图未就绪/失败/域名不可信时不隐藏任何已选部位
     const guardOn = item.Property?.HideOnlyWhenReady === true;
-    const guardHint = t("listView.hide_guard_help");
-    // 标签横跨到开关左侧，避免俄语/乌克兰语等长译文与中间列重叠
     DrawText(t("listView.hide_guard"), 1100, HIDE_GUARD_Y + 20, "White");
+    // 说明用正常字号常驻显示，不再塞进悬浮提示（长文本会被 BC 压成一行小字）
+    DrawText(t("listView.hide_guard_help"), 1500, HIDE_HELP_Y, "White", "Gray");
     DrawButton(1620, HIDE_GUARD_Y, 100, 40, guardOn ? t("settings.on") : t("settings.off"),
-        guardOn ? "#4CAF50" : "#666666", null, guardHint, false);
+        guardOn ? "#4CAF50" : "#666666", null, "", false);
 
     for (let i = 0; i < HIDE_CATEGORIES.length; i++) {
         const cat = HIDE_CATEGORIES[i];

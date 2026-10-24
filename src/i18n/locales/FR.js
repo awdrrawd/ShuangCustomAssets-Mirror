@@ -117,7 +117,7 @@ export default {
     "listView.toggle_hiding": "Afficher/masquer « {0} »",
     "listView.confirm_back_to_list": "Confirmer et revenir à la liste",
     "listView.hide_guard": "Protection des textures",
-    "listView.hide_guard_help": "Lorsque activé, les parties sélectionnées restent visibles tant qu'une texture charge, échoue ou vient d'un domaine non fiable ; la tenue d'origine reste affichée.",
+    "listView.hide_guard_help": "La tenue d'origine reste visible si une texture charge, échoue ou n'est pas fiable",
     "listView.texture_manager": "Gestion des textures",
     "listView.slots_used": "{0}/{1} emplacements utilisés",
     "listView.hide_settings_hide_body_parts_clothing": "Masquage : parties du corps ou vêtements",

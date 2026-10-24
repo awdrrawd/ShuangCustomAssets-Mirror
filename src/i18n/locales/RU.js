@@ -117,7 +117,7 @@ export default {
     "listView.toggle_hiding": "Показать/скрыть «{0}»",
     "listView.confirm_back_to_list": "Подтвердить и вернуться к списку",
     "listView.hide_guard": "Защита при ошибке текстуры",
-    "listView.hide_guard_help": "Если включено, выбранные части не скрываются, пока любая текстура загружается, не загрузилась или находится на недоверенном домене; исходная одежда остаётся видимой.",
+    "listView.hide_guard_help": "Исходная одежда остаётся, пока текстуры загружаются, недоступны или недоверенны",
     "listView.texture_manager": "Управление текстурами",
     "listView.slots_used": "Занято ячеек: {0}/{1}",
     "listView.hide_settings_hide_body_parts_clothing": "Скрыть части тела или одежду",

@@ -117,7 +117,7 @@ export default {
     "listView.toggle_hiding": "切換「{0}」的隱藏狀態",
     "listView.confirm_back_to_list": "確認並返回列表",
     "listView.hide_guard": "貼圖異常保護",
-    "listView.hide_guard_help": "開啟後，只要有貼圖尚未載入完成、載入失敗或網域不受信任，就不隱藏已選部位，保留遊戲原本的服裝。",
+    "listView.hide_guard_help": "貼圖未就緒、載入失敗或網域不受信任時不隱藏部位，保留原服裝",
     "listView.texture_manager": "貼圖管理",
     "listView.slots_used": "已使用 {0}/{1} 個欄位",
     "listView.hide_settings_hide_body_parts_clothing": "隱藏設定：隱藏身體部位或服飾",

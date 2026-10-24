@@ -117,7 +117,7 @@ export default {
     "listView.toggle_hiding": "„{0}“ ein-/ausblenden",
     "listView.confirm_back_to_list": "Bestätigen und zur Liste",
     "listView.hide_guard": "Texturfehler-Schutz",
-    "listView.hide_guard_help": "Wenn aktiv, bleiben ausgewählte Teile sichtbar, solange eine Textur lädt, fehlschlägt oder von einer nicht vertrauenswürdigen Domain stammt; die ursprüngliche Kleidung bleibt erhalten.",
+    "listView.hide_guard_help": "Outfit bleibt sichtbar, solange Texturen laden, fehlschlagen oder nicht vertrauenswürdig sind",
     "listView.texture_manager": "Texturverwaltung",
     "listView.slots_used": "{0}/{1} Plätze belegt",
     "listView.hide_settings_hide_body_parts_clothing": "Ausblenden: Körperteile oder Kleidung",

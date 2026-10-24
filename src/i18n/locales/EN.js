@@ -116,7 +116,7 @@ export default {
     "listView.shown": "Shown",
     "listView.toggle_hiding": "Toggle hiding \"{0}\"",
     "listView.hide_guard": "Texture Failure Guard",
-    "listView.hide_guard_help": "When on, selected parts stay unhidden while any texture is still loading, failed, or on an untrusted domain, keeping the game's original outfit visible.",
+    "listView.hide_guard_help": "Keeps the original outfit while textures load, fail, or are untrusted",
     "listView.confirm_back_to_list": "Confirm & back to list",
     "listView.texture_manager": "Texture Manager",
     "listView.slots_used": "{0}/{1} slots used",

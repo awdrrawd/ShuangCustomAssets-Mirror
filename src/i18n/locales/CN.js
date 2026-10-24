@@ -116,7 +116,7 @@ export default {
     "listView.shown": "显示",
     "listView.toggle_hiding": "点击切换是否隐藏「{0}」",
     "listView.hide_guard": "贴图异常保护",
-    "listView.hide_guard_help": "开启后，只要有贴图尚未加载完成、加载失败或域名不可信，就不隐藏已选部位，保留游戏原本的服装。",
+    "listView.hide_guard_help": "贴图未就绪、加载失败或域名不可信时不隐藏部位，保留原服装",
     "listView.confirm_back_to_list": "确认并返回列表",
     "listView.texture_manager": "贴图管理",
     "listView.slots_used": "已使用 {0}/{1} 个槽位",
