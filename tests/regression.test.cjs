@@ -445,6 +445,7 @@ test('animation disabled skips fetch/decode and untrusted hover skips loading', 
 
 test('decode limits reject huge canvases and excessive frames before allocation', () => {
     const { api } = session();
+    api.settings.getSettings().imageLimitsEnabled = true;
     assert.throws(() => api.limits.checkImageBudget(100000, 100000, 2));
     assert.throws(() => api.limits.checkImageBudget(10, 10, 301));
     assert.doesNotThrow(() => api.limits.checkImageBudget(512, 512, 30));
@@ -453,6 +454,7 @@ test('decode limits reject huge canvases and excessive frames before allocation'
 test('download size limit rejects even without a Content-Length header', async () => {
     const { api } = session({ fetch: async () => ({ ok: true, headers: { get: () => null },
         body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array(21 * 1024 * 1024)); c.close(); } }) }) });
+    api.settings.getSettings().imageLimitsEnabled = true;
     await assert.rejects(api.limits.fetchImageBuffer('https://example.com/huge'), /too large/);
 });
 
