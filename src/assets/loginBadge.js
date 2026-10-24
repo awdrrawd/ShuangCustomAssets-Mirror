@@ -33,6 +33,7 @@ export function setupLoginBadge(HookManager) {
                         item.Property[cat.key] = false;
                     }
                     item.Property.HideOnlyWhenReady = false;
+                    item.Property.HideOverrides = {};
                     item.Property.Hide = [];
                 }
                 CharacterRefresh(LoginCharacter);

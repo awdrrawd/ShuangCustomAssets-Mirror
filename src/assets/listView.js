@@ -103,6 +103,10 @@ export function drawHideSettings(item) {
             null, t("listView.toggle_hiding", [catLabel]), false);
     }
 
+    // 精细调整：进入逐组隐藏页
+    DrawButton(1665, 135, 200, 90, t("listView.detailed_adjustment"), "White", null,
+        t("listView.detailed_adjustment_help"), false);
+
     // 确认（返回列表）
     DrawButton(1885, 135, 90, 90, "", "White", "Icons/Accept.png",
         t("listView.confirm_back_to_list"));
@@ -137,6 +141,14 @@ export function handleHideSettingsClick(item) {
             if (C) CharacterRefresh(C, false, false);
             return;
         }
+    }
+
+    // 精细调整
+    if (MouseIn(1665, 135, 200, 90)) {
+        state.currentView = "hideDetail";
+        state.hideDetailCategory = 0;
+        state.hideDetailPage = 0;
+        return;
     }
 
     // 确认（返回列表）

@@ -248,6 +248,41 @@ test('hide guard keeps the original outfit until every texture is ready', () => 
     assert.deepEqual(Array.from(target.Property.Hide), ['Head']);
 });
 
+test('per-group hide overrides refine category switches', () => {
+    const { api } = session();
+    const target = item([]);
+    target.Property.HideClothing = true;
+    target.Property.HideOverrides = { Cloth: false, Bra: true };
+
+    assert.equal(api.hide.isGroupHidden(target, 'Cloth'), false);
+    assert.equal(api.hide.isGroupHidden(target, 'Bra'), true);
+    assert.equal(api.hide.isGroupHidden(target, 'Panties'), true);
+
+    api.hide.updateHideArray(target);
+    let hide = new Set(target.Property.Hide);
+    assert.equal(hide.has('Cloth'), false);
+    assert.equal(hide.has('Bra'), true);
+    assert.equal(hide.has('Panties'), true);
+
+    // Cloth 当前因 false 覆盖而显示；再点一次回到分类基准（隐藏），并移除冗余覆盖
+    assert.equal(api.hide.toggleGroupHidden(target, 'Cloth'), true);
+    assert.equal(target.Property.HideOverrides.Cloth, undefined);
+    api.hide.updateHideArray(target);
+    assert.equal(target.Property.Hide.includes('Cloth'), true);
+
+    // 分类关闭后，逐组覆盖仍可单独隐藏
+    target.Property.HideOverrides = {};
+    target.Property.HideClothing = false;
+    api.hide.updateHideArray(target);
+    assert.equal(target.Property.Hide, undefined);
+    assert.equal(api.hide.toggleGroupHidden(target, 'Bra'), true);
+    assert.equal(target.Property.HideOverrides.Bra, true);
+    api.hide.updateHideArray(target);
+    assert.deepEqual(Array.from(target.Property.Hide), ['Bra']);
+
+    assert.deepEqual(JSON.parse(JSON.stringify(api.hide.sanitizeHideOverrides({ Cloth: false, Nope: true, Bra: 'x' }))), { Cloth: false });
+});
+
 test('append overflow is atomic, including hole-filling', async () => {
     for (const textures of [Array.from({ length: 17 }, texture), [...Array.from({ length: 17 }, texture), null]]) {
         const { context, api, calls } = session();
