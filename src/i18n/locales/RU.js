@@ -126,7 +126,7 @@ export default {
     "listView.confirm_and_sync": "Подтвердить",
     "listView.back_and_discard": "Назад и отменить",
     "listView.equipped_item": "Надето: {0}",
-    "listView.equipped_item_empty": "Предмет не надет ({0})",
+    "listView.none": "Нет",
     "listView.clear_category_overrides": "Сбросить исключения категории",
     "listView.texture_manager": "Управление текстурами",
     "listView.slots_used": "Занято ячеек: {0}/{1}",

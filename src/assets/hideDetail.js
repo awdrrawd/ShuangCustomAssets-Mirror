@@ -4,7 +4,7 @@
  * 所有修改先只在本机渲染；点击「确认并同步」后才上传服务器，只触发一次编辑广播。
  */
 
-import { t, L } from "../i18n/index.js";
+import { t, L, getLanguage } from "../i18n/index.js";
 import { HIDE_CATEGORIES } from "./constants.js";
 import { state } from "./state.js";
 import { isGroupHidden, toggleGroupHidden, updateHideArray } from "./hideArray.js";
@@ -43,14 +43,71 @@ function getPageCount(groups) {
     return Math.max(1, Math.ceil(groups.length / PAGE_SIZE));
 }
 
+let _dictLanguage = null;
+let _dict = null;
+
+/** 当前语言的资产翻译词典（BC 的 Assets/Female3DCG_<lang>.txt） */
+function activeDictionary() {
+    const raw = typeof TranslationLanguage === "string" ? TranslationLanguage : "";
+    const mapped = getLanguage();
+    const languages = [...new Set([raw, mapped].filter(Boolean))];
+    if (!languages.length) return null;
+    const cacheKey = languages.join("|");
+    if (_dictLanguage === cacheKey && _dict) return _dict;
+    try {
+        if (typeof TranslationCache !== "object" || !TranslationCache) return null;
+        let dict = null;
+        for (const language of languages) {
+            const exact = `Assets/Female3DCG_${language}.txt`;
+            if (Array.isArray(TranslationCache[exact])) {
+                dict = TranslationCache[exact];
+                break;
+            }
+            const key = Object.keys(TranslationCache).find(name =>
+                name.includes(`Female3DCG_${language}`) && Array.isArray(TranslationCache[name]));
+            if (key) {
+                dict = TranslationCache[key];
+                break;
+            }
+        }
+        if (dict) {
+            _dictLanguage = cacheKey;
+            _dict = dict;
+        }
+        return dict;
+    } catch (_) {
+        return null;
+    }
+}
+
+function translateText(text) {
+    if (!text) return text;
+    const dict = activeDictionary();
+    if (!dict || typeof TranslationString !== "function") return text;
+    try {
+        return TranslationString(text, dict) || text;
+    } catch (_) {
+        return text;
+    }
+}
+
+/** 组名优先使用游戏翻译；没有组名条目时再试英文描述 */
+function localizeGroupLabel(group, description) {
+    const fallback = description && !String(description).startsWith("MISSING") ? description : "";
+    const byDescription = fallback ? translateText(fallback) : "";
+    if (byDescription && byDescription !== fallback) return byDescription;
+    const byName = translateText(group);
+    if (byName && byName !== group) return byName;
+    return fallback || group;
+}
+
 /** 游戏内的组显示名；自定义组或未注册组回退到内部组名 */
 function groupLabel(group) {
     try {
         const info = typeof AssetGroupGet === "function" ? AssetGroupGet("Female3DCG", group) : null;
-        const label = info?.Description;
-        return label && !String(label).startsWith("MISSING") ? label : group;
+        return localizeGroupLabel(group, info?.Description);
     } catch (_) {
-        return group;
+        return localizeGroupLabel(group, "");
     }
 }
 
@@ -58,12 +115,25 @@ function categoryLabel(category) {
     return L(category.label, category.labelEn);
 }
 
+/** 物品显示名：优先自定义名/本地化描述，不再显示内部资源名 */
+function localizeItemLabel(item) {
+    if (item?.Craft?.Name) return item.Craft.Name;
+    const asset = item?.Asset;
+    const description = asset?.Description;
+    if (description && !String(description).startsWith("MISSING")) {
+        const translated = translateText(description);
+        if (translated && translated !== description) return translated;
+        return description;
+    }
+    return translateText(asset?.Name || "");
+}
+
 /** 当前角色该部位正在使用的物品名（支持同组多件） */
 function getWornItemName(character, group) {
     const names = [];
     for (const item of character?.Appearance || []) {
         if (item?.Asset?.Group?.Name !== group) continue;
-        const name = item.Craft?.Name || item.Asset?.Name;
+        const name = localizeItemLabel(item);
         if (name && !names.includes(name)) names.push(name);
     }
     return names.join(" / ");
@@ -136,8 +206,12 @@ export function drawHideDetail(item) {
         const y = LIST_Y + row * ROW_H;
         const hidden = isGroupHidden(item, group);
         const label = groupLabel(group);
+        const worn = getWornItemName(character, group);
+        const empty = !worn;
+        // 空部位用灰色 + 「无」标记，和已穿戴部位区分开
+        const labelText = empty ? `${label} · ${t("listView.none")}` : label;
 
-        DrawTextFit(label, layout.labelX, y + 24, layout.labelW, "White", "Gray");
+        DrawTextFit(labelText, layout.labelX, y + 24, layout.labelW, empty ? "#8a8a8a" : "White", "Gray");
         DrawButton(layout.toggleX, y, TOGGLE_W, TOGGLE_H,
             hidden ? t("listView.hidden") : t("listView.shown"),
             hidden ? "#666666" : "#4CAF50", null, "", false);
@@ -145,10 +219,7 @@ export function drawHideDetail(item) {
         const rowX = layout.labelX - layout.labelW / 2;
         const rowW = layout.toggleX + TOGGLE_W - rowX;
         if (MouseIn(rowX, y, rowW, ROW_H)) {
-            const worn = getWornItemName(character, group);
-            hoverText = worn
-                ? t("listView.equipped_item", [worn])
-                : t("listView.equipped_item_empty", [label]);
+            hoverText = empty ? t("listView.none") : t("listView.equipped_item", [worn]);
         }
     }
 

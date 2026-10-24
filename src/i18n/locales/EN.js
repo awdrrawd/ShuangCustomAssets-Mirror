@@ -125,7 +125,7 @@ export default {
     "listView.confirm_and_sync": "Confirm",
     "listView.back_and_discard": "Back and discard",
     "listView.equipped_item": "Equipped: {0}",
-    "listView.equipped_item_empty": "No item equipped ({0})",
+    "listView.none": "None",
     "listView.clear_category_overrides": "Clear category overrides",
     "listView.confirm_back_to_list": "Confirm & back to list",
     "listView.texture_manager": "Texture Manager",

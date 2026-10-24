@@ -126,7 +126,7 @@ export default {
     "listView.confirm_and_sync": "Bestätigen",
     "listView.back_and_discard": "Zurück und verwerfen",
     "listView.equipped_item": "Ausgerüstet: {0}",
-    "listView.equipped_item_empty": "Kein Gegenstand ausgerüstet ({0})",
+    "listView.none": "Keine",
     "listView.clear_category_overrides": "Kategorie-Overrides löschen",
     "listView.texture_manager": "Texturverwaltung",
     "listView.slots_used": "{0}/{1} Plätze belegt",

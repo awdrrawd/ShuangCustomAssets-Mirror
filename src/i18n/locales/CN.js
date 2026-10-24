@@ -125,7 +125,7 @@ export default {
     "listView.confirm_and_sync": "确认并同步",
     "listView.back_and_discard": "返回并放弃修改",
     "listView.equipped_item": "正在使用：{0}",
-    "listView.equipped_item_empty": "该部位未穿戴物品（{0}）",
+    "listView.none": "无",
     "listView.clear_category_overrides": "清除本分类覆盖",
     "listView.confirm_back_to_list": "确认并返回列表",
     "listView.texture_manager": "贴图管理",

@@ -126,7 +126,7 @@ export default {
     "listView.confirm_and_sync": "Підтвердити",
     "listView.back_and_discard": "Назад і скасувати",
     "listView.equipped_item": "Вдягнено: {0}",
-    "listView.equipped_item_empty": "Предмет не вдягнено ({0})",
+    "listView.none": "Немає",
     "listView.clear_category_overrides": "Скинути винятки категорії",
     "listView.texture_manager": "Керування текстурами",
     "listView.slots_used": "Зайнято комірок: {0}/{1}",

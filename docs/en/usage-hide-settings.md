@@ -40,7 +40,8 @@ Every category row has its own "Details" button, opening per-group control for t
 - A per-group choice overrides the category switch: you can allow one group while its category is hidden, or hide one group while its category is shown. Groups without an override keep following the category.
 - Changes are previewed locally only. Click "Confirm & sync" at the top-right to upload once; this sends a single edit broadcast instead of one per toggle.
 - Click the back arrow or leave the dialog to discard the session and restore the overrides from before you entered.
-- Hover a part group to see the item currently equipped there (for example "Equipped: Hair12").
+- Hover a part group to see the item currently equipped there (for example "Equipped: Hair12"); names use the game's localized asset description.
+- Empty groups are drawn in gray with a "None" marker after the group name, and their hover text is just "None", making empty slots easy to spot.
 - When a category has per-group exceptions, its outer show/hide button becomes an orange "Partial"; clicking it still toggles the whole category.
 - Each page holds 16 groups; use Prev/Next to page. "Clear category overrides" removes all per-group exceptions in the selected category.
 

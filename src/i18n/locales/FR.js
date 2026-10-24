@@ -126,7 +126,7 @@ export default {
     "listView.confirm_and_sync": "Confirmer",
     "listView.back_and_discard": "Retour et annuler",
     "listView.equipped_item": "Équipé : {0}",
-    "listView.equipped_item_empty": "Aucun objet équipé ({0})",
+    "listView.none": "Aucun",
     "listView.clear_category_overrides": "Effacer les exceptions de la catégorie",
     "listView.texture_manager": "Gestion des textures",
     "listView.slots_used": "{0}/{1} emplacements utilisés",
