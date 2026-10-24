@@ -32,15 +32,17 @@ The "Texture Failure Guard" switch at the top of the page (off by default) contr
 
 > Typical use: textures replace the character's clothing while the original outfit is hidden. With the guard on, a dead image host, an untrusted domain, or a blocked source keeps the original outfit instead of leaving the character with hidden clothes and no visible texture.
 
-## Fine-tuning
+## Detailed adjustment
 
-The "Fine-tune" button at the top-right of Hide Settings opens per-group control:
+Every category row has its own "Details" button, opening per-group control for that category; tabs inside the page still let you switch categories:
 
-- Pick a category tab at the top.
-- Every part group in that category is listed (for example `Cloth`, `Bra`, `Panties`) with its own show/hide toggle.
+- Every part group in the selected category is listed (for example `Cloth`, `Bra`, `Panties`) with its own show/hide toggle.
 - A per-group choice overrides the category switch: you can allow one group while its category is hidden, or hide one group while its category is shown. Groups without an override keep following the category.
+- Changes are previewed locally only. Click "Confirm & sync" at the top-right to upload once; this sends a single edit broadcast instead of one per toggle.
+- Click the back arrow or leave the dialog to discard the session and restore the overrides from before you entered.
+- Hover a part group to see the item currently equipped there (for example "Equipped: Hair12").
+- When a category has per-group exceptions, its outer show/hide button becomes an orange "Partial"; clicking it still toggles the whole category.
 - Each page holds 16 groups; use Prev/Next to page. "Clear category overrides" removes all per-group exceptions in the selected category.
-- Changes sync automatically when you go back to Hide Settings.
 
 > Per-group choices are stored in the item property `HideOverrides` and are saved/exported with the item. `Property.Hide` is still computed from category switches, per-group overrides, and the texture failure guard.
 
@@ -48,7 +50,7 @@ The "Fine-tune" button at the top-right of Hide Settings opens per-group control
 
 1. On the texture management list page, click the "Hide Settings" button (shield icon, top-right)
 2. The hide settings page shows the "Texture Failure Guard" switch at the top and 8 category toggles below it
-3. Click a toggle to switch show/hide (green = Shown, gray = Hidden); use "Fine-tune" at the top-right for per-group control
+3. Click a toggle to switch show/hide (green = Shown, gray = Hidden); use the "Details" button on each category row for per-group control
 4. Click the top-right checkmark "Confirm & back to list"
 5. On the list page, click the top-right checkmark "Confirm & Exit" to sync to the server
 

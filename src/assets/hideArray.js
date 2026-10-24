@@ -42,6 +42,21 @@ export function isGroupHiddenByCategory(item, group, currentGroup = item?.Asset?
 }
 
 /**
+ * 某个分类下是否存在逐组覆盖（用于把分类按钮显示为「部分」）
+ * @param {Item} item
+ * @param {{ key: string, groups: string[] }} category
+ * @returns {boolean}
+ */
+export function hasCategoryOverrides(item, category) {
+    const overrides = item?.Property?.HideOverrides;
+    if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return false;
+    const currentGroup = item.Asset?.Group?.Name;
+    return category.groups.some(group =>
+        !(category.key === "HideItems" && group === currentGroup) &&
+        typeof overrides[group] === "boolean");
+}
+
+/**
  * 该组最终是否隐藏：逐组覆盖优先于分类开关
  * @param {Item} item
  * @param {string} group

@@ -1,7 +1,7 @@
 /**
- * 自定义贴图道具 - 精细隐藏页面
+ * 自定义贴图道具 - 详细调整页面
  * 逐组切换是否隐藏，覆盖隐藏设置里的分类开关。
- * 分组数据来自 HIDE_CATEGORIES，每组可单独强制隐藏/显示。
+ * 所有修改先只在本机渲染；点击「确认并同步」后才上传服务器，只触发一次编辑广播。
  */
 
 import { t, L } from "../i18n/index.js";
@@ -9,6 +9,7 @@ import { HIDE_CATEGORIES } from "./constants.js";
 import { state } from "./state.js";
 import { isGroupHidden, toggleGroupHidden, updateHideArray } from "./hideArray.js";
 import { syncItemToServer } from "./serverSync.js";
+import { drawHoverTooltip } from "./hoverTooltip.js";
 import { Logger } from "@lib/utils.js";
 
 const PAGE_SIZE = 16; // 2 列 × 8 行
@@ -25,6 +26,7 @@ const TOGGLE_H = 40;
 const RESET_BTN = { x: 1000, y: 915, w: 180, h: 45 };
 const PREV_BTN = { x: 1200, y: 915, w: 150, h: 45 };
 const NEXT_BTN = { x: 1650, y: 915, w: 150, h: 45 };
+const CONFIRM_BTN = { x: 1665, y: 135, w: 200, h: 90 };
 const BACK_BTN = { x: 1885, y: 25, w: 90, h: 90 };
 
 /** 当前分类与可切换的组（拘束分类排除本道具自身所在组） */
@@ -56,12 +58,52 @@ function categoryLabel(category) {
     return L(category.label, category.labelEn);
 }
 
+/** 当前角色该部位正在使用的物品名（支持同组多件） */
+function getWornItemName(character, group) {
+    const names = [];
+    for (const item of character?.Appearance || []) {
+        if (item?.Asset?.Group?.Name !== group) continue;
+        const name = item.Craft?.Name || item.Asset?.Name;
+        if (name && !names.includes(name)) names.push(name);
+    }
+    return names.join(" / ");
+}
+
+/** 本地预览：只重算并重绘，不发送任何服务器同步 */
+function preview(item) {
+    const C = CharacterGetCurrent();
+    updateHideArray(item, C);
+    if (C) CharacterRefresh(C, false, false);
+}
+
+/** 确认：一次性同步服务器，只触发一次编辑广播 */
+function confirmAndSync(item) {
+    const C = CharacterGetCurrent();
+    updateHideArray(item, C);
+    syncItemToServer(item);
+    state.originalHideOverrides = null;
+    state.currentView = "hide";
+    if (C) CharacterRefresh(C, false, false);
+}
+
+/** 返回：丢弃本次详细调整，还原进入前的逐组覆盖 */
+function cancelAndReturn(item) {
+    if (state.originalHideOverrides !== null) {
+        item.Property.HideOverrides = JSON.parse(JSON.stringify(state.originalHideOverrides));
+    }
+    state.originalHideOverrides = null;
+    state.currentView = "hide";
+    const C = CharacterGetCurrent();
+    updateHideArray(item, C);
+    if (C) CharacterRefresh(C, false, false);
+}
+
 /**
- * 绘制精细隐藏页
+ * 绘制详细调整页
  * @param {Item} item
  */
 export function drawHideDetail(item) {
-    const { category, groups } = getCategoryGroups(item);
+    const { groups } = getCategoryGroups(item);
     const totalPages = getPageCount(groups);
     if (state.hideDetailPage >= totalPages) state.hideDetailPage = totalPages - 1;
     if (state.hideDetailPage < 0) state.hideDetailPage = 0;
@@ -82,8 +124,10 @@ export function drawHideDetail(item) {
     }
 
     // 组列表：两列
+    const character = CharacterGetCurrent();
     const pageStart = state.hideDetailPage * PAGE_SIZE;
     const visible = groups.slice(pageStart, pageStart + PAGE_SIZE);
+    let hoverText = "";
     for (let i = 0; i < visible.length; i++) {
         const group = visible[i];
         const col = i % COLUMNS.length;
@@ -91,12 +135,21 @@ export function drawHideDetail(item) {
         const layout = COLUMNS[col];
         const y = LIST_Y + row * ROW_H;
         const hidden = isGroupHidden(item, group);
+        const label = groupLabel(group);
 
-        DrawTextFit(groupLabel(group), layout.labelX, y + 24, layout.labelW, "White", "Gray");
+        DrawTextFit(label, layout.labelX, y + 24, layout.labelW, "White", "Gray");
         DrawButton(layout.toggleX, y, TOGGLE_W, TOGGLE_H,
             hidden ? t("listView.hidden") : t("listView.shown"),
-            hidden ? "#666666" : "#4CAF50",
-            null, t("listView.toggle_group_hiding", [groupLabel(group)]), false);
+            hidden ? "#666666" : "#4CAF50", null, "", false);
+
+        const rowX = layout.labelX - layout.labelW / 2;
+        const rowW = layout.toggleX + TOGGLE_W - rowX;
+        if (MouseIn(rowX, y, rowW, ROW_H)) {
+            const worn = getWornItemName(character, group);
+            hoverText = worn
+                ? t("listView.equipped_item", [worn])
+                : t("listView.equipped_item_empty", [label]);
+        }
     }
 
     // 分页与清除覆盖
@@ -109,20 +162,29 @@ export function drawHideDetail(item) {
         t("tutorial.next"), "#555555", null, "", state.hideDetailPage >= totalPages - 1);
     DrawText(t("tutorial.page", [state.hideDetailPage + 1, totalPages]), 1500, 942, "White", "Black");
 
-    // 返回隐藏设置
+    // 确认并同步 / 返回并放弃
+    DrawButton(CONFIRM_BTN.x, CONFIRM_BTN.y, CONFIRM_BTN.w, CONFIRM_BTN.h,
+        t("listView.confirm_and_sync"), "#4CAF50", null,
+        t("listView.confirm_and_sync"), false);
     DrawButton(BACK_BTN.x, BACK_BTN.y, BACK_BTN.w, BACK_BTN.h, "", "White",
-        "Icons/Exit.png", t("settings.back"));
+        "Icons/Exit.png", t("listView.back_and_discard"));
+
+    if (hoverText) drawHoverTooltip(hoverText, 650);
 }
 
 /**
- * 处理精细隐藏页点击
+ * 处理详细调整页点击
  * @param {Item} item
  */
 export function handleHideDetailClick(item) {
     if (!item) return;
 
     if (MouseIn(BACK_BTN.x, BACK_BTN.y, BACK_BTN.w, BACK_BTN.h)) {
-        state.currentView = "hide";
+        cancelAndReturn(item);
+        return;
+    }
+    if (MouseIn(CONFIRM_BTN.x, CONFIRM_BTN.y, CONFIRM_BTN.w, CONFIRM_BTN.h)) {
+        confirmAndSync(item);
         return;
     }
 
@@ -158,7 +220,7 @@ export function handleHideDetailClick(item) {
             const next = { ...overrides };
             for (const group of category.groups) delete next[group];
             item.Property.HideOverrides = next;
-            commit(item);
+            preview(item);
         }
         return;
     }
@@ -173,16 +235,9 @@ export function handleHideDetailClick(item) {
         if (MouseIn(layout.toggleX, y, TOGGLE_W, TOGGLE_H)) {
             const group = visible[i];
             const hidden = toggleGroupHidden(item, group);
-            Logger.info(`精细隐藏 - ${group}: ${hidden}`);
-            commit(item);
+            Logger.info(`详细调整 - ${group}: ${hidden}`);
+            preview(item);
             return;
         }
     }
-}
-
-function commit(item) {
-    const C = CharacterGetCurrent();
-    updateHideArray(item, C);
-    syncItemToServer(item);
-    if (C) CharacterRefresh(C, false, false);
 }

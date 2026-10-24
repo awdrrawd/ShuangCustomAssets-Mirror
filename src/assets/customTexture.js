@@ -155,6 +155,7 @@ const extended = {
             state.currentView = "list";
             state.hideDetailCategory = 0;
             state.hideDetailPage = 0;
+            state.originalHideOverrides = null;
             state._pendingTextureRefresh = false;
             resetDragState();
             // 记录配置基线：让后续配置变化有对比依据（供 syncItemToServer 检测并广播编辑动作）
@@ -257,6 +258,7 @@ const extended = {
             state.currentView = "list";
             state.hideDetailCategory = 0;
             state.hideDetailPage = 0;
+            state.originalHideOverrides = null;
             state.tutorialPage = 0;
             state.poseSwitchMode = false;
             state.poseSelectedList = [];
