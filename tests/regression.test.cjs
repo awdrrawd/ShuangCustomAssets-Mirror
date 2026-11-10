@@ -561,7 +561,7 @@ test('bootstrap waits for game globals and concurrent loaders initialize only on
     const first = run(), second = run();
     await Promise.resolve();
     assert.equal(imported, 0);
-    Object.assign(context, { LoginResponse() {}, AssetGroup: [], TextAllScreenCache: new Map(), CraftingLoadServer() {}, AssetGet() {}, GLDraw2DCanvas() {} });
+    Object.assign(context, { LoginResponse() {}, AssetGroup: [], TextAllScreenCache: new Map(), CraftingLoadServer() {}, AssetGet() {}, GLDraw2DCanvas() {}, ChatRoomPublishCustomAction() {} });
     wake();
     await Promise.all([first, second]);
     assert.equal(imported, 1);
@@ -580,7 +580,7 @@ test('bootstrap skips SDK dependencies when a legacy loader already registered, 
         await Promise.resolve();
         if (!initiallyRegistered) {
             registered = true;
-            Object.assign(context, { LoginResponse() {}, AssetGroup: [], TextAllScreenCache: new Map(), CraftingLoadServer() {}, AssetGet() {}, GLDraw2DCanvas() {} });
+            Object.assign(context, { LoginResponse() {}, AssetGroup: [], TextAllScreenCache: new Map(), CraftingLoadServer() {}, AssetGet() {}, GLDraw2DCanvas() {}, ChatRoomPublishCustomAction() {} });
             wake();
         }
         await pending;
@@ -593,7 +593,7 @@ test('bootstrap retries a download failure but never retries a partially registe
     for (const registerBeforeFailure of [false, true]) {
         let imported = 0, registered = false;
         const context = vm.createContext({ console: { error() {} },
-            LoginResponse() {}, AssetGroup: [], TextAllScreenCache: new Map(), CraftingLoadServer() {}, AssetGet() {}, GLDraw2DCanvas() {},
+            LoginResponse() {}, AssetGroup: [], TextAllScreenCache: new Map(), CraftingLoadServer() {}, AssetGet() {}, GLDraw2DCanvas() {}, ChatRoomPublishCustomAction() {},
             bcModSdk: { getModsInfo: () => registered ? [{ name: 'ShuangCustomAssets' }] : [] },
             loadApp: async () => {
                 imported++;
@@ -629,7 +629,8 @@ test('PNG frame control cannot allocate a frame larger than the declared canvas'
     view.setUint32(16, 10); view.setUint32(20, 10);
     view.setUint32(33, 26); view.setUint32(37, 0x6663544c);
     view.setUint32(45, 100000); view.setUint32(49, 100000);
-    assert.throws(() => api.limits.inspectPng(buffer), /limits/);
+    // 帧尺寸超出声明的画布属于畸形数据，与 imageLimitsEnabled 无关，必须无条件拒绝
+    assert.throws(() => api.limits.inspectPng(buffer), /Invalid PNG frame bounds/);
 });
 
 
@@ -1026,7 +1027,7 @@ test('seven locales have complete nonempty strings and matching placeholders', (
     const parameters = text => [...text.matchAll(/\{\d+\}/g)].map(m => m[0]).sort();
     for (const language of languages) {
         const table = api.catalog.messages[language];
-        assert.deepEqual(Object.keys(table), Object.keys(reference));
+        assert.deepEqual(Object.keys(table).sort(), Object.keys(reference).sort());
         for (const [key, value] of Object.entries(table)) {
             assert.equal(typeof value, 'string');
             assert.ok(value.trim(), language + ': ' + key);
