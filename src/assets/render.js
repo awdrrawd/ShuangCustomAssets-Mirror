@@ -11,7 +11,7 @@ import { resolvePoseParams, getBlockedPlayers, isTextureBlocked } from "./textur
 import { getCorsImage } from "@lib/utils.js";
 import { getAnimatedImage, getGifFrameState, resolveAnimatedFrame, STREAM_RETRY_MS } from "@lib/gifPlayer.js";
 import { notifyGifFrame } from "@lib/gifAnimationLoop.js";
-import { queueOneShotRefresh, queueLayerRefresh } from "@lib/refreshScheduler.js";
+import { queueOneShotRefresh, queueLayerRefresh, queueDelayedRefresh } from "@lib/refreshScheduler.js";
 import { isUrlAllowed, isDomainInWhitelist, getDomainWarningEnabled, getAnimatedImageEnabled, getImageLoadingEnabled } from "./settings.js";
 
 // 列表预览等既有调用方仍从 render 取用；实际实现已移到 textureReadiness，避免重复逻辑
@@ -141,8 +141,8 @@ export function renderTexture(data, originalFunction, drawData) {
             // CharacterRefresh，让新的一帧真正被重绘、上传成贴图，而不是每个轮询间隔
             // 都不分青红皂白地刷一次。所有正在播放动图的角色共用同一个计时器
             // （见 gifAnimationLoop.js），不会为每张动图各自开一个独立计时器。
-            const waitMs = frame.pending ? Math.min(gifFrameState.remainingMs, STREAM_RETRY_MS) : gifFrameState.remainingMs;
-            notifyGifFrame(C, layerIndex, gifFrameIndex, Date.now() + waitMs);
+            if (frame.pending) queueDelayedRefresh(C, STREAM_RETRY_MS);
+            notifyGifFrame(C, layerIndex, gifFrameIndex, Date.now() + gifFrameState.remainingMs);
         } else {
             // 偏好设置关闭了「启用动态图片」：固定显示第一帧，当成静态图处理，
             // 不推进时间轴、也不呼叫 notifyGifFrame——不会把这个角色登记进共用刷新

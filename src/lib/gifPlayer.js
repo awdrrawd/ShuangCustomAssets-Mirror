@@ -39,6 +39,10 @@ registerPrunableCache(_gifCache, t("gifPlayer.animated_image"));
 const MAX_CACHE_PIXELS = 64 * 1024 * 1024;
 /** 超出全量预算的动图最多同时缓存几帧（含钉住不淘汰的第 0 帧），其余按需解码 */
 export const STREAM_FRAME_CACHE = 4;
+/** 预解码窗口：动画循环可能每 100ms 才重绘一次，单帧 40ms 会一次跨过 2~3 帧 */
+export const STREAM_PREFETCH = 3;
+/** 像素预算：LRU 之外还额外留住「上一次真正画出来的那一帧」，避免解码没跟上时画面跳回第 0 帧 */
+export const STREAM_DECODED_BUDGET = STREAM_FRAME_CACHE + 1;
 /** 串流帧还没解码好时，隔多久补一次重绘 */
 export const STREAM_RETRY_MS = 16;
 
@@ -53,7 +57,7 @@ export const STREAM_RETRY_MS = 16;
  */
 export function planAnimationStorage(width, height, frameCount, reserved = 0) {
     const full = width * height * frameCount;
-    const stream = width * height * Math.min(STREAM_FRAME_CACHE, frameCount);
+    const stream = width * height * Math.min(STREAM_DECODED_BUDGET, frameCount);
     if (reserved + full <= MAX_CACHE_PIXELS) return { mode: "full", pixels: full };
     if (reserved + stream <= MAX_CACHE_PIXELS) return { mode: "stream", pixels: stream };
     return { mode: "fail", pixels: full };
@@ -318,23 +322,33 @@ export function requestStreamFrame(entry, index) {
 
 /**
  * 串流条目取「这一帧该画什么」。
- * 命中缓存就顺带预解码下一帧；未命中就先回第 0 帧顶替，由调用端尽快补一次重绘。
+ * 命中缓存就把后面几帧一并排进解码队列；未命中先沿用上一次真正画出来的帧，
+ * 同时请求当前帧与后续窗口，由调用端在 STREAM_RETRY_MS 后补一次重绘。
  * @param {GifEntry} entry
  * @param {number} index
  * @returns {{canvas: HTMLCanvasElement|null, index: number, pending: boolean}}
  */
 export function resolveAnimatedFrame(entry, index) {
     const frames = entry?.frames || [];
-    const fallback = frames[0]?.canvas || null;
     if (!entry?.streaming) return { canvas: frames[index]?.canvas || null, index, pending: false };
-    if (entry._destroyed || entry._streamFailed) return { canvas: fallback, index: fallback ? 0 : -1, pending: false };
+    if (entry._destroyed || entry._streamFailed) {
+        const fallback = entry._fallbackCanvas || frames[0]?.canvas || null;
+        return { canvas: fallback, index: fallback ? (entry._fallbackIndex ?? 0) : -1, pending: false };
+    }
     const cached = frames[index]?.canvas;
+    // 重绘间隔通常远大于单帧时长，命中时只预解下一帧会永远差 1~2 帧
+    const first = cached ? index + 1 : index;
+    for (let step = 0; step < STREAM_PREFETCH; step++) {
+        requestStreamFrame(entry, (first + step) % frames.length);
+    }
     if (cached) {
-        requestStreamFrame(entry, (index + 1) % frames.length);
+        entry._fallbackCanvas = cached;
+        entry._fallbackIndex = index;
         return { canvas: cached, index, pending: false };
     }
-    requestStreamFrame(entry, index);
-    return { canvas: fallback, index: fallback ? 0 : -1, pending: true };
+    // 还没解好：继续显示上一次真正画出来的那一帧，不要跳回第 0 帧
+    const fallback = entry._fallbackCanvas || frames[0]?.canvas || null;
+    return { canvas: fallback, index: fallback ? (entry._fallbackIndex ?? 0) : -1, pending: true };
 }
 
 function disposeStreamingEntry(entry) {
@@ -343,6 +357,8 @@ function disposeStreamingEntry(entry) {
     entry._decoder = null;
     entry._decodeChain = Promise.resolve();
     entry._inflight?.clear();
+    entry._fallbackCanvas = null;
+    entry._fallbackIndex = 0;
     for (const frame of entry.frames || []) frame.canvas = null;
     entry.frames = [];
     entry.pixelBudget = 0;
@@ -408,6 +424,8 @@ async function decodeAnimatedWebp(buffer, entry) {
             entry._decodeChain = Promise.resolve();
             entry._destroyed = false;
             entry._streamFailed = false;
+            entry._fallbackCanvas = firstCanvas;
+            entry._fallbackIndex = 0;
             entry.dispose = () => disposeStreamingEntry(entry);
             keepDecoder = true;
             return;

@@ -509,10 +509,10 @@ test('animation storage planner streams only when the full decode cannot fit', (
     assert.equal(api.images.planAnimationStorage(4096, 4096, 4).mode, 'full');
     const streamed = api.images.planAnimationStorage(720, 1280, 84);
     assert.equal(streamed.mode, 'stream');
-    assert.equal(streamed.pixels, 720 * 1280 * api.images.STREAM_FRAME_CACHE);
+    assert.equal(streamed.pixels, 720 * 1280 * api.images.STREAM_DECODED_BUDGET);
     assert.equal(api.images.planAnimationStorage(8192, 8192, 2).mode, 'fail');
     const cap = 64 * 1024 * 1024;
-    const budget = 720 * 1280 * api.images.STREAM_FRAME_CACHE;
+    const budget = 720 * 1280 * api.images.STREAM_DECODED_BUDGET;
     assert.equal(api.images.planAnimationStorage(720, 1280, 84, cap - budget).mode, 'stream');
     assert.equal(api.images.planAnimationStorage(720, 1280, 84, cap - budget + 1).mode, 'fail');
 });
@@ -539,7 +539,7 @@ test('streamed frames keep frame 0 pinned and evict the oldest other frame', () 
     assert.equal(entry._frameOrder.filter(index => index === 4).length, 1);
 });
 
-test('frame resolution falls back to frame 0 while a streamed frame decodes', () => {
+test('frame resolution holds the last drawn frame while a streamed frame decodes', () => {
     const { api } = session();
     const plain = { frames: [{ canvas: 'a' }, { canvas: 'b' }] };
     const plainHit = api.images.resolveAnimatedFrame(plain, 1);
@@ -554,13 +554,14 @@ test('frame resolution falls back to frame 0 while a streamed frame decodes', ()
     assert.equal(hit.pending, false);
 
     const miss = api.images.resolveAnimatedFrame(streamed, 1);
-    assert.equal(miss.canvas, 'f0');
-    assert.equal(miss.index, 0);
+    assert.equal(miss.canvas, 'f2');
+    assert.equal(miss.index, 2);
     assert.equal(miss.pending, true);
 
     streamed._streamFailed = true;
     const failed = api.images.resolveAnimatedFrame(streamed, 1);
-    assert.equal(failed.canvas, 'f0');
+    assert.equal(failed.canvas, 'f2');
+    assert.equal(failed.index, 2);
     assert.equal(failed.pending, false);
 });
 

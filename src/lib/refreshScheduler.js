@@ -68,6 +68,24 @@ export function queueOneShotRefresh(C) {
     }, 0);
 }
 
+/** 已经排入延迟重绘、还没执行的角色，避免串流帧解码期间堆积计时器 */
+const _pendingDelayed = new Set();
+
+/**
+ * 排入一次「稍后补画」，用于串流帧还没解码好时提前重试，不必等动画循环的
+ * 100ms 轮询。同一角色同时只会有一个延迟重试在排队。
+ * @param {object} C - 角色对象
+ * @param {number} [delayMs] - 延迟毫秒数
+ */
+export function queueDelayedRefresh(C, delayMs = 16) {
+    if (!C || _pendingDelayed.has(C)) return;
+    _pendingDelayed.add(C);
+    setTimeout(() => {
+        _pendingDelayed.delete(C);
+        refreshCharacterAppearance(C);
+    }, Math.max(0, delayMs));
+}
+
 /** 本轮事件循环内，已经排入「重新计算外观图层」的角色集合 */
 const _pendingLayerRefresh = new Set();
 
@@ -91,4 +109,4 @@ export function queueLayerRefresh(C) {
     }, 0);
 }
 
-export default { refreshCharacterAppearance, queueOneShotRefresh, queueLayerRefresh };
+export default { refreshCharacterAppearance, queueOneShotRefresh, queueLayerRefresh, queueDelayedRefresh };
