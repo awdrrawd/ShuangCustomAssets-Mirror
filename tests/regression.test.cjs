@@ -486,6 +486,84 @@ test('decode limits reject huge canvases and excessive frames before allocation'
     assert.doesNotThrow(() => api.limits.checkImageBudget(512, 512, 30));
 });
 
+function anmfWebp(delays) {
+    const chunks = delays.map(delay => {
+        const header = Buffer.alloc(8);
+        header.write('ANMF', 0, 'latin1');
+        header.writeUInt32LE(16, 4);
+        const payload = Buffer.alloc(16);
+        payload.writeUIntLE(delay, 12, 3);
+        return Buffer.concat([header, payload]);
+    });
+    const body = Buffer.concat(chunks);
+    const head = Buffer.alloc(12);
+    head.write('RIFF', 0, 'latin1');
+    head.writeUInt32LE(body.length + 4, 4);
+    head.write('WEBP', 8, 'latin1');
+    const buffer = Buffer.concat([head, body]);
+    return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+}
+
+test('animation storage planner streams only when the full decode cannot fit', () => {
+    const { api } = session();
+    assert.equal(api.images.planAnimationStorage(4096, 4096, 4).mode, 'full');
+    const streamed = api.images.planAnimationStorage(720, 1280, 84);
+    assert.equal(streamed.mode, 'stream');
+    assert.equal(streamed.pixels, 720 * 1280 * api.images.STREAM_FRAME_CACHE);
+    assert.equal(api.images.planAnimationStorage(8192, 8192, 2).mode, 'fail');
+    const cap = 64 * 1024 * 1024;
+    const budget = 720 * 1280 * api.images.STREAM_FRAME_CACHE;
+    assert.equal(api.images.planAnimationStorage(720, 1280, 84, cap - budget).mode, 'stream');
+    assert.equal(api.images.planAnimationStorage(720, 1280, 84, cap - budget + 1).mode, 'fail');
+});
+
+test('WebP frame delays come from ANMF headers without decoding pixels', () => {
+    const { api } = session();
+    const buffer = anmfWebp([40, 60, 0, 2000]);
+    assert.deepEqual([...api.images.readWebpFrameDelays(buffer, 4)], [40, 60, 100, 2000]);
+    assert.throws(() => api.images.readWebpFrameDelays(buffer, 3), /mismatch/);
+    assert.throws(() => api.images.readWebpFrameDelays(new ArrayBuffer(4), 1), /Invalid WebP/);
+});
+
+test('streamed frames keep frame 0 pinned and evict the oldest other frame', () => {
+    const { api } = session();
+    const entry = { frames: Array.from({ length: 6 }, () => ({ canvas: null, delay: 40 })), _frameOrder: [0] };
+    entry.frames[0].canvas = 'frame0';
+    for (const index of [1, 2, 3, 4]) api.images.storeStreamFrame(entry, index, `frame${index}`);
+    assert.equal(entry._frameOrder.length, api.images.STREAM_FRAME_CACHE);
+    assert.equal(entry.frames[0].canvas, 'frame0');
+    assert.equal(entry.frames[1].canvas, null);
+    assert.equal(entry.frames[4].canvas, 'frame4');
+    api.images.storeStreamFrame(entry, 4, 'frame4b');
+    assert.equal(entry.frames[4].canvas, 'frame4b');
+    assert.equal(entry._frameOrder.filter(index => index === 4).length, 1);
+});
+
+test('frame resolution falls back to frame 0 while a streamed frame decodes', () => {
+    const { api } = session();
+    const plain = { frames: [{ canvas: 'a' }, { canvas: 'b' }] };
+    const plainHit = api.images.resolveAnimatedFrame(plain, 1);
+    assert.equal(plainHit.canvas, 'b');
+    assert.equal(plainHit.index, 1);
+    assert.equal(plainHit.pending, false);
+
+    const streamed = { streaming: true, frames: [{ canvas: 'f0' }, { canvas: null }, { canvas: 'f2' }], _destroyed: false, _streamFailed: false };
+    const hit = api.images.resolveAnimatedFrame(streamed, 2);
+    assert.equal(hit.canvas, 'f2');
+    assert.equal(hit.index, 2);
+    assert.equal(hit.pending, false);
+
+    const miss = api.images.resolveAnimatedFrame(streamed, 1);
+    assert.equal(miss.canvas, 'f0');
+    assert.equal(miss.index, 0);
+    assert.equal(miss.pending, true);
+
+    streamed._streamFailed = true;
+    const failed = api.images.resolveAnimatedFrame(streamed, 1);
+    assert.equal(failed.canvas, 'f0');
+    assert.equal(failed.pending, false);
+});
+
 test('download size limit rejects even without a Content-Length header', async () => {
     const { api } = session({ fetch: async () => ({ ok: true, headers: { get: () => null },
         body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array(21 * 1024 * 1024)); c.close(); } }) }) });

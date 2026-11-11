@@ -9,7 +9,7 @@ import { resolveFixedAssetUrl } from "./cdnFallback.js";
 import { updateHideArray } from "./hideArray.js";
 import { resolvePoseParams, getBlockedPlayers, isTextureBlocked } from "./textureReadiness.js";
 import { getCorsImage } from "@lib/utils.js";
-import { getAnimatedImage, getGifFrameState } from "@lib/gifPlayer.js";
+import { getAnimatedImage, getGifFrameState, resolveAnimatedFrame, STREAM_RETRY_MS } from "@lib/gifPlayer.js";
 import { notifyGifFrame } from "@lib/gifAnimationLoop.js";
 import { queueOneShotRefresh, queueLayerRefresh } from "@lib/refreshScheduler.js";
 import { isUrlAllowed, isDomainInWhitelist, getDomainWarningEnabled, getAnimatedImageEnabled, getImageLoadingEnabled } from "./settings.js";
@@ -119,8 +119,10 @@ export function renderTexture(data, originalFunction, drawData) {
         return;
     } else if (!gifEntry.failed && gifEntry.isAnimated) {
         if (getAnimatedImageEnabled()) {
-            // 内容确实是多帧 GIF：从预先解码好的帧数组中，依「实际经过的时间 + 该 GIF 自带的每帧延迟」
-            // 选出目前该显示的帧，不会重复下载或重复解码
+            // 内容确实是多帧 GIF：从帧数组里，依「实际经过的时间 + 该 GIF 自带的每帧延迟」
+            // 选出目前该显示的帧，不会重复下载或重复解码。
+            // 超出预算的 WebP 处于串流模式：这一帧可能还没解码好，此时先用已缓存的帧顶上，
+            // 并把下一次重绘提前到 STREAM_RETRY_MS 之后；解码完成后帧索引变化会自然触发重绘。
             const layerGifStartKey = `_gifStart_${layerIndex}`;
             if (!data.PersistentData) data.PersistentData = {};
             if (data.PersistentData[layerGifStartKey] == null) {
@@ -128,22 +130,28 @@ export function renderTexture(data, originalFunction, drawData) {
             }
             const elapsed = Date.now() - data.PersistentData[layerGifStartKey];
             const gifFrameState = getGifFrameState(gifEntry, elapsed);
-            gifFrameIndex = gifFrameState.index;
-            if (gifFrameIndex < 0) return;
+            if (gifFrameState.index < 0) return;
+            const frame = resolveAnimatedFrame(gifEntry, gifFrameState.index);
+            if (!frame.canvas) return;
+            gifFrameIndex = frame.index;
+            img = frame.canvas;
             // AfterDraw 只会在 BC 重新生成角色外观画布（CharacterRefresh）时才被调用，
             // 不会随动画帧自动触发；这里登记「这一层预期下一次该换第几帧、什么时候换」，
             // gifAnimationLoop 会依这个到期时间排程，只在真的到期时才主动叫一次
             // CharacterRefresh，让新的一帧真正被重绘、上传成贴图，而不是每个轮询间隔
             // 都不分青红皂白地刷一次。所有正在播放动图的角色共用同一个计时器
             // （见 gifAnimationLoop.js），不会为每张动图各自开一个独立计时器。
-            notifyGifFrame(C, layerIndex, gifFrameIndex, Date.now() + gifFrameState.remainingMs);
+            const waitMs = frame.pending ? Math.min(gifFrameState.remainingMs, STREAM_RETRY_MS) : gifFrameState.remainingMs;
+            notifyGifFrame(C, layerIndex, gifFrameIndex, Date.now() + waitMs);
         } else {
             // 偏好设置关闭了「启用动态图片」：固定显示第一帧，当成静态图处理，
             // 不推进时间轴、也不呼叫 notifyGifFrame——不会把这个角色登记进共用刷新
             // 计时器，画面不会再因为这个图层持续被 CharacterRefresh
+            const frame = resolveAnimatedFrame(gifEntry, 0);
+            if (!frame.canvas) return;
             gifFrameIndex = 0;
+            img = frame.canvas;
         }
-        img = gifEntry.frames[gifFrameIndex].canvas;
         sourceWidth = gifEntry.width;
         sourceHeight = gifEntry.height;
     } else if (!gifEntry.failed && !gifEntry.isAnimated) {
