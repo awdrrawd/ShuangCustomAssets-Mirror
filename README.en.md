@@ -32,6 +32,28 @@ Load image-host URLs to achieve dynamic texture effects
 4. Paste the downloaded script content
 5. Save and refresh the game page
 
+### Option 3: Load via bookmark (Bookmarklet, no Tampermonkey)
+
+Useful when userscripts are unavailable or on a temporary device. Create a `javascript:` bookmark that injects the plugin module into the current game page.
+
+1. Show the bookmarks bar (`Ctrl+Shift+B` / `Cmd+Shift+B`)
+2. Create a bookmark named `ShuangCustomAssets`
+3. Paste this entire line into the URL field:
+
+```text
+javascript:(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-europe|bondageeurope|bondage-asia)/.test(h)){alert('Please run this bookmark on a Bondage Club page');return}console.log('[ShuangCustomAssets] loading...');const urls=['https://shuang-custom-assets.pages.dev/assets/main.js','https://awdrrawd.github.io/ShuangCustomAssets-Mirror/assets/main.js'];for(const u of urls){try{await import(u+'?t='+Date.now());return}catch(e){console.warn('[ShuangCustomAssets] failed:',u,e?.message??e)}}alert('ShuangCustomAssets failed to load. Check your network or use the Tampermonkey install.')})()
+```
+
+4. Open Bondage Club and click the `ShuangCustomAssets` bookmark
+5. Success when the console shows `[ShuangCustomAssets] 正在加载...` and the item appears in the game
+
+Notes:
+
+- The bookmark injects `dist/assets/main.js`, the same build used by the userscript
+- **You must click the bookmark again after every page refresh**; install the userscript for long-term use
+- Only the BC mirror domains listed above are supported; if Cloudflare fails it tries the GitHub Pages mirror
+- The hosted [`bookmarklet.html`](https://shuang-custom-assets.pages.dev/bookmarklet.html) page also contains a link you can drag straight to the bookmarks bar
+
 ### Dev install
 
 For local development, use the dev loader: [`loader.dev.user.js`](loader.dev.user.js)
