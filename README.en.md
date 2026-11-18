@@ -49,7 +49,7 @@ For local development, use the dev loader: [`loader.dev.user.js`](loader.dev.use
 
 After installation:
 - Refresh the game page
-- The console shows `[ShuangAssets] Shuang自定义道具扩展 v0.1.0 initializing...`
+- The console shows `[ShuangAssets] Shuang自定义道具扩展 v0.2.x ✅ loaded` (the version follows the build)
 - Enter any body slot inventory; you will find the "Custom Texture" item
 
 ## 📚 Usage Guides
@@ -72,7 +72,7 @@ Detailed documentation:
 
 ### Custom Texture item
 
-- **Multi-layer**: a single item supports up to 16 independent layers
+- **Multi-layer**: a single item supports up to 18 independent layers
 - **All slots**: registered in every body-slot group — usable anywhere
 - **URL textures**: players enter an image-host URL to load custom textures dynamically
 - **Per-layer parameters**: X/Y offset, scale, rotation, opacity, mirror — all per layer
@@ -105,6 +105,11 @@ Must support CORS:
 - Netlify
 
 See [Security Settings — Recommended Image Hosts](./docs/en/usage-security.md#recommended-image-hosts) for the full list.
+
+### Config import / export
+
+- **Export**: click "Export" to copy the config JSON to the clipboard
+- **Import**: copy the config JSON, then click "Import (Replace)" or "Import (Append)"
 
 ## 🛠️ Development
 

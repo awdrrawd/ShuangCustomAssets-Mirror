@@ -67,7 +67,7 @@
 
 安装完成后：
 - 刷新游戏页面
-- 控制台会显示 `[ShuangAssets] Shuang自定义道具扩展 v0.1.0 正在初始化...`
+- 控制台会显示 `[ShuangAssets] Shuang自定义道具扩展 v0.2.x ✅ loaded`（版本号随构建变化）
 - 进入任意部位的物品栏，可找到"自定义贴图"道具
 
 ## ✨ 功能特性
@@ -86,7 +86,7 @@
 
 ```
 贴图管理
-├── 图层列表（最多 16 个）
+├── 图层列表（最多 18 个）
 ├── 添加新贴图
 ├── 确认保存（同步到服务器）
 ├── 导出配置（复制到剪贴板）
@@ -120,27 +120,35 @@
 
 ### 配置导入导出
 
-- **导出**：点击"导出配置"，配置 JSON 自动复制到剪贴板
-- **导入**：复制配置 JSON 到剪贴板，点击"导入配置"
+- **导出**：点击「导出配置」，配置 JSON 自动复制到剪贴板
+- **导入**：复制配置 JSON 到剪贴板，点击「覆盖导入」或「追加导入」
 
 配置格式：
+
 ```json
 {
   "type": "ShuangCustomAssets",
-  "version": 1,
+  "version": 7,
   "textures": [
     {
       "TextureURL": "https://...",
+      "Alias": "图层别名",
       "OffsetX": 0,
       "OffsetY": 0,
-      "Scale": 100,
-      "Rotation": 0
+      "ScaleX": 100,
+      "ScaleY": 100,
+      "Rotation": 0,
+      "Opacity": 100,
+      "MirrorH": false,
+      "MirrorV": false,
+      "Visible": true
     }
-  ]
+  ],
+  "overridePriority": { "Layer1": 50 },
+  "hideHead": false,
+  "hideClothing": false
 }
 ```
-
-
 
 ## 🛠️ 开发
 
