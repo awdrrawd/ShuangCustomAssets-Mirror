@@ -28,7 +28,7 @@ BC（Bondage Club）游戏的自定义贴图/装扮插件，油猴脚本形式�
 > 每次重要改动后更新本节，保持精简（几百字内）。历史细节看 `git log`，功能说明看 `docs/`。
 
 ### 当前进度
-- 新增独立「SCA 贴图工坊」`tools/texture-studio/`（`npm run studio`，端口 8081）：导入任意浏览器可解码原图，支持裁剪/擦除/还原/魔棒/液化（含袖子横向拉伸）、500×1000 角色画布参考图 1:1 对齐、默认模型参考由 `capture.html` 在客户端运行时生成（不打包 BC 素材，按姿势命名自动绑定）、网格/中线/锚点/吸附、键盘微调与撤销、32 姿势矩阵、v7 JSON 导入导出及 URL/CORS 预检。几何与校验复刻 `render.js` / `textureValidation.js`，单测在 `tests/texture-studio.test.cjs`，说明见 `tools/texture-studio/README.md`。
+- 新增独立「SCA 贴图工坊」`tools/texture-studio/`（`npm run studio`，端口 8081）：导入任意浏览器可解码原图，支持裁剪/擦除/还原/魔棒/液化（含袖子横向拉伸）、500×1000 角色画布参考图 1:1 对齐、默认模型参考由 `capture.html` 在客户端运行时生成（不打包 BC 素材，按姿势命名自动绑定；默认 Normal/H1000，可选体型/身高或复制当前登录角色身体）、网格/中线/锚点/吸附、键盘微调与撤销、32 姿势矩阵、v7 JSON 导入导出及 URL/CORS 预检。几何与校验复刻 `render.js` / `textureValidation.js`，单测在 `tests/texture-studio.test.cjs`，说明见 `tools/texture-studio/README.md`。
 - 新增「书签加载」安装方式（Bookmarklet）：`bookmarklet.html` 提供可拖到书签栏的 `javascript:` 链接，点击后向当前 BC 页面注入 `dist/assets/main.js`（Cloudflare 失败回退 GitHub Pages 镜像），无需油猴；刷新后需重新点击。README 中英文均已补充步骤。
 - 兼容 BC R134 的属性校验重写：R134 的 `ExtendedItemInit` / `ValidationSanitizeProperties` 会调用 `ItemPropertiesValidate`，用已注册的 `PropertyData` 重建 `item.Property`，未注册键被静默丢弃（`Textures`、`Hide*`、`HideOverrides` 全丢，登录/收到道具后贴图消失）。新增 `src/assets/propertyValidationCompat.js` hook `ItemPropertiesValidate`，仅对本插件道具把输入中存在、但无 `PropertyData` 条目的自定义字段放回校验输出；`Hide`/`LockedBy` 等原生字段仍走 BC 校验，调用方 `omit` 的字段不还原。R133 及更早该 hook 行为等价于原样输出。
 - 仅使用两个 ExtensionSettings KEY：ShuangCustomAssets 保存原偏好/白名单及 appearanceBackup，ShuangCustomAssetsCraft 保存 Craft，分别同步；不迁移未发布的旧合并备份。登录校验前捕获原始资料，资产就绪后恢复；正常删除同步备份，冲突槽位保留但不覆盖。实现与限制见 docs/architecture.md。

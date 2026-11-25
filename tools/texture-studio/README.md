@@ -14,6 +14,8 @@ Opens `http://localhost:8081/`. No build step and no dependency on the game or t
 
 The studio does not bundle Bondage Club art. Open `capture.html` (top bar: “默认模型参考”), then drag either bookmarklet link to the browser bookmarks bar and run it on a BC page. The script creates a temporary `SIMPLE` character from the client's own assets, renders BC's visible 500 × 1000 character canvas for the current pose or all 32 poses, and downloads `bc-ref-<pose>.png` files. It does not modify the player.
 
+The default body is `Normal` / `H1000` / `Original`, with selectable Small/Normal/Large/XLarge sizes and H0950–H1100 heights. Choose “当前角色身体” to copy the logged-in player's body groups, hair and body style instead (clothes and items are stripped); this is the way to match a custom character exactly.
+
 Import those PNGs with “导入参考图” (multi-select). Filenames containing a pose key are bound to that pose automatically; other files become the global reference. `capture-reference.js` is the plain script if you prefer the DevTools console over a bookmarklet.
 
 ## Workflow

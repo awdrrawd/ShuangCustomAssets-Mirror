@@ -21,14 +21,21 @@ async function SCACaptureReference(mode = "current", options = {}) {
     const FULL = ["Hogtied", "AllFours"];
     const WIDTH = 500;
     const HEIGHT = 1000;
-    // These are the default creation-screen body choices (clothes removed).
-    const wanted = [
-        ["BodyUpper", "Small"], ["BodyLower", "Small"],
+    const size = options.bodySize || "Normal";
+    const height = options.height || "H1000";
+    // Body/face/hair groups copied when using the current player's appearance.
+    const BODY_GROUPS = new Set([
+        "Height", "BodyStyle", "BodyUpper", "ArmsLeft", "ArmsRight", "HandsLeft", "HandsRight",
+        "BodyLower", "HairFront", "HairBack", "Eyebrows", "Eyes", "Eyes2", "Mouth",
+        "Nipples", "Pussy", "Head"
+    ]);
+    const defaultBody = [
+        ["BodyUpper", size], ["BodyLower", size],
         ["ArmsLeft", ""], ["ArmsRight", ""], ["HandsLeft", ""], ["HandsRight", ""],
         ["Head", "Default"],
         ["Eyes", "Eyes1"], ["Eyes2", "Eyes1"], ["Eyebrows", "Eyebrows1"], ["Mouth", "Regular"],
         ["HairFront", "HairFront1"], ["HairBack", "HairNone"], ["BodyStyle", "Original"],
-        ["Height", "H0950"], ["Nipples", "Nipples1"], ["Pussy", "Pussy1"]
+        ["Height", height], ["Nipples", "Nipples1"], ["Pussy", "Pussy1"]
     ];
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const mappingFor = key => {
@@ -83,11 +90,21 @@ async function SCACaptureReference(mode = "current", options = {}) {
     const results = [];
     try {
         C = CharacterLoadSimple(`SCA_REFERENCE_${Date.now()}`);
-        for (const [groupName, assetName] of wanted) {
-            const group = AssetGroup.find(item => item.Name === groupName);
-            const asset = group?.Asset.find(item => item.Name === assetName) || group?.Asset[0];
-            if (!asset) continue;
-            try { CharacterAppearanceSetItem(C, groupName, asset, null); } catch { /* optional group */ }
+        const player = typeof Player !== "undefined" ? Player : null;
+        const playerBody = options.playerAppearance && player?.Appearance
+            ? player.Appearance.filter(item => item.Asset?.Group?.Name && BODY_GROUPS.has(item.Asset.Group.Name))
+            : [];
+        if (playerBody.length >= 5) {
+            for (const item of playerBody) {
+                try { CharacterAppearanceSetItem(C, item.Asset.Group.Name, item.Asset, item.Color ?? null); } catch { /* optional group */ }
+            }
+        } else {
+            for (const [groupName, assetName] of defaultBody) {
+                const group = AssetGroup.find(item => item.Name === groupName);
+                const asset = group?.Asset.find(item => item.Name === assetName) || group?.Asset[0];
+                if (!asset) continue;
+                try { CharacterAppearanceSetItem(C, groupName, asset, null); } catch { /* optional group */ }
+            }
         }
         C.HeightModifier = 0;
         C.HeightRatio = 1;
