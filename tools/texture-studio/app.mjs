@@ -1,6 +1,7 @@
 import {
     CONFIG_TYPE, MAX_TEXTURES, LAYER_NAMES, POSE_KEYS,
     DEFAULT_ANCHOR, DEFAULT_LAYER_PRIORITY,
+    SCA_CANVAS_WIDTH, SCA_CANVAS_HEIGHT,
     MAX_SOURCE_SIDE, MAX_DECODED_AREA, DOWNLOAD_LIMIT_BYTES, DOWNLOAD_TIMEOUT_MS,
     clamp, toIntOr, computeLayout, worldPointFromSource,
     compensateCrop, normalizeTexture, buildConfig, fitContain, estimateScaledBbox
@@ -12,7 +13,8 @@ import {
 
 const $ = id => document.getElementById(id);
 const $$ = selector => Array.from(document.querySelectorAll(selector));
-const CANVAS_SIZE = 1000;
+const CANVAS_WIDTH = SCA_CANVAS_WIDTH;
+const CANVAS_HEIGHT = SCA_CANVAS_HEIGHT;
 const MAX_EDIT_SIDE = 4096;
 const MAX_EDIT_PIXELS = 16000000;
 const ALPHA_THRESHOLD = 8;
@@ -56,6 +58,8 @@ const POSE_FIELDS = ["url", "offsetX", "offsetY", "scaleX", "scaleY", "scaleLock
 const state = {
     source: null,
     ref: null,
+    refByPose: {},
+    pendingRefPose: null,
     sourceView: { zoom: 1, panX: 0, panY: 0 },
     previewView: { zoom: 1, panX: 0, panY: 0 },
     sourceViewport: { width: 0, height: 0 },
@@ -114,6 +118,10 @@ function poseLabel(key) {
 
 function currentPoseEntry() {
     return state.poseSettings[state.currentPose];
+}
+
+function refForPose(poseKey = state.currentPose) {
+    return state.refByPose[poseKey] || state.ref;
 }
 
 function isPoseEditing() {
@@ -395,16 +403,16 @@ function sourceMetrics() {
 function previewMetrics() {
     const view = { width: state.previewViewport.width, height: state.previewViewport.height };
     const fit = Math.min(
-        Math.max(0.01, (view.width - 18) / CANVAS_SIZE),
-        Math.max(0.01, (view.height - 18) / CANVAS_SIZE),
+        Math.max(0.01, (view.width - 18) / CANVAS_WIDTH),
+        Math.max(0.01, (view.height - 18) / CANVAS_HEIGHT),
         8
     );
     const scale = fit * state.previewView.zoom;
     return {
         scale,
         fitScale: fit,
-        tx: (view.width - CANVAS_SIZE * scale) / 2 + state.previewView.panX,
-        ty: (view.height - CANVAS_SIZE * scale) / 2 + state.previewView.panY,
+        tx: (view.width - CANVAS_WIDTH * scale) / 2 + state.previewView.panX,
+        ty: (view.height - CANVAS_HEIGHT * scale) / 2 + state.previewView.panY,
         width: view.width,
         height: view.height
     };
@@ -501,15 +509,16 @@ function drawSource() {
 }
 
 function drawReference(ctx, metrics) {
-    if (!state.ref || !state.show.ref) return;
-    const image = state.ref.canvas;
-    // Keep a 1000x1000 screenshot exact; "铺满" optionally upscales a smaller reference.
-    const fit = fitContain(image.width, image.height, CANVAS_SIZE, CANVAS_SIZE);
+    const ref = refForPose();
+    if (!ref || !state.show.ref) return;
+    const image = ref.canvas;
+    // A game character-canvas screenshot is 500x1000; "铺满" optionally upscales others.
+    const fit = fitContain(image.width, image.height, CANVAS_WIDTH, CANVAS_HEIGHT);
     const scale = state.refFill ? fit : Math.min(1, fit);
     const width = image.width * scale;
     const height = image.height * scale;
-    const x = (CANVAS_SIZE - width) / 2;
-    const y = (CANVAS_SIZE - height) / 2;
+    const x = (CANVAS_WIDTH - width) / 2;
+    const y = (CANVAS_HEIGHT - height) / 2;
     ctx.save();
     ctx.globalAlpha = state.refOpacity / 100;
     ctx.drawImage(image, x, y, width, height);
@@ -523,13 +532,13 @@ function drawGrid(ctx, metrics) {
         ctx.strokeStyle = "rgba(120, 160, 200, .16)";
         ctx.lineWidth = 1 / metrics.scale;
         ctx.beginPath();
-        for (let x = 0; x <= CANVAS_SIZE; x += step) {
+        for (let x = 0; x <= CANVAS_WIDTH; x += step) {
             ctx.moveTo(x, 0);
-            ctx.lineTo(x, CANVAS_SIZE);
+            ctx.lineTo(x, CANVAS_HEIGHT);
         }
-        for (let y = 0; y <= CANVAS_SIZE; y += step) {
+        for (let y = 0; y <= CANVAS_HEIGHT; y += step) {
             ctx.moveTo(0, y);
-            ctx.lineTo(CANVAS_SIZE, y);
+            ctx.lineTo(CANVAS_WIDTH, y);
         }
         ctx.stroke();
         ctx.restore();
@@ -540,10 +549,10 @@ function drawGrid(ctx, metrics) {
         ctx.lineWidth = 1 / metrics.scale;
         ctx.setLineDash([6 / metrics.scale, 5 / metrics.scale]);
         ctx.beginPath();
-        ctx.moveTo(CANVAS_SIZE / 2, 0);
-        ctx.lineTo(CANVAS_SIZE / 2, CANVAS_SIZE);
-        ctx.moveTo(0, CANVAS_SIZE / 2);
-        ctx.lineTo(CANVAS_SIZE, CANVAS_SIZE / 2);
+        ctx.moveTo(CANVAS_WIDTH / 2, 0);
+        ctx.lineTo(CANVAS_WIDTH / 2, CANVAS_HEIGHT);
+        ctx.moveTo(0, CANVAS_HEIGHT / 2);
+        ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT / 2);
         ctx.stroke();
         ctx.restore();
     }
@@ -616,7 +625,13 @@ function drawPreview() {
     ctx.scale(metrics.scale, metrics.scale);
 
     ctx.fillStyle = "rgba(11, 16, 23, .75)";
-    ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    // BC clips every character layer to the 500x1000 character canvas; match that here.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.clip();
     drawReference(ctx, metrics);
     if (state.source) {
         const image = state.source.canvas;
@@ -633,6 +648,7 @@ function drawPreview() {
             ctx.restore();
         }
     }
+    ctx.restore();
 
     drawGrid(ctx, metrics);
     if (state.snapLines) {
@@ -642,11 +658,11 @@ function drawPreview() {
         ctx.beginPath();
         if (state.snapLines.x !== null) {
             ctx.moveTo(state.snapLines.x, 0);
-            ctx.lineTo(state.snapLines.x, CANVAS_SIZE);
+            ctx.lineTo(state.snapLines.x, CANVAS_HEIGHT);
         }
         if (state.snapLines.y !== null) {
             ctx.moveTo(0, state.snapLines.y);
-            ctx.lineTo(CANVAS_SIZE, state.snapLines.y);
+            ctx.lineTo(CANVAS_WIDTH, state.snapLines.y);
         }
         ctx.stroke();
         ctx.restore();
@@ -688,7 +704,7 @@ function drawPreview() {
 
     ctx.strokeStyle = "rgba(120, 160, 200, .45)";
     ctx.lineWidth = 1 / metrics.scale;
-    ctx.strokeRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     ctx.restore();
 
     if (state.source && layout && layout.width > 0 && layout.height > 0) {
@@ -725,7 +741,7 @@ function drawPreview() {
     ctx.save();
     ctx.fillStyle = "rgba(139, 154, 171, .8)";
     ctx.font = "10px 'Segoe UI', 'Microsoft YaHei', sans-serif";
-    ctx.fillText("1000 × 1000 角色画布", metrics.tx + 6, metrics.ty + 14);
+    ctx.fillText("500 × 1000 角色画布", metrics.tx + 6, metrics.ty + 14);
     ctx.restore();
 
     if (state.pointerPreview) {
@@ -821,7 +837,7 @@ function syncImageInfo() {
         ["尺寸", `${source.canvas.width} × ${source.canvas.height}${source.scaled ? "（已缩放）" : ""}`],
         ["不透明范围", boundsText],
         ["文件", source.name || "—"],
-        ["参考图", state.ref?.name || "未载入"]
+        ["参考图", refForPose() ? `${refForPose().name}${state.refByPose[state.currentPose] ? "（此姿势）" : "（全局）"}` : "未载入"]
     ];
     for (const [key, value] of entries) {
         const dt = document.createElement("dt");
@@ -837,10 +853,18 @@ function syncImageInfo() {
     $("source-status").textContent = source.name || "—";
 }
 
+function syncPoseRefStatus() {
+    const own = state.refByPose[state.currentPose];
+    const status = $("pose-ref-status");
+    if (own) status.textContent = `此姿势参考：${own.name}`;
+    else if (state.ref) status.textContent = `全局参考：${state.ref.name}`;
+    else status.textContent = "当前参考：未载入";
+}
+
 function updateEmptyHints() {
     const hasSource = !!state.source;
     $("source-empty").hidden = hasSource;
-    $("preview-empty").hidden = hasSource;
+    $("preview-empty").hidden = hasSource || (state.show.ref && !!refForPose());
     for (const button of [$("btn-download-png"), $("btn-download-webp")]) {
         button.disabled = !hasSource;
     }
@@ -858,7 +882,7 @@ function updateCoords() {
     if (state.pointerPreview && state.source) {
         $("preview-coords").textContent = `x ${state.pointerPreview.x.toFixed(0)} · y ${state.pointerPreview.y.toFixed(0)}`;
     } else {
-        $("preview-coords").textContent = state.source ? "1000 × 1000" : "—";
+        $("preview-coords").textContent = state.source ? "500 × 1000" : "—";
     }
     const sourceScale = state.source ? sourceMetrics().scale : 1;
     $("source-zoom-label").textContent = `${Math.round(sourceScale * 100)}%`;
@@ -888,6 +912,7 @@ function syncAll() {
     syncInputs();
     syncPoseMatrix();
     syncImageInfo();
+    syncPoseRefStatus();
     updateEmptyHints();
     syncExportNote();
     updateCoords();
@@ -1118,23 +1143,63 @@ async function loadSourceFile(file) {
     }
 }
 
-async function loadReferenceBlob(blob, name) {
+function poseKeyFromFilename(name) {
+    let base = String(name || "").replace(/\.[^.]+$/, "");
+    try { base = decodeURIComponent(base); } catch { /* keep raw filename */ }
+    return allPoseKeys().find(key => base.includes(key)) || null;
+}
+
+async function loadReferenceBlob(blob, name, { poseKey = null, silent = false } = {}) {
     const decoded = await decodeBlob(blob);
     const canvas = drawDecodedToCanvas(decoded);
     const limited = scaleCanvasToLimit(canvas, MAX_EDIT_SIDE, MAX_EDIT_PIXELS);
-    state.ref = { canvas: limited.canvas, name: name || "reference.png" };
+    const entry = { canvas: limited.canvas, name: name || "reference.png" };
+    if (poseKey) state.refByPose[poseKey] = entry;
+    else state.ref = entry;
     syncAll();
     requestRender();
-    toast(`已载入参考图 ${name || ""}`.trim(), "ok");
+    if (!silent) {
+        toast(`已载入参考图 ${name || ""}${poseKey ? `（${poseLabel(poseKey)}）` : ""}`.trim(), "ok");
+    }
+    return entry;
+}
+
+async function loadReferenceFiles(files) {
+    const list = Array.from(files || []).filter(Boolean);
+    if (!list.length) return;
+    const pending = state.pendingRefPose;
+    state.pendingRefPose = null;
+    let poseCount = 0;
+    let ignored = 0;
+    let globalSet = false;
+    for (let i = 0; i < list.length; i++) {
+        const file = list[i];
+        const poseKey = (i === 0 && pending) ? pending : poseKeyFromFilename(file.name);
+        if (!poseKey && globalSet) {
+            ignored++;
+            continue;
+        }
+        if (!poseKey) globalSet = true;
+        try {
+            await loadReferenceBlob(file, file.name, { poseKey, silent: true });
+            if (poseKey) poseCount++;
+        } catch (error) {
+            ignored++;
+            console.warn("[SCA Studio] reference load failed", file.name, error);
+        }
+    }
+    syncAll();
+    requestRender();
+    const loaded = list.length - ignored;
+    const parts = [`已载入 ${loaded} 张参考图`];
+    if (poseCount) parts.push(`${poseCount} 张已绑定姿势`);
+    if (ignored) parts.push(`${ignored} 张未能载入或无姿势标识`);
+    toast(parts.join("，") + "。", loaded ? "ok" : "warn", 6000);
 }
 
 async function loadReferenceFile(file) {
     if (!file) return;
-    try {
-        await loadReferenceBlob(file, file.name);
-    } catch (error) {
-        toast(`参考图载入失败：${error.message || error}`, "error", 6000);
-    }
+    await loadReferenceFiles([file]);
 }
 
 async function fetchImageBlob(url, timeout = DOWNLOAD_TIMEOUT_MS) {
@@ -1603,11 +1668,13 @@ function localFromWorld(layout, worldX, worldY) {
 }
 
 function snapOffsets(offsetX, offsetY, layout, threshold) {
-    const linesX = [0, 500, 1000];
-    const linesY = [0, 500, 1000];
+    const linesX = [0, CANVAS_WIDTH / 2, CANVAS_WIDTH];
+    const linesY = [0, CANVAS_HEIGHT / 2, CANVAS_HEIGHT];
     const step = Math.max(5, state.gridStep);
-    for (let value = 0; value <= 1000; value += step) {
+    for (let value = 0; value <= CANVAS_WIDTH; value += step) {
         if (!linesX.includes(value)) linesX.push(value);
+    }
+    for (let value = 0; value <= CANVAS_HEIGHT; value += step) {
         if (!linesY.includes(value)) linesY.push(value);
     }
     const centerX = layout.anchorX + offsetX + layout.width / 2;
@@ -1851,8 +1918,8 @@ function previewWheel(event) {
     const metrics = previewMetrics();
     const screenX = event.clientX - rect.left;
     const screenY = event.clientY - rect.top;
-    state.previewView.panX = screenX - before.x * metrics.scale - (state.previewViewport.width - CANVAS_SIZE * metrics.scale) / 2;
-    state.previewView.panY = screenY - before.y * metrics.scale - (state.previewViewport.height - CANVAS_SIZE * metrics.scale) / 2;
+    state.previewView.panX = screenX - before.x * metrics.scale - (state.previewViewport.width - CANVAS_WIDTH * metrics.scale) / 2;
+    state.previewView.panY = screenY - before.y * metrics.scale - (state.previewViewport.height - CANVAS_HEIGHT * metrics.scale) / 2;
     requestRender();
 }
 
@@ -2339,11 +2406,29 @@ function bindEvents() {
         event.target.value = "";
         await loadSourceFile(file);
     });
-    $("btn-import-ref").addEventListener("click", () => $("file-ref").click());
+    $("btn-import-ref").addEventListener("click", () => {
+        state.pendingRefPose = null;
+        $("file-ref").click();
+    });
     $("file-ref").addEventListener("change", async event => {
-        const file = event.target.files?.[0];
+        const files = Array.from(event.target.files || []);
         event.target.value = "";
-        await loadReferenceFile(file);
+        await loadReferenceFiles(files);
+    });
+    $("file-ref").addEventListener("cancel", () => { state.pendingRefPose = null; });
+    $("pose-ref-bind").addEventListener("click", () => {
+        state.pendingRefPose = state.currentPose;
+        $("file-ref").click();
+    });
+    $("pose-ref-clear").addEventListener("click", () => {
+        if (!state.refByPose[state.currentPose]) {
+            toast("当前姿势没有单独参考图。", "warn");
+            return;
+        }
+        delete state.refByPose[state.currentPose];
+        syncAll();
+        requestRender();
+        toast("已清除当前姿势参考图。", "ok");
     });
     $("btn-import-config").addEventListener("click", () => $("file-config").click());
     $("file-config").addEventListener("change", async event => {

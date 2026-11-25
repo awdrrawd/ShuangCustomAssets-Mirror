@@ -16,8 +16,9 @@
     <div class="top-actions">
         <button class="btn primary" id="btn-import-source" type="button">导入原图</button>
         <input id="file-source" type="file" accept="image/*" hidden>
-        <button class="btn" id="btn-import-ref" type="button">导入参考图</button>
-        <input id="file-ref" type="file" accept="image/*" hidden>
+        <button class="btn" id="btn-import-ref" type="button" title="可多选；文件名含姿势键时自动绑定">导入参考图</button>
+        <a class="btn" id="btn-ref-game" href="./capture.html" target="_blank" rel="noopener" title="从 BC 客户端生成默认身体参考图">默认模型参考</a>
+        <input id="file-ref" type="file" accept="image/*" multiple hidden>
         <button class="btn" id="btn-import-config" type="button">导入配置</button>
         <input id="file-config" type="file" accept="application/json,.json" hidden>
         <span class="divider"></span>
@@ -119,7 +120,7 @@
             <canvas id="preview-canvas" aria-label="SCA 对齐预览画布"></canvas>
             <div class="empty-hint" id="preview-empty">
                 <strong>先导入原图</strong>
-                <span>这里会显示 1000 × 1000 的角色参考画布与 SCA 变换结果</span>
+                <span>这里会显示 500 × 1000 的角色参考画布与 SCA 变换结果</span>
             </div>
         </div>
         <div class="option-bar">
@@ -234,6 +235,15 @@
                 <p class="note">独立配置只需写想覆盖的字段；未写的字段继承全局。编辑器会显示继承后的有效值。预览始终使用当前载入的原图；若给姿势写了不同 URL，请先载入该图片再预览。</p>
             </section>
             <section class="inspector-section">
+                <h3>姿势参考图</h3>
+                <p class="note" id="pose-ref-status">当前参考：未载入</p>
+                <div class="inline-actions">
+                    <button class="btn tiny" id="pose-ref-bind" type="button">导入并绑定此姿势</button>
+                    <button class="btn tiny" id="pose-ref-clear" type="button">清除此姿势参考</button>
+                </div>
+                <p class="note">文件名包含姿势键（如 <code>bc-ref-Hogtied.png</code>、<code>bc-ref-Yoked+Kneel.png</code>）时会自动绑定；否则作为全局参考图。没有参考图时可先用 <a href="./capture.html" target="_blank" rel="noopener">默认模型参考</a> 从游戏客户端生成。</p>
+            </section>
+            <section class="inspector-section">
                 <h3>姿势矩阵</h3>
                 <div class="matrix-wrap">
                     <table class="pose-matrix" id="pose-matrix">
@@ -252,6 +262,7 @@
                         <tbody id="pose-matrix-body"></tbody>
                     </table>
                 </div>
+                <p class="note">表格可横向滚动查看缩放Y/旋转/透明度。</p>
                 <div class="inline-actions">
                     <button class="btn tiny" id="btn-clear-poses" type="button">全部改回全局</button>
                 </div>
@@ -312,7 +323,8 @@
             <h3>工作流</h3>
             <ol>
                 <li>「导入原图」载入要调整的图片。图片尺寸超过编辑上限时会等比缩小并提示。</li>
-                <li>可选：导入一张目标姿势的 1000×1000 游戏截图作为参考图，它会以 1:1 显示在预览里。</li>
+                <li>可选：导入一张目标姿势的 500×1000 游戏角色画布截图作为参考图，它会以 1:1 显示在预览里。</li>
+                <li>没有截图时，点顶部「默认模型参考」：在 BC 页面运行一次书签，就会用客户端自带素材生成 500×1000 的默认身体参考图；全部 32 姿势可一次导出，文件名会自动绑定姿势。</li>
                 <li>左侧用裁剪、橡皮、还原、魔棒、液化修改原图；右侧实时显示 SCA 对齐结果。</li>
                 <li>右侧拖动贴图改偏移，拖角点/边点改缩放，拖顶部旋转柄改旋转；方向键可 1px 微调，Shift+方向键 10px。</li>
                 <li>「参数」页填 URL、别名、图层与优先级；「姿势」页为 32 种姿势组合写覆盖。</li>
@@ -325,6 +337,7 @@
 包围盒 = round(宽×|cosθ| + 高×|sinθ|)
 绘制左上 = 中心 - 包围盒/2</pre>
             <p>没有裁剪、锚点、斜切或网格吸附字段。透明留白会计入图片矩形，所以「裁透明边」后本工具会自动补偿 Offset，保持画面位置。</p>
+            <p>预览按 BC 的 <strong>500 × 1000</strong> 可见角色画布绘制：超出左/右/上/下的部分会像游戏里一样被裁掉。参考图也以这个画布为 1:1 基准。</p>
             <h3>限制</h3>
             <ul>
                 <li>URL 必须 https，且域名在 SCA 白名单或不限制模式；图床必须返回 CORS 头。</li>

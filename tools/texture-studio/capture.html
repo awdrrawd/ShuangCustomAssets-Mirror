@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SCA 参考图捕获 · 贴图工坊</title>
+    <style>
+        :root { color-scheme: dark; --bg:#0d1117; --panel:#151b24; --line:#2c3847; --fg:#e6edf3; --muted:#8b9aab; --accent:#58a6ff; }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg); font: 14px/1.65 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+        main { max-width: 860px; margin: 0 auto; padding: 38px 22px 70px; }
+        header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+        h1 { margin: 0; font-size: 22px; }
+        h1 span { color: var(--accent); }
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        h2 { margin: 28px 0 8px; font-size: 15px; color: #b9c8da; letter-spacing: .04em; }
+        p, li { color: var(--muted); }
+        .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-top: 12px; }
+        .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+        .btn { display: inline-flex; align-items: center; gap: 6px; background: #1b232e; border: 1px solid var(--line); color: var(--fg); border-radius: 7px; padding: 9px 13px; font: inherit; cursor: pointer; text-decoration: none; }
+        .btn:hover { background: #222c39; border-color: #3c4a5c; text-decoration: none; }
+        .btn.primary { background: #1f4f86; border-color: #2f6fb6; color: #eaf3ff; }
+        .btn.primary:hover { background: #275f9f; }
+        code, pre, textarea { font-family: "Cascadia Code", Consolas, monospace; }
+        code { color: #b7c7d9; background: #0f151d; padding: 1px 4px; border-radius: 4px; }
+        textarea { width: 100%; min-height: 110px; background: #0f151d; border: 1px solid var(--line); border-radius: 7px; color: #c8d6e5; padding: 9px; font-size: 11px; resize: vertical; }
+        .note { color: #66768a; font-size: 12px; }
+        .warn { color: #d29922; }
+        ol { padding-left: 20px; }
+        li { margin: 5px 0; }
+        .draggable { cursor: grab; }
+        .draggable:active { cursor: grabbing; }
+        .pill { display: inline-block; border: 1px solid #2f6f45; color: #c8f5d3; background: #13261a; border-radius: 999px; padding: 1px 8px; font-size: 11px; }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <h1>SCA 参考图捕获 <span>BC Reference Capture</span></h1>
+        <a href="./index.html">← 返回贴图工坊</a>
+    </header>
+
+    <p>这个页面不打包任何 BC 游戏素材。它生成一段只在 BC 页面里运行的脚本，用你当前客户端的默认身体素材渲染 <strong>500 × 1000</strong> 的角色参考图，照片文件名会带姿势键。</p>
+
+    <div class="card">
+        <h2>用法</h2>
+        <ol>
+            <li>把下面两个链接之一拖到浏览器的书签栏（或右键复制链接地址，在 BC 页面地址栏执行）。</li>
+            <li>打开 Bondage Club（登录页即可，不必进入房间），点击书签。会临时创建一个默认身体模型，不修改你的角色。</li>
+            <li>「当前姿势」导出 1 张；「全部 32 姿势」在 Chrome/Edge 会让你选择一个保存文件夹，其他浏览器会连续下载。</li>
+            <li>回到工坊，点「导入参考图」多选这些 <code>bc-ref-*.png</code>；文件名含姿势键的会自动绑定到对应姿势。</li>
+        </ol>
+        <div class="actions">
+            <a id="link-current" class="btn primary draggable" href="#">导出当前姿势（1 张）</a>
+            <a id="link-all" class="btn primary draggable" href="#">导出全部 32 姿势</a>
+            <button id="copy-current" class="btn" type="button">复制当前姿势脚本</button>
+            <button id="copy-all" class="btn" type="button">复制全部姿势脚本</button>
+        </div>
+        <p class="note">书签链接需要允许弹出下载；「全部」使用 Chrome/Edge 的文件夹选择，Safari/Firefox 会逐个下载，浏览器可能询问是否允许多个下载。</p>
+    </div>
+
+    <div class="card">
+        <h2>控制台脚本（可选）</h2>
+        <p class="note">如果书签不方便，复制下面的脚本，在 BC 页面按 F12 打开控制台粘贴执行即可。</p>
+        <textarea id="console-code" readonly spellcheck="false">正在载入脚本…</textarea>
+        <div class="actions">
+            <button id="copy-console" class="btn" type="button">复制控制台脚本</button>
+            <span id="status" class="pill">载入中</span>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>说明</h2>
+        <ul>
+            <li>参考模型包含默认身体、脸、头发、身体细节，不含服装/拘束道具；使用客户端当前版本的默认配色。具体为 <code>BodyUpper/BodyLower = Normal</code>、<code>BodyStyle = Original</code>、<code>Height = H1000</code>、<code>HairFront1 / HairBack1</code>。</li>
+            <li>脚本只创建一个临时 <code>SIMPLE</code> 角色，结束后删除；不会改你的 <code>Player</code> 外观。</li>
+            <li>如果画面里某张姿势参考图不完整，通常是素材仍在加载；重新运行一次即可。</li>
+            <li>工坊的预览按 BC 的 <code>500 × 1000</code> 可见角色画布绘制，并会裁掉超出画布的部分，和游戏内一致。</li>
+        </ul>
+    </div>
+</main>
+
+<script>
+(async () => {
+    const status = document.getElementById("status");
+    const linkCurrent = document.getElementById("link-current");
+    const linkAll = document.getElementById("link-all");
+    const codeArea = document.getElementById("console-code");
+
+    const wrap = (source, mode) => `(async()=>{\n${source}\nawait SCACaptureReference(${JSON.stringify(mode)});\n})()`;
+    const bookmarklet = code => "javascript:" + encodeURIComponent(code);
+    const copy = async (text, label) => {
+        try {
+            await navigator.clipboard.writeText(text);
+            status.textContent = label;
+            status.className = "pill";
+            setTimeout(() => { status.textContent = "已就绪"; }, 2200);
+        } catch {
+            status.textContent = "剪贴板不可用";
+            status.className = "pill warn";
+        }
+    };
+
+    try {
+        const response = await fetch("./capture-reference.js", { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const source = await response.text();
+        const currentCode = wrap(source, "current");
+        const allCode = wrap(source, "all");
+        linkCurrent.href = bookmarklet(currentCode);
+        linkAll.href = bookmarklet(allCode);
+        codeArea.value = currentCode;
+        status.textContent = "已就绪";
+        document.getElementById("copy-current").onclick = () => copy(currentCode, "当前姿势脚本已复制");
+        document.getElementById("copy-all").onclick = () => copy(allCode, "全部姿势脚本已复制");
+        document.getElementById("copy-console").onclick = () => copy(codeArea.value, "控制台脚本已复制");
+    } catch (error) {
+        status.textContent = "脚本载入失败";
+        status.className = "pill warn";
+        codeArea.value = `无法读取 capture-reference.js：${error.message || error}\n请通过 http 服务器打开本页（npm run studio），不要直接双击 HTML。`;
+    }
+})();
+</script>
+</body>
+</html>

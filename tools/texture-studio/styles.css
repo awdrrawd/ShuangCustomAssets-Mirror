@@ -74,7 +74,9 @@ button:disabled { cursor: not-allowed; opacity: .45; }
     line-height: 1;
     transition: background .15s, border-color .15s, transform .05s;
     user-select: none;
+    text-decoration: none;
 }
+a.btn { display: inline-flex; align-items: center; }
 .btn:hover, .icon-btn:hover, .tool:hover, .tab:hover { background: var(--panel-3); border-color: var(--line-strong); }
 .btn:active, .icon-btn:active, .tool:active { transform: translateY(1px); }
 .btn.primary { background: #1f4f86; border-color: #2f6fb6; color: #eaf3ff; }

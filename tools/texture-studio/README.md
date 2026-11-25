@@ -1,6 +1,6 @@
 # SCA 贴图工坊
 
-Standalone browser workbench for the ShuangCustomAssets texture layers. It edits the source image, aligns it against a 1000 × 1000 character reference with SCA's exact render formula, and exports a v7 SCA JSON config.
+Standalone browser workbench for the ShuangCustomAssets texture layers. It edits the source image, aligns it against BC's 500 × 1000 character canvas with SCA's exact render formula, and exports a v7 SCA JSON config.
 
 ## Run
 
@@ -10,9 +10,15 @@ npm run studio
 
 Opens `http://localhost:8081/`. No build step and no dependency on the game or the plugin bundle. The page is a static ES-module app; opening `index.html` directly from disk will not load ES modules, so use the local server.
 
+## Default model reference
+
+The studio does not bundle Bondage Club art. Open `capture.html` (top bar: “默认模型参考”), then drag either bookmarklet link to the browser bookmarks bar and run it on a BC page. The script creates a temporary `SIMPLE` character from the client's own assets, renders BC's visible 500 × 1000 character canvas for the current pose or all 32 poses, and downloads `bc-ref-<pose>.png` files. It does not modify the player.
+
+Import those PNGs with “导入参考图” (multi-select). Filenames containing a pose key are bound to that pose automatically; other files become the global reference. `capture-reference.js` is the plain script if you prefer the DevTools console over a bookmarklet.
+
 ## Workflow
 
-1. Import the source image (PNG, WebP, JPEG, GIF first frame, or another browser-decodable format) and optionally a 1000 × 1000 in-game screenshot as reference.
+1. Import the source image (PNG, WebP, JPEG, GIF first frame, or another browser-decodable format) and optionally a 500 × 1000 in-game character-canvas screenshot as reference.
 2. Edit the source on the left: crop (with automatic offset compensation), eraser, restore-from-original brush, magic-wand cutout, and liquify (push / bulge / pinch / horizontal or vertical stretch for sleeves).
 3. Align on the right: drag to move, corner/edge handles to scale, top handle to rotate; snapping to canvas edges, center and grid. Arrow keys nudge 1 px (Shift: 10 px), `[`/`]` rotate, `-`/`=` scale, `H`/`V` mirror, `G` grid, `F` fit.
 4. Set URL, alias, layer (`Layer1..Layer18`) and priority; add per-pose overrides in the 32-key pose matrix.
@@ -34,7 +40,7 @@ drawX  = center.x - bboxW / 2
 drawY  = center.y - bboxH / 2
 ```
 
-`OffsetX/Y` refer to the full image rectangle, including transparent padding. Cropping with “裁切后保持位置” computes the new offsets for the global config and every enabled pose override.
+`OffsetX/Y` refer to the full image rectangle, including transparent padding. Cropping with “裁切后保持位置” computes the new offsets for the global config and every enabled pose override. The preview is clipped to BC's visible 500 × 1000 character canvas, so anything outside that rectangle is hidden exactly as in-game.
 
 ## Limits
 

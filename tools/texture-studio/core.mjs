@@ -20,6 +20,14 @@ export const DOWNLOAD_TIMEOUT_MS = 15000;
 export const DEFAULT_ANCHOR = Object.freeze({ x: 125, y: 225 });
 export const DEFAULT_LAYER_PRIORITY = 50;
 
+/**
+ * BC's visible character canvas: CanvasDrawWidth = 500 and DrawCharacter crops
+ * the 1000px character region out of CanvasDrawHeight (1000 + overflows).
+ * SCA's AfterDraw X/Y live in this 500x1000 space.
+ */
+export const SCA_CANVAS_WIDTH = 500;
+export const SCA_CANVAS_HEIGHT = 1000;
+
 export const LAYER_NAMES = Object.freeze(
     Array.from({ length: MAX_TEXTURES }, (_, index) => `Layer${index + 1}`)
 );

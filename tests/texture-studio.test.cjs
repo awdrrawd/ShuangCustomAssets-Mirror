@@ -210,6 +210,12 @@ test("buildConfig creates and updates v7 envelopes", () => {
     assert.equal(base.textures[1].TextureURL, "b", "must not mutate the imported base");
 });
 
+test("SCA visible character canvas is 500x1000", () => {
+    assert.equal(core.SCA_CANVAS_WIDTH, 500);
+    assert.equal(core.SCA_CANVAS_HEIGHT, 1000);
+    assert.deepEqual(core.DEFAULT_ANCHOR, { x: 125, y: 225 });
+});
+
 test("pose keys cover 30 upper/lower combinations plus 2 full poses", () => {
     assert.equal(core.POSE_KEYS.length, 32);
     assert.ok(core.POSE_KEYS.includes("BaseUpper+BaseLower"));
