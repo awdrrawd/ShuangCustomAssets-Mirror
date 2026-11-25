@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SCA 贴图工坊</title>
+    <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header class="topbar">
+    <div class="brand">
+        <span class="brand-mark">SCA</span>
+        <span class="brand-name">贴图工坊</span>
+        <span class="brand-sub">Texture Studio</span>
+    </div>
+    <div class="top-actions">
+        <button class="btn primary" id="btn-import-source" type="button">导入原图</button>
+        <input id="file-source" type="file" accept="image/*" hidden>
+        <button class="btn" id="btn-import-ref" type="button">导入参考图</button>
+        <input id="file-ref" type="file" accept="image/*" hidden>
+        <button class="btn" id="btn-import-config" type="button">导入配置</button>
+        <input id="file-config" type="file" accept="application/json,.json" hidden>
+        <span class="divider"></span>
+        <button class="icon-btn" id="btn-undo" type="button" title="撤销 (Ctrl+Z)" aria-label="撤销">↶</button>
+        <button class="icon-btn" id="btn-redo" type="button" title="重做 (Ctrl+Shift+Z)" aria-label="重做">↷</button>
+        <button class="icon-btn" id="btn-help" type="button" title="使用说明" aria-label="使用说明">?</button>
+    </div>
+</header>
+
+<main class="workspace">
+    <section class="panel source-panel">
+        <div class="panel-head">
+            <div>
+                <h2>原图编辑</h2>
+                <p class="panel-sub" id="source-name">未载入图片</p>
+            </div>
+            <div class="tool-row" id="source-tools" role="toolbar" aria-label="原图工具">
+                <button class="tool active" type="button" data-tool="hand" title="浏览 / 平移">✋<span>浏览</span></button>
+                <button class="tool" type="button" data-tool="crop" title="裁剪">⛶<span>裁剪</span></button>
+                <button class="tool" type="button" data-tool="erase" title="橡皮擦">⌫<span>擦除</span></button>
+                <button class="tool" type="button" data-tool="restore" title="从导入的原始图恢复">↺<span>还原</span></button>
+                <button class="tool" type="button" data-tool="wand" title="按颜色抠图">✧<span>魔棒</span></button>
+                <button class="tool" type="button" data-tool="liquify" title="局部变形，例如袖子加粗">≈<span>液化</span></button>
+            </div>
+        </div>
+        <div class="canvas-wrap source-wrap" id="source-wrap">
+            <canvas id="source-canvas" aria-label="原图编辑画布"></canvas>
+            <div class="empty-hint" id="source-empty">
+                <strong>拖入一张原图</strong>
+                <span>支持 PNG / WebP / JPEG / GIF（取第一帧）等浏览器可解码格式</span>
+            </div>
+            <div class="canvas-badge" id="source-badge" hidden></div>
+        </div>
+        <div class="option-bar" id="source-options">
+            <div class="option-group" id="brush-controls" hidden>
+                <label>笔刷 <input id="brush-size" type="range" min="2" max="400" value="60"><output id="brush-size-out">60</output></label>
+                <label>硬度 <input id="brush-hardness" type="range" min="0" max="100" value="60"><output id="brush-hardness-out">60</output></label>
+                <label>力度 <input id="brush-opacity" type="range" min="1" max="100" value="100"><output id="brush-opacity-out">100</output></label>
+            </div>
+            <div class="option-group" id="wand-controls" hidden>
+                <label>容差 <input id="wand-tolerance" type="range" min="0" max="255" value="32"><output id="wand-tolerance-out">32</output></label>
+                <label>羽化 <input id="wand-feather" type="range" min="0" max="16" value="2"><output id="wand-feather-out">2</output></label>
+                <label class="check"><input id="wand-contiguous" type="checkbox" checked> 仅相连区域</label>
+            </div>
+            <div class="option-group" id="liquify-controls" hidden>
+                <label>模式
+                    <select id="liquify-mode">
+                        <option value="push">推移</option>
+                        <option value="bulge">膨胀</option>
+                        <option value="pinch">收缩</option>
+                        <option value="stretchX">横向拉伸（袖子）</option>
+                        <option value="stretchY">纵向拉伸</option>
+                    </select>
+                </label>
+                <label>笔刷 <input id="liquify-size" type="range" min="8" max="400" value="100"><output id="liquify-size-out">100</output></label>
+                <label>强度 <input id="liquify-strength" type="range" min="1" max="100" value="35"><output id="liquify-strength-out">35</output></label>
+            </div>
+            <div class="option-group" id="crop-controls" hidden>
+                <label>X <input id="crop-x" type="number" value="0" step="1"></label>
+                <label>Y <input id="crop-y" type="number" value="0" step="1"></label>
+                <label>宽 <input id="crop-w" type="number" value="1" min="1" step="1"></label>
+                <label>高 <input id="crop-h" type="number" value="1" min="1" step="1"></label>
+                <label class="check"><input id="crop-keep-align" type="checkbox" checked> 裁切后保持位置</label>
+                <button class="btn small" id="btn-crop-auto" type="button">裁透明边</button>
+                <button class="btn small primary" id="btn-crop-apply" type="button">应用裁剪</button>
+                <button class="btn small" id="btn-crop-cancel" type="button">取消</button>
+            </div>
+            <div class="option-group hint-group" id="source-hint">
+                <span id="source-hint-text">拖入图片开始；空格 + 拖动可平移，滚轮缩放。</span>
+            </div>
+        </div>
+        <div class="panel-foot">
+            <span id="source-status">—</span>
+            <span id="source-coords">—</span>
+            <div class="zoom-controls">
+                <button class="icon-btn small" id="btn-zoom-source-out" type="button" aria-label="缩小">−</button>
+                <button class="btn tiny" id="btn-fit-source" type="button">适应</button>
+                <button class="icon-btn small" id="btn-zoom-source-in" type="button" aria-label="放大">+</button>
+                <span id="source-zoom-label">100%</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="panel preview-panel">
+        <div class="panel-head">
+            <div>
+                <h2>SCA 对齐预览</h2>
+                <p class="panel-sub">按 renderTexture 的中心定位与包围盒公式绘制</p>
+            </div>
+            <div class="toggle-row">
+                <label class="check"><input id="show-grid" type="checkbox" checked> 网格</label>
+                <label class="check"><input id="show-center" type="checkbox" checked> 中线</label>
+                <label class="check"><input id="show-anchor" type="checkbox" checked> 锚点</label>
+                <label class="check"><input id="show-rect" type="checkbox" checked> 图片框</label>
+                <label class="check"><input id="show-bounds" type="checkbox" checked> 不透明边</label>
+            </div>
+        </div>
+        <div class="canvas-wrap preview-wrap" id="preview-wrap">
+            <canvas id="preview-canvas" aria-label="SCA 对齐预览画布"></canvas>
+            <div class="empty-hint" id="preview-empty">
+                <strong>先导入原图</strong>
+                <span>这里会显示 1000 × 1000 的角色参考画布与 SCA 变换结果</span>
+            </div>
+        </div>
+        <div class="option-bar">
+            <div class="option-group">
+                <label>网格 <input id="grid-step" type="number" min="5" max="250" step="5" value="50"></label>
+                <label class="check"><input id="show-ref" type="checkbox" checked> 参考图</label>
+                <label class="check"><input id="ref-fill" type="checkbox"> 铺满</label>
+                <label>参考图透明度 <input id="ref-opacity" type="range" min="0" max="100" value="100"><output id="ref-opacity-out">100</output></label>
+            </div>
+            <div class="option-group">
+                <button class="btn small" id="btn-reset-sca" type="button">重置参数</button>
+                <button class="btn small" id="btn-reset-view" type="button">重置视图</button>
+            </div>
+        </div>
+        <div class="panel-foot">
+            <span id="preview-status">拖动移动 · 角点缩放 · 顶部柄旋转</span>
+            <span id="preview-coords">—</span>
+            <div class="zoom-controls">
+                <button class="icon-btn small" id="btn-zoom-preview-out" type="button" aria-label="缩小">−</button>
+                <button class="btn tiny" id="btn-fit-preview" type="button">适应</button>
+                <button class="icon-btn small" id="btn-zoom-preview-in" type="button" aria-label="放大">+</button>
+                <span id="preview-zoom-label">100%</span>
+            </div>
+        </div>
+    </section>
+
+    <aside class="panel inspector">
+        <nav class="tabs" role="tablist">
+            <button class="tab active" type="button" data-tab="params" role="tab">参数</button>
+            <button class="tab" type="button" data-tab="poses" role="tab">姿势</button>
+            <button class="tab" type="button" data-tab="export" role="tab">导出</button>
+            <button class="tab" type="button" data-tab="preflight" role="tab">预检</button>
+        </nav>
+
+        <div class="tab-panel active" id="tab-params" role="tabpanel">
+            <div class="target-badge" id="target-badge">正在编辑：全局</div>
+
+            <section class="inspector-section">
+                <h3>贴图</h3>
+                <label class="field wide">URL
+                    <input id="sca-url" type="url" placeholder="https://...">
+                </label>
+                <div class="inline-actions">
+                    <button class="btn tiny" id="btn-load-url" type="button">从 URL 载入原图</button>
+                    <label class="check"><input id="sca-visible" type="checkbox" checked> 可见</label>
+                </div>
+                <label class="field wide">别名
+                    <input id="sca-alias" type="text" maxlength="200" placeholder="例如：袖口贴图">
+                </label>
+            </section>
+
+            <section class="inspector-section">
+                <h3>变换</h3>
+                <div class="field-grid">
+                    <label>X 偏移 <input id="sca-offset-x" type="number" step="1" value="1"></label>
+                    <label>Y 偏移 <input id="sca-offset-y" type="number" step="1" value="1"></label>
+                    <label>缩放 X % <input id="sca-scale-x" type="number" step="1" value="100"></label>
+                    <label>缩放 Y % <input id="sca-scale-y" type="number" step="1" value="100"></label>
+                    <label>旋转 ° <input id="sca-rotation" type="number" step="1" value="0"></label>
+                    <label>透明度 % <input id="sca-opacity" type="number" step="1" value="100"></label>
+                </div>
+                <div class="inline-actions">
+                    <label class="check"><input id="sca-scale-lock" type="checkbox" checked> 等比锁定</label>
+                    <label class="check"><input id="sca-mirror-h" type="checkbox"> 水平镜射</label>
+                    <label class="check"><input id="sca-mirror-v" type="checkbox"> 垂直镜射</label>
+                </div>
+            </section>
+
+            <section class="inspector-section">
+                <h3>图层与参考</h3>
+                <div class="field-grid">
+                    <label>SCA 图层
+                        <select id="sca-layer"></select>
+                    </label>
+                    <label>图层优先级 <input id="sca-priority" type="number" min="-99" max="99" step="1" value="50"></label>
+                </div>
+                <p class="note">优先级写入 <code>Property.OverridePriority.LayerN</code>，不是贴图对象字段。</p>
+                <details class="advanced">
+                    <summary>高级：图层原点</summary>
+                    <div class="field-grid">
+                        <label>原点 X <input id="sca-anchor-x" type="number" step="1" value="125"></label>
+                        <label>原点 Y <input id="sca-anchor-y" type="number" step="1" value="225"></label>
+                    </div>
+                    <p class="note">SCA 道具所有部位共用 Left=125 / Top=225。只有换用其他道具或特殊画布时才需要改。</p>
+                </details>
+            </section>
+
+            <section class="inspector-section">
+                <h3>图像信息</h3>
+                <dl class="info-list" id="image-info">
+                    <dt>尺寸</dt><dd>—</dd>
+                    <dt>不透明范围</dt><dd>—</dd>
+                    <dt>文件</dt><dd>—</dd>
+                </dl>
+            </section>
+        </div>
+
+        <div class="tab-panel" id="tab-poses" role="tabpanel">
+            <div class="target-badge" id="pose-target-badge">正在编辑：全局</div>
+            <section class="inspector-section">
+                <h3>当前姿势</h3>
+                <label class="field wide">姿势组合
+                    <select id="pose-select"></select>
+                </label>
+                <div class="inline-actions">
+                    <label class="check"><input id="pose-enable" type="checkbox"> 当前姿势使用独立配置</label>
+                </div>
+                <div class="inline-actions">
+                    <button class="btn tiny" id="pose-copy-global" type="button">复制全局值</button>
+                    <button class="btn tiny" id="pose-use-global" type="button">改回全局</button>
+                </div>
+                <p class="note">独立配置只需写想覆盖的字段；未写的字段继承全局。编辑器会显示继承后的有效值。预览始终使用当前载入的原图；若给姿势写了不同 URL，请先载入该图片再预览。</p>
+            </section>
+            <section class="inspector-section">
+                <h3>姿势矩阵</h3>
+                <div class="matrix-wrap">
+                    <table class="pose-matrix" id="pose-matrix">
+                        <thead>
+                        <tr>
+                            <th>姿势</th>
+                            <th>独立</th>
+                            <th>X</th>
+                            <th>Y</th>
+                            <th>缩放X</th>
+                            <th>缩放Y</th>
+                            <th>旋转</th>
+                            <th>透明</th>
+                        </tr>
+                        </thead>
+                        <tbody id="pose-matrix-body"></tbody>
+                    </table>
+                </div>
+                <div class="inline-actions">
+                    <button class="btn tiny" id="btn-clear-poses" type="button">全部改回全局</button>
+                </div>
+            </section>
+        </div>
+
+        <div class="tab-panel" id="tab-export" role="tabpanel">
+            <section class="inspector-section">
+                <h3>导出 SCA 配置</h3>
+                <label class="field wide" id="imported-layer-wrap" hidden>编辑导入配置中的图层
+                    <select id="export-config-layer"></select>
+                </label>
+                <label class="check"><input id="export-include-poses" type="checkbox" checked> 包含姿势独立配置</label>
+                <div class="inline-actions">
+                    <button class="btn small primary" id="btn-gen-json" type="button">生成 JSON</button>
+                    <button class="btn small" id="btn-copy-json" type="button">复制</button>
+                    <button class="btn small" id="btn-download-json" type="button">下载 JSON</button>
+                </div>
+                <textarea id="export-json" class="json-output" readonly spellcheck="false" placeholder="点击「生成 JSON」"></textarea>
+                <p class="note" id="export-note">导出的 JSON 直接用于 SCA 列表页的覆盖导入；图片仍需上传到支持 CORS 的 https 图床。</p>
+            </section>
+            <section class="inspector-section">
+                <h3>导出图片</h3>
+                <div class="inline-actions">
+                    <button class="btn small" id="btn-download-png" type="button">下载 PNG</button>
+                    <button class="btn small" id="btn-download-webp" type="button">下载 WebP</button>
+                </div>
+                <p class="note">PNG 保留透明通道。WebP 质量 0.92；若浏览器不支持则回退 PNG。</p>
+            </section>
+        </div>
+
+        <div class="tab-panel" id="tab-preflight" role="tabpanel">
+            <section class="inspector-section">
+                <h3>URL / CORS 预检</h3>
+                <label class="field wide">图片 URL
+                    <input id="preflight-url" type="url" placeholder="https://...">
+                </label>
+                <div class="inline-actions">
+                    <button class="btn small primary" id="btn-preflight" type="button">检查</button>
+                    <button class="btn small" id="btn-preflight-load" type="button">载入为原图</button>
+                </div>
+                <div id="preflight-results" class="preflight-results">
+                    <p class="empty">尚未检查。</p>
+                </div>
+                <p class="note">检查会实际 fetch 图片：成功只代表浏览器 CORS 可用；SCA 还要求域名在白名单或开启「不限制模式」。</p>
+            </section>
+        </div>
+    </aside>
+</main>
+
+<div class="dialog-backdrop" id="help-dialog" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="help-title">
+        <div class="dialog-head">
+            <h2 id="help-title">使用说明</h2>
+            <button class="icon-btn" id="help-close" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="dialog-body">
+            <h3>工作流</h3>
+            <ol>
+                <li>「导入原图」载入要调整的图片。图片尺寸超过编辑上限时会等比缩小并提示。</li>
+                <li>可选：导入一张目标姿势的 1000×1000 游戏截图作为参考图，它会以 1:1 显示在预览里。</li>
+                <li>左侧用裁剪、橡皮、还原、魔棒、液化修改原图；右侧实时显示 SCA 对齐结果。</li>
+                <li>右侧拖动贴图改偏移，拖角点/边点改缩放，拖顶部旋转柄改旋转；方向键可 1px 微调，Shift+方向键 10px。</li>
+                <li>「参数」页填 URL、别名、图层与优先级；「姿势」页为 32 种姿势组合写覆盖。</li>
+                <li>「导出」生成 v7 JSON；把编辑后的 PNG 上传到图床，再把 URL 填进 JSON（或先填 URL 再导出）。</li>
+            </ol>
+            <h3>SCA 的实际公式</h3>
+            <pre>宽 = round(原图宽 × ScaleX / 100)
+高 = round(原图高 × ScaleY / 100)
+中心 = (125 + OffsetX + 宽/2, 225 + OffsetY + 高/2)
+包围盒 = round(宽×|cosθ| + 高×|sinθ|)
+绘制左上 = 中心 - 包围盒/2</pre>
+            <p>没有裁剪、锚点、斜切或网格吸附字段。透明留白会计入图片矩形，所以「裁透明边」后本工具会自动补偿 Offset，保持画面位置。</p>
+            <h3>限制</h3>
+            <ul>
+                <li>URL 必须 https，且域名在 SCA 白名单或不限制模式；图床必须返回 CORS 头。</li>
+                <li>单图下载 15 秒 / 20 MiB；宽高 ≤ 8192；旋转后包围盒面积 ≤ 16,777,216 px。</li>
+                <li>SCA 同时只能有 18 个图层；GIF 会在 SCA 中按动图播放，本工具只编辑第一帧。</li>
+                <li>本工具不连接游戏，预览是代码级复刻；最终以游戏内效果为准。</li>
+            </ul>
+            <h3>快捷键</h3>
+            <ul class="shortcuts">
+                <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> 撤销 / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> 重做</li>
+                <li><kbd>方向键</kbd> 移动 1px，<kbd>Shift</kbd>+方向键 10px</li>
+                <li><kbd>[</kbd> / <kbd>]</kbd> 旋转 ∓1°，<kbd>Shift</kbd>+ 为 ∓15°</li>
+                <li><kbd>-</kbd> / <kbd>=</kbd> 缩放 ∓1%，<kbd>Shift</kbd>+ 为 ∓10%</li>
+                <li><kbd>H</kbd> 水平镜射，<kbd>V</kbd> 垂直镜射，<kbd>G</kbd> 网格</li>
+                <li><kbd>空格</kbd>+拖动 平移画布，滚轮缩放</li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script type="module" src="./app.mjs"></script>
+</body>
+</html>

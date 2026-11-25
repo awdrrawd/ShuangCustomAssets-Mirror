@@ -1,0 +1,328 @@
+/**
+ * SCA Texture Studio - pure math/schema layer.
+ *
+ * These functions intentionally mirror src/assets/render.js,
+ * src/assets/textureValidation.js and src/assets/constants.js. The studio is a
+ * standalone page, so it cannot import the plugin bundle; tests keep the two
+ * implementations honest.
+ */
+
+export const CONFIG_TYPE = "ShuangCustomAssets";
+export const CONFIG_VERSION = 7;
+export const MAX_TEXTURES = 18;
+export const MAX_URL_LENGTH = 1000;
+export const MAX_ALIAS_LENGTH = 200;
+export const MAX_SOURCE_SIDE = 8192;
+export const MAX_DECODED_AREA = 16777216;
+export const DOWNLOAD_LIMIT_BYTES = 20 * 1024 * 1024;
+export const DOWNLOAD_TIMEOUT_MS = 15000;
+
+export const DEFAULT_ANCHOR = Object.freeze({ x: 125, y: 225 });
+export const DEFAULT_LAYER_PRIORITY = 50;
+
+export const LAYER_NAMES = Object.freeze(
+    Array.from({ length: MAX_TEXTURES }, (_, index) => `Layer${index + 1}`)
+);
+
+export const POSE_GROUPS = Object.freeze({
+    upper: Object.freeze(["BaseUpper", "Yoked", "OverTheHead", "BackBoxTie", "BackElbowTouch", "BackCuffs"]),
+    lower: Object.freeze(["BaseLower", "LegsClosed", "Kneel", "KneelingSpread", "Spread"]),
+    full: Object.freeze(["Hogtied", "AllFours"])
+});
+
+export const POSE_KEYS = Object.freeze([
+    ...POSE_GROUPS.upper.flatMap(upper => POSE_GROUPS.lower.map(lower => `${upper}+${lower}`)),
+    ...POSE_GROUPS.full
+]);
+
+const NUMBER_RANGES = Object.freeze({
+    OffsetX: [-10000, 10000],
+    OffsetY: [-10000, 10000],
+    ScaleX: [0, 2000],
+    ScaleY: [0, 2000],
+    Rotation: [-360, 360],
+    Opacity: [0, 100]
+});
+
+const BOOLEAN_FIELDS = Object.freeze(["Visible", "MirrorH", "MirrorV", "ScaleLocked"]);
+
+const DEFAULT_RENDER = Object.freeze({
+    TextureURL: "",
+    OffsetX: 1,
+    OffsetY: 1,
+    ScaleX: 100,
+    ScaleY: 100,
+    ScaleLocked: true,
+    Rotation: 0,
+    Visible: true,
+    Opacity: 100,
+    MirrorH: false,
+    MirrorV: false
+});
+
+const HIDE_KEYS = Object.freeze([
+    "hideEmoticon", "hideCosplay", "hideFacial", "hideHead",
+    "hideBodyUpper", "hideBodyLower", "hideClothing", "hideItems"
+]);
+
+export function isRecord(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+}
+
+export function toFiniteNumber(value, fallback = 0) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : fallback;
+}
+
+export function toIntOr(value, fallback = 0) {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.trunc(number) : fallback;
+}
+
+function rotateVector(x, y, radians) {
+    const cos = Math.cos(radians);
+    const sin = Math.sin(radians);
+    return { x: x * cos - y * sin, y: x * sin + y * cos };
+}
+
+function mirrorVector(x, y, mirrorH, mirrorV) {
+    return { x: x * (mirrorH ? -1 : 1), y: y * (mirrorV ? -1 : 1) };
+}
+
+/**
+ * Exact render geometry used by SCA's renderTexture.
+ * Width/height and the rotation bbox are rounded exactly like the plugin.
+ */
+export function computeLayout(input = {}) {
+    const sourceWidth = Math.max(0, toFiniteNumber(input.sourceWidth, 0));
+    const sourceHeight = Math.max(0, toFiniteNumber(input.sourceHeight, 0));
+    const scaleX = toFiniteNumber(input.scaleX, 100);
+    const scaleY = toFiniteNumber(input.scaleY, 100);
+    const anchorX = toFiniteNumber(input.anchorX, DEFAULT_ANCHOR.x);
+    const anchorY = toFiniteNumber(input.anchorY, DEFAULT_ANCHOR.y);
+    const offsetX = toFiniteNumber(input.offsetX, 0);
+    const offsetY = toFiniteNumber(input.offsetY, 0);
+    const rotation = toFiniteNumber(input.rotation, 0);
+
+    const width = Math.round(sourceWidth * scaleX / 100);
+    const height = Math.round(sourceHeight * scaleY / 100);
+    const radians = rotation * Math.PI / 180;
+    const cos = Math.abs(Math.cos(radians));
+    const sin = Math.abs(Math.sin(radians));
+    const bboxWidth = Math.round(width * cos + height * sin);
+    const bboxHeight = Math.round(width * sin + height * cos);
+    const centerX = anchorX + offsetX + width / 2;
+    const centerY = anchorY + offsetY + height / 2;
+    const drawX = anchorX + offsetX - (bboxWidth - width) / 2;
+    const drawY = anchorY + offsetY - (bboxHeight - height) / 2;
+
+    const corners = [
+        [-width / 2, -height / 2],
+        [width / 2, -height / 2],
+        [width / 2, height / 2],
+        [-width / 2, height / 2]
+    ].map(([x, y]) => {
+        const point = rotateVector(x, y, radians);
+        return { x: centerX + point.x, y: centerY + point.y };
+    });
+
+    return {
+        sourceWidth, sourceHeight,
+        width, height, bboxWidth, bboxHeight,
+        anchorX, anchorY, offsetX, offsetY,
+        scaleX, scaleY, rotation, radians,
+        mirrorH: input.mirrorH === true,
+        mirrorV: input.mirrorV === true,
+        centerX, centerY, drawX, drawY,
+        corners,
+        bboxArea: bboxWidth * bboxHeight
+    };
+}
+
+/** Map a source-image pixel to character-canvas coordinates. */
+export function worldPointFromSource(layout, sourceX, sourceY, mirrorH = layout.mirrorH, mirrorV = layout.mirrorV) {
+    const scaleX = layout.sourceWidth > 0 ? layout.width / layout.sourceWidth : 0;
+    const scaleY = layout.sourceHeight > 0 ? layout.height / layout.sourceHeight : 0;
+    const localX = sourceX * scaleX - layout.width / 2;
+    const localY = sourceY * scaleY - layout.height / 2;
+    const mirrored = mirrorVector(localX, localY, mirrorH, mirrorV);
+    const rotated = rotateVector(mirrored.x, mirrored.y, layout.radians);
+    return { x: layout.centerX + rotated.x, y: layout.centerY + rotated.y };
+}
+
+/** Inverse of worldPointFromSource; returns fractional source pixels. */
+export function sourcePointFromWorld(layout, worldX, worldY, mirrorH = layout.mirrorH, mirrorV = layout.mirrorV) {
+    const dx = worldX - layout.centerX;
+    const dy = worldY - layout.centerY;
+    const local = rotateVector(dx, dy, -layout.radians);
+    const unmirrored = mirrorVector(local.x, local.y, mirrorH, mirrorV);
+    const scaleX = layout.width > 0 ? layout.width / layout.sourceWidth : 1;
+    const scaleY = layout.height > 0 ? layout.height / layout.sourceHeight : 1;
+    return {
+        x: (unmirrored.x + layout.width / 2) / scaleX,
+        y: (unmirrored.y + layout.height / 2) / scaleY
+    };
+}
+
+/**
+ * Keep the cropped image's content in place. The crop origin becomes the new
+ * image's top-left; rotation/mirror are applied in rendered space, exactly as
+ * renderTexture draws the bbox canvas.
+ */
+export function compensateCrop(input = {}) {
+    const oldSourceWidth = Math.max(0, toFiniteNumber(input.oldSourceWidth, 0));
+    const oldSourceHeight = Math.max(0, toFiniteNumber(input.oldSourceHeight, 0));
+    const newSourceWidth = Math.max(0, toFiniteNumber(input.newSourceWidth, 0));
+    const newSourceHeight = Math.max(0, toFiniteNumber(input.newSourceHeight, 0));
+    const scaleX = toFiniteNumber(input.scaleX, 100);
+    const scaleY = toFiniteNumber(input.scaleY, 100);
+    const rotation = toFiniteNumber(input.rotation, 0);
+    const radians = rotation * Math.PI / 180;
+    const mirrorH = input.mirrorH === true;
+    const mirrorV = input.mirrorV === true;
+    const offsetX = toFiniteNumber(input.offsetX, 0);
+    const offsetY = toFiniteNumber(input.offsetY, 0);
+    const cropLeft = toFiniteNumber(input.cropLeft, 0);
+    const cropTop = toFiniteNumber(input.cropTop, 0);
+
+    const oldWidth = Math.round(oldSourceWidth * scaleX / 100);
+    const oldHeight = Math.round(oldSourceHeight * scaleY / 100);
+    const newWidth = Math.round(newSourceWidth * scaleX / 100);
+    const newHeight = Math.round(newSourceHeight * scaleY / 100);
+
+    if (!oldSourceWidth || !oldSourceHeight || !newSourceWidth || !newSourceHeight) {
+        return { offsetX: Math.round(offsetX), offsetY: Math.round(offsetY) };
+    }
+
+    const sourceScaleX = oldWidth / oldSourceWidth;
+    const sourceScaleY = oldHeight / oldSourceHeight;
+    const local = mirrorVector(
+        cropLeft * sourceScaleX - oldWidth / 2,
+        cropTop * sourceScaleY - oldHeight / 2,
+        mirrorH,
+        mirrorV
+    );
+    const moved = rotateVector(local.x, local.y, radians);
+    const newHalf = mirrorVector(newWidth / 2, newHeight / 2, mirrorH, mirrorV);
+    const newHalfRotated = rotateVector(newHalf.x, newHalf.y, radians);
+
+    return {
+        offsetX: Math.round(offsetX + oldWidth / 2 - newWidth / 2 + moved.x + newHalfRotated.x),
+        offsetY: Math.round(offsetY + oldHeight / 2 - newHeight / 2 + moved.y + newHalfRotated.y)
+    };
+}
+
+/** Inclusive alpha bounding box; returns null for a fully transparent image. */
+export function alphaBounds(imageData, threshold = 1) {
+    if (!imageData || !imageData.data || !imageData.width || !imageData.height) return null;
+    const { data, width, height } = imageData;
+    let left = width, top = height, right = -1, bottom = -1;
+    for (let y = 0; y < height; y++) {
+        const row = y * width * 4;
+        for (let x = 0; x < width; x++) {
+            if (data[row + x * 4 + 3] >= threshold) {
+                if (x < left) left = x;
+                if (x > right) right = x;
+                if (y < top) top = y;
+                if (y > bottom) bottom = y;
+            }
+        }
+    }
+    if (right < left || bottom < top) return null;
+    return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+/** Mirrors sanitizeRenderParams in src/assets/textureValidation.js. */
+export function normalizeRenderParams(raw, partial = false) {
+    if (!isRecord(raw)) return partial ? {} : { ...DEFAULT_RENDER };
+    const result = partial ? {} : { ...DEFAULT_RENDER };
+    if (typeof raw.TextureURL === "string") {
+        result.TextureURL = raw.TextureURL.trim().slice(0, MAX_URL_LENGTH);
+    }
+    for (const [key, [min, max]] of Object.entries(NUMBER_RANGES)) {
+        let source = raw[key];
+        if ((key === "ScaleX" || key === "ScaleY") && (source === undefined || source === null || source === "")) {
+            source = raw.Scale;
+        }
+        if (source === undefined || source === null || source === "") continue;
+        const number = Number(source);
+        if (Number.isFinite(number)) result[key] = clamp(Math.trunc(number), min, max);
+    }
+    for (const key of BOOLEAN_FIELDS) {
+        if (typeof raw[key] === "boolean") result[key] = raw[key];
+    }
+    return result;
+}
+
+/** Mirrors sanitizeTexture; throws on non-objects like the importer does. */
+export function normalizeTexture(raw) {
+    if (!isRecord(raw)) throw new Error("Invalid texture configuration");
+    const result = normalizeRenderParams(raw);
+    result.Alias = typeof raw.Alias === "string" ? raw.Alias.slice(0, MAX_ALIAS_LENGTH) : "";
+    for (const key of ["TextureURLSource", "CurrentConfigurator"]) {
+        result[key] = Number.isSafeInteger(raw[key]) && raw[key] > 0 ? raw[key] : 0;
+    }
+    result.PoseSettings = {};
+    if (isRecord(raw.PoseSettings)) {
+        for (const [key, pose] of Object.entries(raw.PoseSettings).slice(0, 100)) {
+            if (!/^[A-Za-z]+(?:\+[A-Za-z]+)*$/.test(key) || !isRecord(pose)) continue;
+            result.PoseSettings[key] = {
+                ...normalizeRenderParams(pose, true),
+                enabled: pose.enabled === true
+            };
+        }
+    }
+    return result;
+}
+
+/** Build a valid v7 export, optionally replacing one layer in an imported config. */
+export function buildConfig(input = {}) {
+    const texture = normalizeTexture(input.texture);
+    const layerIndex = clamp(toIntOr(input.layerIndex, 0), 0, MAX_TEXTURES - 1);
+    const layerName = LAYER_NAMES[layerIndex];
+    const priority = Number.isFinite(Number(input.priority)) ? clamp(Math.trunc(Number(input.priority)), -99, 99) : null;
+
+    if (isRecord(input.baseConfig) && Array.isArray(input.baseConfig.textures)) {
+        const config = JSON.parse(JSON.stringify(input.baseConfig));
+        config.type = CONFIG_TYPE;
+        config.version = CONFIG_VERSION;
+        config.textures = config.textures.slice(0, MAX_TEXTURES);
+        while (config.textures.length < layerIndex) config.textures.push(null);
+        config.textures[layerIndex] = texture;
+        if (!isRecord(config.overridePriority)) config.overridePriority = {};
+        if (priority === null) delete config.overridePriority[layerName];
+        else config.overridePriority[layerName] = priority;
+        if (!isRecord(config.hideOverrides)) config.hideOverrides = {};
+        return config;
+    }
+
+    const config = {
+        type: CONFIG_TYPE,
+        version: CONFIG_VERSION,
+        textures: [texture],
+        overridePriority: {}
+    };
+    if (priority !== null) config.overridePriority[layerName] = priority;
+    for (const key of HIDE_KEYS) config[key] = false;
+    config.hideOnlyWhenReady = false;
+    config.hideOverrides = {};
+    return config;
+}
+
+export function fitContain(contentWidth, contentHeight, boxWidth, boxHeight) {
+    if (contentWidth <= 0 || contentHeight <= 0 || boxWidth <= 0 || boxHeight <= 0) return 1;
+    return Math.min(boxWidth / contentWidth, boxHeight / contentHeight);
+}
+
+export function estimateScaledBbox(sourceWidth, sourceHeight, scaleX, scaleY, rotation) {
+    const radians = toFiniteNumber(rotation, 0) * Math.PI / 180;
+    const width = Math.round(toFiniteNumber(sourceWidth, 0) * toFiniteNumber(scaleX, 100) / 100);
+    const height = Math.round(toFiniteNumber(sourceHeight, 0) * toFiniteNumber(scaleY, 100) / 100);
+    const bboxWidth = Math.round(width * Math.abs(Math.cos(radians)) + height * Math.abs(Math.sin(radians)));
+    const bboxHeight = Math.round(width * Math.abs(Math.sin(radians)) + height * Math.abs(Math.cos(radians)));
+    return { width, height, bboxWidth, bboxHeight, area: bboxWidth * bboxHeight };
+}
