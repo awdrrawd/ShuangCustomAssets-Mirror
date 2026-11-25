@@ -21,13 +21,14 @@ async function SCACaptureReference(mode = "current", options = {}) {
     const FULL = ["Hogtied", "AllFours"];
     const WIDTH = 500;
     const HEIGHT = 1000;
+    // These are the default creation-screen body choices (clothes removed).
     const wanted = [
-        ["BodyUpper", "Normal"], ["BodyLower", "Normal"],
+        ["BodyUpper", "Small"], ["BodyLower", "Small"],
         ["ArmsLeft", ""], ["ArmsRight", ""], ["HandsLeft", ""], ["HandsRight", ""],
         ["Head", "Default"],
         ["Eyes", "Eyes1"], ["Eyes2", "Eyes1"], ["Eyebrows", "Eyebrows1"], ["Mouth", "Regular"],
-        ["HairFront", "HairFront1"], ["HairBack", "HairBack1"], ["BodyStyle", "Original"],
-        ["Height", "H1000"], ["Nipples", "Nipples1"], ["Pussy", "Pussy1"]
+        ["HairFront", "HairFront1"], ["HairBack", "HairNone"], ["BodyStyle", "Original"],
+        ["Height", "H0950"], ["Nipples", "Nipples1"], ["Pussy", "Pussy1"]
     ];
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const mappingFor = key => {
