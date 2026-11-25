@@ -22,7 +22,9 @@ async function SCACaptureReference(mode = "current", options = {}) {
     const WIDTH = 500;
     const HEIGHT = 1000;
     const wanted = [
-        ["BodyUpper", "Normal"], ["BodyLower", "Normal"], ["Head", "Default"],
+        ["BodyUpper", "Normal"], ["BodyLower", "Normal"],
+        ["ArmsLeft", ""], ["ArmsRight", ""], ["HandsLeft", ""], ["HandsRight", ""],
+        ["Head", "Default"],
         ["Eyes", "Eyes1"], ["Eyes2", "Eyes1"], ["Eyebrows", "Eyebrows1"], ["Mouth", "Regular"],
         ["HairFront", "HairFront1"], ["HairBack", "HairBack1"], ["BodyStyle", "Original"],
         ["Height", "H1000"], ["Nipples", "Nipples1"], ["Pussy", "Pussy1"]
