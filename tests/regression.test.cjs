@@ -15,7 +15,7 @@ before(async () => {
         persistence: 'lib/persistence', list: 'assets/listView', slots: 'assets/textureListCanvas',
         hide: 'assets/hideArray', shared: 'assets/state', constants: 'assets/constants', limits: 'lib/imageLimits',
         tutorial: 'assets/tutorial', tutorialPages: 'i18n/tutorial', images: 'lib/gifPlayer', i18n: 'i18n/index', catalog: 'i18n/messages', animation: 'lib/gifAnimationLoop', modTag: 'lib/modTag',
-        propertyCompat: 'assets/propertyValidationCompat'
+        propertyCompat: 'assets/propertyValidationCompat', refreshWidget: 'assets/refreshWidget'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -1189,4 +1189,34 @@ test('R134 property validation keeps SCA custom fields but leaves registered fie
     const omitted = hook([input, { Name: api.constants.ASSET_NAME }, { omit: ['Textures'] }], () => ({ value: {} }));
     assert.equal(omitted.value.Textures, undefined);
     assert.deepEqual(omitted.value.HideOverrides, { Clothes: true });
+});
+
+test('refresh widget clamps to the viewport and docks on the nearest edge', () => {
+    const { api } = session();
+    const widget = api.refreshWidget;
+    assert.equal(widget.pickDock(10, 800), 'left');
+    assert.equal(widget.pickDock(399, 800), 'left');
+    assert.equal(widget.pickDock(400, 800), 'right');
+    assert.equal(widget.pickDock(799, 800), 'right');
+    assert.equal(widget.clampFabTop(-50, 600), 8);
+    assert.equal(widget.clampFabTop(1000, 600), 600 - 34 - 8);
+    assert.equal(widget.clampFabTop(200, 600), 200);
+});
+
+test('refresh widget counts only loading and failed textures as pending', () => {
+    const { api } = session();
+    const widget = api.refreshWidget;
+    const entries = ['ready', 'loading', 'failed', 'blocked', 'hidden', 'loading'].map(state => ({ state }));
+    const summary = widget.summarizeEntries(entries);
+    assert.equal(summary.total, 6);
+    assert.equal(summary.loading, 2);
+    assert.equal(summary.failed, 1);
+    const empty = widget.summarizeEntries([]);
+    assert.equal(empty.total, 0);
+    assert.equal(empty.loading, 0);
+    assert.equal(empty.failed, 0);
+    assert.equal(widget.isRetryableState('failed'), true);
+    assert.equal(widget.isRetryableState('ready'), true);
+    assert.equal(widget.isRetryableState('untrusted'), false);
+    assert.equal(widget.isRetryableState('disabled'), false);
 });

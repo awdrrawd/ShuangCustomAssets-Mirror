@@ -13,6 +13,7 @@ ShuangCustomAssets is a Bondage Club mod that lets players load custom textures 
 | Import / Export | Export, share, and import JSON configs | [Import / Export](./usage-import-export.md) |
 | Security | Domain whitelist management to block malicious images | [Security Settings](./usage-security.md) |
 | Animated Images | GIF playback toggle, frame rate, game FPS sync | [Security Settings — Animated Images](./usage-security.md#animated-images) |
+| Texture Refresh | Half-hidden floating button; inspect room texture status and retry one or all failures | [Texture Refresh](./usage-refresh-widget.md) |
 
 ## Quick Start
 

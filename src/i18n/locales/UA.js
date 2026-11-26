@@ -339,5 +339,20 @@ export default {
     "textureListDom.add_hint": "Натисніть, щоб додати текстуру до комірки",
     "textureListDom.delete_hint": "Натисніть «Видалити», щоб прибрати цей шар",
     "importExport.mode_append": "Додавання",
-    "importExport.mode_replace": "Заміна"
+    "importExport.mode_replace": "Заміна",
+    "refreshWidget.title": "Оновити текстури",
+    "refreshWidget.button_title": "Оновити текстури",
+    "refreshWidget.retry_all": "Повторити помилки",
+    "refreshWidget.close": "Закрити",
+    "refreshWidget.empty": "У цій кімнаті немає власних текстур",
+    "refreshWidget.summary": "Текстур: {0} · завантажується {1} · помилок {2}",
+    "refreshWidget.ready": "Завантажено",
+    "refreshWidget.loading": "Завантаження",
+    "refreshWidget.failed": "Помилка",
+    "refreshWidget.hidden": "Приховано",
+    "refreshWidget.blocked": "Заблоковано",
+    "refreshWidget.untrusted": "Домен не довірений",
+    "refreshWidget.disabled": "Завантаження вимкнено",
+    "refreshWidget.layer": "Шар {0}",
+    "refreshWidget.retry_one": "Перезавантажити цю текстуру"
 };

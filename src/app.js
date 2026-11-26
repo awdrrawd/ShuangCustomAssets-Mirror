@@ -19,6 +19,7 @@ import { setupLoginBadge, setupDialogHooks } from "./assets/customTexture.js";
 import { initSettings, setupSettingsHooks } from "./assets/settings.js";
 import { setupItemEditBeacon } from "./assets/itemEditBeacon.js";
 import { setupPropertyValidationCompat } from "./assets/propertyValidationCompat.js";
+import { setupRefreshWidget } from "./assets/refreshWidget.js";
 
 // 暴露给控制台，方便排查时打开过程日志：ShuangAssets.Logger.debugEnabled = true
 /** @type {any} */ (globalThis).ShuangAssets = { Logger };
@@ -48,6 +49,8 @@ function init() {
             setupModTagHooks(HookManager);
             // 注册编辑动作信标接收钩子（把 SCA-itemedit Action 本地化为接收方语言）
             setupItemEditBeacon(HookManager);
+            // 注册房间贴图刷新悬浮按钮（只在聊天室显示）
+            setupRefreshWidget(HookManager);
             // 注册扩展设置页面（玩家登录后可用）
             HookManager.afterPlayerLogin(() => {
                 initSettings();

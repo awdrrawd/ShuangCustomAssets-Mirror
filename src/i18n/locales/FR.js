@@ -339,5 +339,20 @@ export default {
     "textureListDom.add_hint": "Cliquer pour ajouter une texture ici",
     "textureListDom.delete_hint": "Cliquer sur Supprimer pour retirer ce calque",
     "importExport.mode_append": "Ajout",
-    "importExport.mode_replace": "Remplacement"
+    "importExport.mode_replace": "Remplacement",
+    "refreshWidget.title": "Actualiser les textures",
+    "refreshWidget.button_title": "Actualiser les textures",
+    "refreshWidget.retry_all": "Réessayer les échecs",
+    "refreshWidget.close": "Fermer",
+    "refreshWidget.empty": "Aucune texture personnalisée dans cette pièce",
+    "refreshWidget.summary": "{0} textures · {1} en chargement · {2} en échec",
+    "refreshWidget.ready": "Chargée",
+    "refreshWidget.loading": "Chargement",
+    "refreshWidget.failed": "Échec",
+    "refreshWidget.hidden": "Masquée",
+    "refreshWidget.blocked": "Bloquée",
+    "refreshWidget.untrusted": "Domaine non fiable",
+    "refreshWidget.disabled": "Chargement désactivé",
+    "refreshWidget.layer": "Calque {0}",
+    "refreshWidget.retry_one": "Recharger cette texture"
 };
