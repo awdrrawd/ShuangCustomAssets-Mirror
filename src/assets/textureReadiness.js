@@ -31,6 +31,21 @@ export function resolvePoseParams(texture, drawPose) {
     return { ...base, ...sanitizeRenderParams(ps, true) };
 }
 
+/**
+ * 把贴图 URL 解析成实际要请求的地址。
+ * 插件自身 CDN 的固定资源在主源失败时回退到备用源；其余 URL 原样返回。
+ * 渲染、状态判断与「贴图刷新」都走同一份解析，避免各自判断出不同地址。
+ * @param {string} url
+ * @returns {string}
+ */
+export function resolveTextureImageUrl(url) {
+    if (typeof url !== "string") return "";
+    if (url.startsWith(ASSETS_CDN_PRIMARY + "/")) {
+        return resolveFixedAssetUrl(url.substring((ASSETS_CDN_PRIMARY + "/").length));
+    }
+    return url;
+}
+
 /** 当前玩家屏蔽名单（贴图显示与列表预览共用同一份） */
 export function getBlockedPlayers() {
     try {
@@ -73,10 +88,7 @@ export function getTextureStatus(texture, drawPose) {
     if (!params.TextureURL || params.Visible === false) return "none";
     if (!isUrlAllowed(params.TextureURL)) return "failed";
 
-    let imageUrl = params.TextureURL;
-    if (imageUrl.startsWith(ASSETS_CDN_PRIMARY + "/")) {
-        imageUrl = resolveFixedAssetUrl(imageUrl.substring((ASSETS_CDN_PRIMARY + "/").length));
-    }
+    const imageUrl = resolveTextureImageUrl(params.TextureURL);
 
     const animation = getAnimatedImage(imageUrl, undefined, getAnimatedImageEnabled());
     if (animation.error) return "failed";

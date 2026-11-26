@@ -339,5 +339,20 @@ export default {
     "textureListDom.add_hint": "點擊將貼圖加入此欄位",
     "textureListDom.delete_hint": "點擊刪除按鈕移除此圖層",
     "importExport.mode_append": "追加",
-    "importExport.mode_replace": "取代"
+    "importExport.mode_replace": "取代",
+    "refreshWidget.title": "貼圖重新整理",
+    "refreshWidget.button_title": "貼圖重新整理",
+    "refreshWidget.retry_all": "重試異常",
+    "refreshWidget.close": "關閉",
+    "refreshWidget.empty": "目前房間沒有可重新整理的自訂貼圖",
+    "refreshWidget.summary": "共 {0} 張 · 載入中 {1} · 失敗 {2}",
+    "refreshWidget.ready": "已載入",
+    "refreshWidget.loading": "載入中",
+    "refreshWidget.failed": "載入失敗",
+    "refreshWidget.hidden": "已隱藏",
+    "refreshWidget.blocked": "已封鎖",
+    "refreshWidget.untrusted": "網域未受信任",
+    "refreshWidget.disabled": "載入已關閉",
+    "refreshWidget.layer": "圖層 {0}",
+    "refreshWidget.retry_one": "重新載入這張貼圖"
 };

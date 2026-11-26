@@ -339,5 +339,20 @@ export default {
     "textureListDom.add_hint": "点击添加贴图到此槽位",
     "textureListDom.delete_hint": "点击右侧删除按钮移除此图层",
     "importExport.mode_append": "追加",
-    "importExport.mode_replace": "覆盖"
+    "importExport.mode_replace": "覆盖",
+    "refreshWidget.title": "贴图刷新",
+    "refreshWidget.button_title": "贴图刷新",
+    "refreshWidget.retry_all": "重试异常",
+    "refreshWidget.close": "关闭",
+    "refreshWidget.empty": "当前房间没有可刷新的自定义贴图",
+    "refreshWidget.summary": "共 {0} 张 · 加载中 {1} · 失败 {2}",
+    "refreshWidget.ready": "已加载",
+    "refreshWidget.loading": "加载中",
+    "refreshWidget.failed": "加载失败",
+    "refreshWidget.hidden": "已隐藏",
+    "refreshWidget.blocked": "已屏蔽",
+    "refreshWidget.untrusted": "域名未信任",
+    "refreshWidget.disabled": "加载已关闭",
+    "refreshWidget.layer": "图层 {0}",
+    "refreshWidget.retry_one": "重新加载这张贴图"
 };

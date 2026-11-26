@@ -104,7 +104,8 @@ export const Logger = {
  * 用来让 cacheGC 判断这张图片是否已经「画面上看不到了」，进而释放内存。
  * _waiters 记录「图片还没加载完成前，想在它就绪时被通知一次」的回调，
  * 用途见下方 getCorsImage 的 onReady 参数说明
- * @type {Map<string, {img: HTMLImageElement, loaded: boolean, failed: boolean, lastUsed: number, _waiters: Set<Function>}>}
+ * _timeout 是这张图的加载超时计时器，丢掉缓存条目时要一并清掉，避免计时器空转到超时
+ * @type {Map<string, {img: HTMLImageElement, loaded: boolean, failed: boolean, lastUsed: number, _waiters: Set<Function>, _timeout: number|null}>}
  */
 const _corsImageCache = new Map();
 registerPrunableCache(_corsImageCache, t("utils.static_image"));
@@ -127,8 +128,9 @@ export function getCorsImage(url, onReady, playerTexture = false) {
     let entry = _corsImageCache.get(url);
     if (!entry) {
         const img = new Image();
-        entry = { img, loaded: false, failed: false, lastUsed: Date.now(), _waiters: new Set(), playerTexture };
+        entry = { img, loaded: false, failed: false, lastUsed: Date.now(), _waiters: new Set(), playerTexture, _timeout: null };
         const timeout = setTimeout(() => { img.src = ""; fail(); }, getImageTimeoutMs());
+        entry._timeout = timeout;
         img.addEventListener("load", () => {
             clearTimeout(timeout);
             entry.loaded = true;
@@ -164,10 +166,35 @@ export function peekCorsImage(url) { return _corsImageCache.get(url); }
 export function cancelTextureImageLoads() {
     for (const [url, entry] of _corsImageCache) {
         if (!entry.playerTexture || entry.loaded) continue;
+        entry.loaded = true;
+        entry.failed = true;
+        clearTimeout(entry._timeout);
         entry._waiters.clear();
         entry.img.src = "";
         _corsImageCache.delete(url);
     }
+}
+
+/**
+ * 丢掉某个网址的静态图片缓存，让下一次 getCorsImage 重新下载。
+ * 用于「贴图刷新」：加载失败或卡住的图片不会自动重试，必须先把缓存条目移除，
+ * 否则 getCorsImage 会一直命中同一份失败结果。
+ * 注意：这里只负责丢缓存，呼叫端仍要再触发一次角色重绘，图片才会真正重新请求。
+ * @param {string} url
+ * @returns {boolean} 是否移除了一个缓存条目
+ */
+export function resetCorsImage(url) {
+    const entry = _corsImageCache.get(url);
+    if (!entry) return false;
+    // 先标记完成再清空 src：清空 src 可能再触发一次 error 事件，
+    // fail() 看到 loaded 就会直接返回，不会重复打印加载失败日志
+    entry.loaded = true;
+    entry.failed = true;
+    clearTimeout(entry._timeout);
+    entry._waiters.clear();
+    entry.img.src = "";
+    _corsImageCache.delete(url);
+    return true;
 }
 
 export default {

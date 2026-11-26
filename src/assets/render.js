@@ -4,14 +4,13 @@ import { drawCapturedTexture, captureTextureGeometry, clearTextureGeometry } fro
  * 提取自 extended.AfterDraw hook，每图层渲染自定义贴图
  */
 
-import { LAYER_NAMES, ASSETS_CDN_PRIMARY } from "./constants.js";
-import { resolveFixedAssetUrl } from "./cdnFallback.js";
+import { LAYER_NAMES } from "./constants.js";
 import { updateHideArray } from "./hideArray.js";
-import { resolvePoseParams, getBlockedPlayers, isTextureBlocked } from "./textureReadiness.js";
+import { resolvePoseParams, getBlockedPlayers, isTextureBlocked, resolveTextureImageUrl } from "./textureReadiness.js";
 import { getCorsImage } from "@lib/utils.js";
 import { getAnimatedImage, getGifFrameState, resolveAnimatedFrame, STREAM_RETRY_MS } from "@lib/gifPlayer.js";
 import { notifyGifFrame } from "@lib/gifAnimationLoop.js";
-import { queueOneShotRefresh, queueLayerRefresh, queueDelayedRefresh } from "@lib/refreshScheduler.js";
+import { queueOneShotRefresh, queueLayerRefresh, queueDelayedRefresh, getTextureRenderEpoch } from "@lib/refreshScheduler.js";
 import { isUrlAllowed, isDomainInWhitelist, getDomainWarningEnabled, getAnimatedImageEnabled, getImageLoadingEnabled } from "./settings.js";
 
 // 列表预览等既有调用方仍从 render 取用；实际实现已移到 textureReadiness，避免重复逻辑
@@ -98,9 +97,7 @@ export function renderTexture(data, originalFunction, drawData) {
     }
 
     // 固定资源（插件自身 CDN）：主源加载失败时自动回退到 Netlify 备用源
-    if (imageUrl.startsWith(ASSETS_CDN_PRIMARY + "/")) {
-        imageUrl = resolveFixedAssetUrl(imageUrl.substring((ASSETS_CDN_PRIMARY + "/").length));
-    }
+    imageUrl = resolveTextureImageUrl(imageUrl);
 
     // 内容导向的 GIF 检测：不管网址后缀写什么，一律先看档案实际内容是不是 GIF、
     // 解压后实际帧数是否 > 1，而不是用 .gif 副檔名去猜
@@ -212,7 +209,7 @@ export function renderTexture(data, originalFunction, drawData) {
     // 把目前该显示的 GIF 帧索引也纳入缓存 key：帧没换就不会跟 rotation/opacity 等其他参数一样触发重绘，
     // 帧真正换了（由该 GIF 自己的每帧延迟决定，而不是固定的轮询间隔）才会重绘一次，
     // 不会有「每隔固定时间就强制刷新」的持续开销
-    const currentParams = `${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}`;
+    const currentParams = `${getTextureRenderEpoch(imageUrl)}_${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}`;
 
     let tempCanvas = data.PersistentData?.[layerCanvasKey];
     const paramsChanged = data.PersistentData?.[layerParamsKey] !== currentParams;

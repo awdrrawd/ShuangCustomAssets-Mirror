@@ -490,9 +490,12 @@ export function getAnimatedImage(url, onReady, animated = true) {
     // fetch + 解码整体排进并发限制队列：房间人多、大量贴图同时开始加载时，
     // 同时间只会有最多 MAX_CONCURRENT_DECODES 个在实际做事，其余在队列里等，
     // 避免所有人的 GIF 同一瞬间一起挤爆主执行绪
-    scheduleDecodeTask(() =>
-        fetchImageBuffer(url)
-            .then(async (buffer) => {
+    scheduleDecodeTask(() => {
+        // 条目在排队期间被 resetAnimatedImage 丢掉：不再发起下载
+        if (_gifCache.get(url) !== entry) return Promise.resolve();
+        return fetchImageBuffer(url).then(async (buffer) => {
+                // 条目在下载期间被 resetAnimatedImage 丢掉时，不要再解码一份没人要的结果
+                if (_gifCache.get(url) !== entry) return;
                 const header = new Uint8Array(buffer, 0, Math.min(12, buffer.byteLength));
                 const isGifHeader = header[0] === 0x47 && header[1] === 0x49 && header[2] === 0x46; // "GIF"
                 // PNG 完整签名是 8 bytes（89 50 4E 47 0D 0A 1A 0A），这里取前 4 bytes 已足够判断类型，
@@ -623,6 +626,9 @@ export function getAnimatedImage(url, onReady, animated = true) {
                 notifyReady(entry);
             })
             .catch((err) => {
+                // 条目已经被 resetAnimatedImage 丢掉：旧任务的结果一律丢弃，
+                // 不要覆盖或通知已经没人使用的 entry
+                if (_gifCache.get(url) !== entry) return;
                 if (err?.name === "AbortError") {
                     if (_gifCache.get(url) === entry) _gifCache.delete(url);
                     entry.loaded = true;
@@ -637,13 +643,33 @@ export function getAnimatedImage(url, onReady, animated = true) {
                 entry.loaded = true;
                 notifyReady(entry);
                 Logger.warn(t("gifPlayer.failed_to_parse_gif_apng_webp_the_host_may_not_support_cors_or_th", [url]), err);
-            })
-    );
+            });
+    });
 
     return entry;
 }
 
 export function peekAnimatedImage(url) { return _gifCache.get(url); }
+
+/**
+ * 丢掉某个网址的动图解析缓存，让下一次 getAnimatedImage 重新下载 / 解码。
+ * 用于「贴图刷新」：解析失败或卡住的动图不会自动重试。
+ * 已经排进并发队列或正在 fetch 的任务无法真的中止，但条目移除后任务的
+ * 结果会被丢弃（见 getAnimatedImage 内的缓存同一性检查），不会覆盖新条目。
+ * 串流模式还持有 ImageDecoder 的压缩数据，删除前先 dispose 释放。
+ * @param {string} url
+ * @returns {boolean} 是否移除了一个缓存条目
+ */
+export function resetAnimatedImage(url) {
+    const entry = _gifCache.get(url);
+    if (!entry) return false;
+    entry._waiters.clear();
+    // 先标记完成：即使有代码还拿着这个 entry，也不会把它当成「还在加载」
+    entry.loaded = true;
+    try { entry.dispose?.(); } catch { /* decoder 可能已经关闭 */ }
+    _gifCache.delete(url);
+    return true;
+}
 
 /**
  * 依经过的时间，从已解码的帧数组中选出目前应显示的帧「索引」，并顺便算出
@@ -670,5 +696,6 @@ export function getGifFrameState(entry, elapsedMs) {
 
 export default {
     getAnimatedImage,
-    getGifFrameState
+    getGifFrameState,
+    resetAnimatedImage
 };

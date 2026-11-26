@@ -339,5 +339,20 @@ export default {
     "textureListDom.add_hint": "Нажмите, чтобы добавить текстуру в ячейку",
     "textureListDom.delete_hint": "Нажмите «Удалить», чтобы убрать этот слой",
     "importExport.mode_append": "Добавление",
-    "importExport.mode_replace": "Замена"
+    "importExport.mode_replace": "Замена",
+    "refreshWidget.title": "Обновить текстуры",
+    "refreshWidget.button_title": "Обновить текстуры",
+    "refreshWidget.retry_all": "Повторить ошибки",
+    "refreshWidget.close": "Закрыть",
+    "refreshWidget.empty": "В этой комнате нет пользовательских текстур",
+    "refreshWidget.summary": "Текстур: {0} · загружается {1} · ошибок {2}",
+    "refreshWidget.ready": "Загружено",
+    "refreshWidget.loading": "Загрузка",
+    "refreshWidget.failed": "Ошибка",
+    "refreshWidget.hidden": "Скрыто",
+    "refreshWidget.blocked": "Заблокировано",
+    "refreshWidget.untrusted": "Домен не доверен",
+    "refreshWidget.disabled": "Загрузка отключена",
+    "refreshWidget.layer": "Слой {0}",
+    "refreshWidget.retry_one": "Перезагрузить эту текстуру"
 };
