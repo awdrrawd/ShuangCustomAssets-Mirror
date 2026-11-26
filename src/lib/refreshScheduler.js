@@ -90,6 +90,28 @@ export function queueDelayedRefresh(C, delayMs = 16) {
 const _pendingLayerRefresh = new Set();
 
 /**
+ * 每个贴图 URL 的「重绘代数」。
+ *
+ * render.js 会按 URL + 尺寸 + 旋转等参数缓存每层的 canvas。贴图刷新时 URL 没变、
+ * 参数也没变，光清掉图片缓存并不会让那一层重画（缓存 key 完全相同），画面会继续
+ * 显示旧的像素。刷新时递增对应 URL 的代数，render.js 把这个值纳入缓存 key，
+ * 就能只让被刷新的贴图重绘一次，而不影响其他图层。
+ * @type {Map<string, number>}
+ */
+const _textureRenderEpochs = new Map();
+
+/** 让某个 URL 的所有已缓存图层在下次绘制时失效 */
+export function invalidateTextureRenderCache(url) {
+    if (!url) return;
+    _textureRenderEpochs.set(url, (_textureRenderEpochs.get(url) || 0) + 1);
+}
+
+/** 读取某个 URL 当前的重绘代数；没刷新过就是 0 */
+export function getTextureRenderEpoch(url) {
+    return _textureRenderEpochs.get(url) || 0;
+}
+
+/**
  * 排入「下一轮事件循环重新计算外观图层」。
  * Hide 数组变化会改变哪些服装参与绘制，必须走完整的 CharacterRefresh 重建
  * AppearanceLayers；轻量的 CharacterAppearanceBuildCanvas 只会用旧图层重画像素，

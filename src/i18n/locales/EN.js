@@ -339,5 +339,20 @@ export default {
     "textureListDom.add_hint": "Click to add a texture to this slot",
     "textureListDom.delete_hint": "Click Delete to remove this layer",
     "importExport.mode_append": "Append",
-    "importExport.mode_replace": "Replace"
+    "importExport.mode_replace": "Replace",
+    "refreshWidget.title": "Texture refresh",
+    "refreshWidget.button_title": "Texture refresh",
+    "refreshWidget.retry_all": "Retry failures",
+    "refreshWidget.close": "Close",
+    "refreshWidget.empty": "No custom textures in this room",
+    "refreshWidget.summary": "{0} textures · {1} loading · {2} failed",
+    "refreshWidget.ready": "Loaded",
+    "refreshWidget.loading": "Loading",
+    "refreshWidget.failed": "Failed",
+    "refreshWidget.hidden": "Hidden",
+    "refreshWidget.blocked": "Blocked",
+    "refreshWidget.untrusted": "Untrusted domain",
+    "refreshWidget.disabled": "Loading off",
+    "refreshWidget.layer": "Layer {0}",
+    "refreshWidget.retry_one": "Reload this texture"
 };

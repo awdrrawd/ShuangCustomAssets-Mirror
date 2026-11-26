@@ -339,5 +339,20 @@ export default {
     "textureListDom.add_hint": "Klicken, um diesem Platz eine Textur hinzuzufügen",
     "textureListDom.delete_hint": "Auf Löschen klicken, um diese Ebene zu entfernen",
     "importExport.mode_append": "Anhängen",
-    "importExport.mode_replace": "Ersetzen"
+    "importExport.mode_replace": "Ersetzen",
+    "refreshWidget.title": "Texturen aktualisieren",
+    "refreshWidget.button_title": "Texturen aktualisieren",
+    "refreshWidget.retry_all": "Fehler erneut laden",
+    "refreshWidget.close": "Schließen",
+    "refreshWidget.empty": "Keine eigenen Texturen in diesem Raum",
+    "refreshWidget.summary": "{0} Texturen · {1} werden geladen · {2} fehlgeschlagen",
+    "refreshWidget.ready": "Geladen",
+    "refreshWidget.loading": "Wird geladen",
+    "refreshWidget.failed": "Fehlgeschlagen",
+    "refreshWidget.hidden": "Ausgeblendet",
+    "refreshWidget.blocked": "Blockiert",
+    "refreshWidget.untrusted": "Domain nicht vertrauenswürdig",
+    "refreshWidget.disabled": "Laden deaktiviert",
+    "refreshWidget.layer": "Ebene {0}",
+    "refreshWidget.retry_one": "Diese Textur neu laden"
 };
