@@ -91,6 +91,19 @@ function reorder(list, model) {
     return out;
 }
 
+/** 判断 source 是否是预览成员的画布：不管哪个 mod 调用 DrawCharacter，身体都用这张画布 */
+function isPreviewCharacterCanvas(source) {
+    const list = typeof ChatRoomCharacter === "undefined" ? [] : ChatRoomCharacter;
+    for (const C of list) {
+        if (!previewIds.has(Number(C.MemberNumber))) continue;
+        if (C.Canvas === source || C.CanvasBlink === source) return true;
+    }
+    const selected = typeof CharacterAppearanceSelection !== "undefined" ? CharacterAppearanceSelection : null;
+    if (selected && previewIds.has(Number(selected.MemberNumber))
+        && (selected.Canvas === source || selected.CanvasBlink === source)) return true;
+    return false;
+}
+
 function nodeOfCanvas(source) {
     const list = previewCharacters ?? roomCharacters;
     for (const C of list) {
@@ -170,9 +183,20 @@ export function setupTietieRender(hooks) {
         return next(args);
     });
 
-    hooks.hookFunction("DrawImageEx", 0, (args, next) => {
+    hooks.hookFunction("DrawImageEx", 1000, (args, next) => {
         const [source, destCanvas] = args;
-        if (destCanvas !== MainCanvas || (!frameModel && !previewNodes)) return next(args);
+        if (destCanvas !== MainCanvas) return next(args);
+        // 最终兜底：原生/其他 mod 不管怎么调 DrawCharacter，角色身体最后都会落到
+        // DrawImageEx(Canvas, MainCanvas, ...)。预览期间直接跳过组员画布的绘制，
+        // 比只拦 DrawCharacter 更可靠；我们自己的预览用 previewDrawLock 放行。
+        if (previewActive && !previewDrawLock
+            && CurrentScreen === "Appearance"
+            && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME
+            && (isPreviewCharacterCanvas(source)
+                || (typeof TempCanvas !== "undefined" && source === TempCanvas?.canvas))) {
+            return;
+        }
+        if (!frameModel && !previewNodes) return next(args);
         const node = nodeOfCanvas(source);
         if (!node || (!node.member.mirror && !node.member.invert)) return next(args);
         const opts = { ...(args[4] ?? {}) };
