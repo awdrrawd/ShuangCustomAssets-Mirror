@@ -23,27 +23,6 @@ test("dx/dy 按房间缩放换算，zoom 叠加尺寸", () => {
     assert.equal(frame.Zoom, 1, "最终缩放 = 房间缩放 × 成员缩放");
 });
 
-test("本页第一排锚点只用最上面一排", () => {
-    const anchor = layout.firstRowAnchor([
-        { X: 100, Y: 0, Zoom: 1 },
-        { X: 300, Y: 0, Zoom: 1 },
-        { X: 900, Y: 500, Zoom: 2 },
-    ]);
-    assert.deepEqual(anchor, { X: 200, Y: 0, Zoom: 1 });
-});
-
-test("组不在本页时按第一排锚点居中", () => {
-    const anchor = { X: 400, Y: 0, Zoom: 1 };
-    const members = [
-        { dx: 0, dy: 0, zoom: 1, px: 250, py: 1000 },
-        { dx: 100, dy: 0, zoom: 1, px: 250, py: 1000 },
-    ];
-    const transform = layout.pageTransform(members, anchor);
-    assert.equal(transform.anchor, anchor);
-    // frameOf 未偏移帧 X = 400/500，平均 450；整组左移到中心 400
-    assert.equal(transform.shiftX, -50);
-});
-
 test("对齐点偏离脚底中心时反解位置", () => {
     const anchor = { X: 400, Y: 800, Zoom: 1 };
     const atChest = layout.frameOf(anchor, { dx: 0, dy: 0, zoom: 1, px: 250, py: 400 });

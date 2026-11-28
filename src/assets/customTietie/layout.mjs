@@ -30,25 +30,4 @@ export function defaultFrame() {
     return { dx: 0, dy: 0, zoom: 1, px: SPRITE_CX, py: SPRITE_CY };
 }
 
-/**
- * 从自然槽位里取第一排平均锚点（跨行时只用最上面一排）。
- * @param {{X:number,Y:number,Zoom:number}[]} slots
- */
-export function firstRowAnchor(slots) {
-    if (!slots.length) return null;
-    const firstY = Math.min(...slots.map(s => s.Y));
-    const firstRow = slots.filter(s => Math.abs(s.Y - firstY) <= 1);
-    if (!firstRow.length) return null;
-    return {
-        X: firstRow.reduce((s, p) => s + p.X, 0) / firstRow.length,
-        Y: firstY,
-        Zoom: firstRow.reduce((s, p) => s + p.Zoom, 0) / firstRow.length,
-    };
-}
 
-/** 组完全不在当前页时，以第一排锚点算整组居中的 shiftX */
-export function pageTransform(members, anchor) {
-    const frames = members.map(member => frameOf(anchor, member));
-    const centerX = frames.reduce((s, f) => s + f.X, 0) / frames.length;
-    return { anchor, shiftX: anchor.X - centerX };
-}

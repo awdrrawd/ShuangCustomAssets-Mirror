@@ -4,7 +4,7 @@
  * 三件事：
  *  1. ChatRoomUpdateDisplay：组员连续成块，块内按 order 排；新成员追加在块尾
  *  2. DrawCharacter（房间绘制循环内）：按「组锚点 + 成员帧参数」改写 X/Y/Zoom
- *  3. ChatRoomCharacterViewDraw：组跨页时把另一页的组员补画到当前页
+ *  3. ChatRoomCharacterViewDraw：当前页已有组员时，把另一页的组员补画过来
  *  4. DrawImageEx：成员开了 mirror/invert 时翻转角色贴图
  *
  * 锚点取组内当前页成员当帧的自然绘制坐标；成员可能在本帧更晚才画到，所以锚点
@@ -12,7 +12,7 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
-import { frameOf, firstRowAnchor, pageTransform } from "./layout.mjs";
+import { frameOf } from "./layout.mjs";
 import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
@@ -20,8 +20,6 @@ const ANCHOR_TTL_MS = 400;
 
 /** gid -> Map<id, {X,Y,Zoom,at}>：成员自然槽位坐标缓存（用于算第一排中心） */
 const naturalByGid = new Map();
-/** 当前页所有角色的自然槽位；用于组不在本页时找第一排锚点 */
-const roomSlots = new Map();
 /** gid -> {anchor, shiftX}：本帧组锚点与整组居中偏移，供跨页补画复用 */
 const frameTransformByGid = new Map();
 /** 本帧模型：{groups: Map<gid,{leaderId}>, byMember: Map<id,{gid,member,leaderId}>} */
@@ -151,16 +149,11 @@ function nodeOfCanvas(source) {
 }
 
 function applyFrame(C, args) {
-    const now = Date.now();
-    // 先记录当前页所有角色的自然槽位；组不在本页时用它找第一排锚点
-    if (CurrentScreen === "ChatRoom" && C) {
-        roomSlots.set(Number(C.MemberNumber), { X: args[1], Y: args[2], Zoom: args[3], at: now });
-    }
-
     const node = frameModel?.byMember.get(Number(C?.MemberNumber));
     const group = frameModel?.groups.get(node?.gid);
     if (!node || !group) return;
 
+    const now = Date.now();
     let naturals = naturalByGid.get(node.gid);
     if (!naturals) {
         naturals = new Map();
@@ -194,18 +187,10 @@ function applyFrame(C, args) {
     args[3] = frame.Zoom;
 }
 
-/** 当前页第一排的平均锚点：组不在本页时，用它把整组补画到第一排 */
-function pageAnchor() {
-    if (!Array.isArray(ChatRoomCharacterDrawlist)) return null;
-    const visible = new Set(ChatRoomCharacterDrawlist.map(C => Number(C.MemberNumber)));
-    const now = Date.now();
-    const recent = [...roomSlots.entries()]
-        .filter(([id, p]) => visible.has(id) && now - p.at <= ANCHOR_TTL_MS)
-        .map(([, p]) => p);
-    return firstRowAnchor(recent);
-}
-
-/** 把不在当前页的组员补画到当前页；原生成员已经由 applyFrame 摆好，不重复画 */
+/**
+ * 把不在当前页的组员补画到当前页；只有当前页本来就有组员时才补，
+ * 整组都在另一页就保持原样。原生成员已由 applyFrame 摆好，不重复画。
+ */
 function drawMissingGroupMembers() {
     if (!frameModel?.groups.size || typeof DrawCharacter !== "function") return;
     if (!Array.isArray(ChatRoomCharacterDrawlist)) return;
@@ -214,14 +199,12 @@ function drawMissingGroupMembers() {
     if (typeof ChatRoomCharacterViewCharacterCountTotal === "number"
         && ChatRoomCharacterViewCharacterCountTotal <= 1) return;
     const visible = new Set(ChatRoomCharacterDrawlist.map(C => Number(C.MemberNumber)));
-    const anchor = pageAnchor();
     for (const [gid, group] of frameModel.groups) {
+        const hasVisible = group.members.some(m => visible.has(m.id));
+        if (!hasVisible) continue;
         const missing = group.members.filter(m => !visible.has(m.id)).sort(sameOrder);
         if (!missing.length) continue;
-        const hasVisible = group.members.some(m => visible.has(m.id));
-        const stored = frameTransformByGid.get(gid);
-        if (hasVisible && !stored) continue;
-        const transform = stored ?? (anchor ? pageTransform(group.members, anchor) : null);
+        const transform = frameTransformByGid.get(gid);
         if (!transform) continue;
         for (const member of missing) {
             const C = roomCharacters.find(c => Number(c.MemberNumber) === member.id);
@@ -248,7 +231,6 @@ export function setupTietieRender(hooks) {
             return next(args);
         }
         roomCharacters = Array.isArray(ChatRoomCharacter) ? ChatRoomCharacter : [];
-        roomSlots.clear();
         frameTransformByGid.clear();
         frameModel = buildFrameModel();
         if (!frameModel.groups.size) return next(args);
