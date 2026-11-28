@@ -11,7 +11,8 @@ import { Logger } from "../../lib/utils.js";
 import { TIETIE_MSG_GROUP, TIETIE_MSG_SYNC } from "./constants.js";
 import { parseSnapshot, findMember } from "./snapshot.mjs";
 import {
-    readOwnSnapshot, writeOwnSnapshot, broadcastSnapshot, requestGroupSync, ownItem
+    readOwnSnapshot, writeOwnSnapshot, broadcastSnapshot, requestGroupSync, ownItem,
+    playerItem, adoptLatestRoomSnapshot
 } from "./group.js";
 
 function isNewer(a, b) {
@@ -23,16 +24,25 @@ function isNewer(a, b) {
 function onSnapshotMessage(data) {
     const sender = Number(data?.Sender);
     const me = Number(Player?.MemberNumber);
-    if (!Number.isInteger(sender) || !me || sender === me) return;
+    if (!Number.isInteger(sender) || !me) return;
     const payload = Array.isArray(data?.Dictionary) ? data.Dictionary[0] : null;
     const snap = parseSnapshot(payload);
     if (!snap || !findMember(snap, me)) return;
-    const mine = readOwnSnapshot(ownItem());
-    // 一个道具只能属于一个组：已有别的组时不接受外来快照
-    if (mine && mine.gid !== snap.gid) return;
-    if (!isNewer(snap, mine)) return;
-    // 采纳：写回自己那份，让渲染/UI/持久化都用同一份数据
-    writeOwnSnapshot(ownItem(), snap);
+    // 只写「玩家自己身上」的道具。对话框可能在编辑别人的贴贴，
+    // 不能把快照写进对方的道具里（那会变成替对方改数据）。
+    const mineItem = playerItem();
+    if (!mineItem) return;
+    const mine = readOwnSnapshot(mineItem);
+    // 一个道具只能属于一个组：已有别的组时不接受外来快照。
+    // 例外：本地只有一个自己的单人组时，允许被房间里的组接管。
+    const soloMine = !!mine && mine.members.length === 1 && !!findMember(mine, me);
+    if (mine && mine.gid !== snap.gid) {
+        if (!soloMine || snap.members.length < 2) return;
+        if ((Number(snap.ts) || 0) < (Number(mine.ts) || 0)) return;
+    } else if (mine && !isNewer(snap, mine)) return;
+    // 采纳：写回自己那份，让渲染/UI/持久化都用同一份数据。
+    // 不排除 sender === me：替别人操作时自己的广播只有自己能补自己那份。
+    writeOwnSnapshot(mineItem, snap, { owner: Player });
     Logger.info(`[Tietie] 采纳 #${sender} 的组快照 v${snap.v}`);
 }
 
@@ -45,6 +55,23 @@ function onSyncMessage(data) {
     const mine = readOwnSnapshot(ownItem());
     if (!mine || (wantGid && mine.gid !== wantGid)) return;
     broadcastSnapshot(sender);
+}
+
+let lastAdoptAt = 0;
+
+/**
+ * 房间里有角色外观更新时，顺手检查「包含我」的最新快照。
+ * 对不跑本插件的客户端（ShuangClient）：对方不会回 Hidden 广播，
+ * 但其道具 Property 会随外观同步过来，这是唯一能拿到组状态的通道。
+ */
+function scheduleRoomAdopt() {
+    const now = Date.now();
+    if (now - lastAdoptAt < 800) return;
+    lastAdoptAt = now;
+    setTimeout(() => {
+        try { adoptLatestRoomSnapshot(playerItem()); }
+        catch (e) { Logger.warn("[Tietie] 采纳房间快照失败:", e); }
+    }, 80);
 }
 
 export function setupTietieNet(hooks) {
@@ -60,9 +87,22 @@ export function setupTietieNet(hooks) {
     // 进房/重连后向同组询问一次最新快照（延迟一点，等 ChatRoomCharacter 就绪）
     hooks.hookFunction("ChatRoomSync", 10, (args, next) => {
         const ret = next(args);
-        setTimeout(() => { try { requestGroupSync(); } catch (e) { Logger.warn("[Tietie] 同步请求失败:", e); } }, 800);
+        setTimeout(() => {
+            try { adoptLatestRoomSnapshot(playerItem()); } catch (e) { Logger.warn("[Tietie] 采纳房间快照失败:", e); }
+            try { requestGroupSync(); } catch (e) { Logger.warn("[Tietie] 同步请求失败:", e); }
+        }, 800);
         return ret;
     });
+
+    // 角色外观增量/全量更新：对方可能是不会回 Hidden 的客户端
+    for (const event of ["ChatRoomSyncItem", "ChatRoomCharacterUpdate"]) {
+        if (typeof globalThis[event] !== "function") continue;
+        hooks.hookFunction(event, 10, (args, next) => {
+            const ret = next(args);
+            scheduleRoomAdopt();
+            return ret;
+        });
+    }
 
     // 新成员进房：把自己这份直接定向发过去
     hooks.hookFunction("ChatRoomSyncMemberJoin", 10, (args, next) => {

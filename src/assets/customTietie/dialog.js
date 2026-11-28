@@ -10,7 +10,8 @@ import { TIETIE_PANEL, TIETIE_MAX_MEMBERS, TIETIE_ASSET_NAME } from "./constants
 import {
     createSnapshot, readOwnSnapshot, writeOwnSnapshot, writeOwnSnapshotDebounced,
     scanRoomGroups, snapshotOfCharacter, findMember, withMember, withoutMember, latestSnapshot,
-    updateMember, moveMember, announce, ownItem, requestGroupSync
+    updateMember, moveMember, announce, ownItem, requestGroupSync,
+    playerItem, adoptLatestRoomSnapshot
 } from "./group.js";
 
 const P = TIETIE_PANEL;
@@ -46,6 +47,8 @@ export function resetTietieUi() {
 }
 
 export function openTietieDialog(item) {
+    // 先把自己这份补齐：对方可能是不会回 Hidden 广播的客户端，或自己之前落后了
+    adoptLatestRoomSnapshot(playerItem());
     const own = readOwnSnapshot(item);
     ui.view = own && findMember(own, myId()) ? "group" : "root";
     ui.groups = [];
@@ -57,9 +60,15 @@ export function openTietieDialog(item) {
     if (own) requestGroupSync();
 }
 
+/** 当前道具的归属者（管理员替对方换装时是对方的 MemberNumber） */
 function myId() {
     const C = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
     return Number(C?.MemberNumber) || 0;
+}
+
+/** 操作者本人。广播/编辑署名和「（我）」标签必须用它，不能用道具归属者 */
+function playerId() {
+    return Number(typeof Player !== "undefined" ? Player?.MemberNumber : 0) || 0;
 }
 
 function memberName(id) {
@@ -251,7 +260,7 @@ function drawMemberRow(m, i, own) {
     drawTextAt(`#${m.id}`, x + 286, y + 17, "rgba(205, 215, 225, 0.70)", 19, "left", 100);
     let tagX = x + 400;
     if (leader) tagX += drawTag(t("customTietie.leader"), tagX, y, GOLD);
-    if (m.id === myId()) drawTag(t("customTietie.me_tag").replace(/[（）()]/g, ""), tagX, y, "#FF8AA8");
+    if (m.id === playerId()) drawTag(t("customTietie.me_tag").replace(/[（）()]/g, ""), tagX, y, "#FF8AA8");
 }
 
 function refreshCandidates() {
@@ -397,7 +406,7 @@ function pullMember(item, targetId) {
     const mine = ownItem() ?? item;
     const own = readOwnSnapshot(mine);
     if (!own || !Number.isInteger(targetId)) return;
-    const next = withMember(own, targetId, myId());
+    const next = withMember(own, targetId, playerId());
     if (!next) { ui.message = t("customTietie.err_full"); return; }
     writeOwnSnapshot(mine, next, { broadcast: true });
     announce(t("customTietie.announce_pull", [memberName(myId()), memberName(targetId)]));
@@ -442,7 +451,7 @@ function joinGroup(item, gid) {
     const mine = ownItem() ?? item;
     const target = latestSnapshot(ui.groups.filter(g => g.snap.gid === gid).map(g => g.snap));
     if (!target) { ui.message = t("customTietie.err_gone"); return; }
-    const next = withMember(target, myId(), myId());
+    const next = withMember(target, myId(), playerId());
     if (!next) { ui.message = t("customTietie.err_full"); return; }
     writeOwnSnapshot(mine, next, { broadcast: true });
     announce(t("customTietie.announce_join", [memberName(myId())]));
@@ -465,7 +474,7 @@ function patchSelected(item, patch) {
     const mine = ownItem() ?? item;
     const own = readOwnSnapshot(mine);
     if (!own) return;
-    const next = updateMember(own, ui.selected, patch, myId());
+    const next = updateMember(own, ui.selected, patch, playerId());
     if (next) writeOwnSnapshotDebounced(mine, next);
 }
 
@@ -473,6 +482,6 @@ function moveSelected(item, delta) {
     const mine = ownItem() ?? item;
     const own = readOwnSnapshot(mine);
     if (!own) return;
-    const next = moveMember(own, ui.selected, delta, myId());
+    const next = moveMember(own, ui.selected, delta, playerId());
     if (next) writeOwnSnapshotDebounced(mine, next);
 }

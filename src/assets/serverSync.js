@@ -39,11 +39,13 @@ export function recordItemBaseline(item) {
  * ChatRoomCharacterUpdate: 更新服务器端 ChatRoomData，确保新进入房间的玩家能获取最新配置
  * ServerPlayerAppearanceSync: 持久化到 Player 账号数据，确保玩家重新登录时能恢复配置
  */
-export function syncItemToServer(item) {
+export function syncItemToServer(item, owner = null) {
     // 在制作(Crafting)页面中不同步到服务器，制作页面有自己的保存机制
     if (CurrentScreen === "Crafting") return;
 
-    const C = CharacterGetCurrent();
+    // 默认同步「当前正在编辑的角色」；tietie 采纳自己那份时可能正在编辑别人，
+    // 必须显式传 owner=Player，否则会把别人的道具广播出去。
+    const C = owner ?? CharacterGetCurrent();
     if (!C || typeof ChatRoomCharacterItemUpdate !== "function") return;
 
     // ===== 配置变化检测 + 编辑动作广播 =====
