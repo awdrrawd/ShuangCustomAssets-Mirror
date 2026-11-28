@@ -16,10 +16,12 @@ import { scanRoomGroups, leaderOf, characterWearsTietie, readOwnSnapshot } from 
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
 const PAGE_SIZE = 10;
+/** BC 房间每排固定 5 人 */
+const ROW_SIZE = 5;
 const ANCHOR_TTL_MS = 400;
 
-/** gid -> {X, Y, Zoom, at}：组长自然绘制坐标缓存 */
-const anchorByGid = new Map();
+/** gid -> Map<id, {X,Y,Zoom,at}>：成员自然槽位坐标缓存（用于算第一排中心） */
+const naturalByGid = new Map();
 /** 本帧模型：{groups: Map<gid,{leaderId}>, byMember: Map<id,{gid,member,leaderId}>} */
 let frameModel = null;
 let roomCharacters = [];
@@ -49,11 +51,16 @@ function buildFrameModel() {
         if (nodes.length < 2) continue;
         const present = new Set(nodes.map(m => m.id));
         const leaderId = leaderOf(snap, present);
-        groups.set(snap.gid, { leaderId });
+        groups.set(snap.gid, { leaderId, members: nodes });
         for (const member of nodes) byMember.set(member.id, { gid: snap.gid, member, leaderId });
     }
-    // 清理已消失组的锚点
-    for (const gid of [...anchorByGid.keys()]) if (!groups.has(gid)) anchorByGid.delete(gid);
+    // 清理已消失组/已离场成员的自然槽位坐标
+    for (const [gid, naturals] of naturalByGid) {
+        const group = groups.get(gid);
+        if (!group) { naturalByGid.delete(gid); continue; }
+        const present = new Set(group.members.map(m => m.id));
+        for (const id of naturals.keys()) if (!present.has(id)) naturals.delete(id);
+    }
     return { groups, byMember };
 }
 
@@ -74,8 +81,7 @@ function reorder(list, model) {
             model.byMember.get(Number(a.MemberNumber)).member,
             model.byMember.get(Number(b.MemberNumber)).member
         ));
-        const blockLeaderIdx = block.findIndex(c => Number(c.MemberNumber) === leaderId);
-        const insertAt = blockInsertIndex(leaderIdx, blockLeaderIdx, block.length, rest.length, PAGE_SIZE);
+        const insertAt = blockInsertIndex(leaderIdx, block.length, rest.length, PAGE_SIZE, ROW_SIZE);
         out = [...rest.slice(0, insertAt), ...block, ...rest.slice(insertAt)];
     }
     return out;
@@ -93,16 +99,31 @@ function nodeOfCanvas(source) {
 
 function applyFrame(C, args) {
     const node = frameModel?.byMember.get(Number(C?.MemberNumber));
-    if (!node) return;
-    const id = Number(C.MemberNumber);
-    if (id === node.leaderId) {
-        // 先记录组长的自然坐标，再按它自己的帧参数摆放
-        anchorByGid.set(node.gid, { X: args[1], Y: args[2], Zoom: args[3], at: Date.now() });
+    const group = frameModel?.groups.get(node?.gid);
+    if (!node || !group) return;
+
+    const now = Date.now();
+    let naturals = naturalByGid.get(node.gid);
+    if (!naturals) {
+        naturals = new Map();
+        naturalByGid.set(node.gid, naturals);
     }
-    const anchor = anchorByGid.get(node.gid);
-    if (!anchor || Date.now() - anchor.at > ANCHOR_TTL_MS) return;
+    naturals.set(Number(C.MemberNumber), { X: args[1], Y: args[2], Zoom: args[3], at: now });
+
+    const recent = [...naturals.values()].filter(p => now - p.at <= ANCHOR_TTL_MS);
+    if (!recent.length) return;
+    const anchor = {
+        X: recent.reduce((s, p) => s + p.X, 0) / recent.length,
+        Y: recent.reduce((s, p) => s + p.Y, 0) / recent.length,
+        Zoom: recent.reduce((s, p) => s + p.Zoom, 0) / recent.length,
+    };
+    // 组内成员的视觉中心对齐「第一排中心」，不再以组长槽位为锚点
+    const frames = group.members.map(member => frameOf(anchor, member));
+    const centerX = frames.reduce((s, f) => s + f.X, 0) / frames.length;
+    const shiftX = anchor.X - centerX;
+
     const frame = frameOf(anchor, node.member);
-    args[1] = frame.X;
+    args[1] = frame.X + shiftX;
     args[2] = frame.Y;
     args[3] = frame.Zoom;
 }
@@ -133,7 +154,8 @@ export function setupTietieRender(hooks) {
 
     // 外观预览：接管当前选中角色的原生绘制。否则原生小人会留在 (660,90)，
     // 组预览再画一份，调整 dx 时会看到两个重叠/错位的自己。
-    hooks.hookFunction("DrawCharacter", 0, (args, next) => {
+    // 高优先级：必须比其他 mod 的 DrawCharacter 钩子先执行，否则它们会先把原生小人画出来
+    hooks.hookFunction("DrawCharacter", 1000, (args, next) => {
         if (!previewActive || previewDrawLock) return next(args);
         if (typeof CurrentScreen === "undefined" || CurrentScreen !== "Appearance") return next(args);
         if (typeof DialogFocusItem === "undefined" || DialogFocusItem?.Asset?.Name !== TIETIE_ASSET_NAME) return next(args);
@@ -223,9 +245,19 @@ export function drawTietiePreview(item) {
     try {
         const ordered = [...present].sort((a, b) => a.member.order - b.member.order || a.member.id - b.member.id);
         const self = ordered.find(p => p.member.id === ownerId);
-        // 组长自然位置固定为外观预览位置；其他成员按帧参数相对摆放
-        for (const p of ordered) if (p !== self) drawPreviewCharacter(p.C, frameOf(anchor, p.member));
-        if (self) drawPreviewCharacter(self.C, frameOf(anchor, self.member));
+        const frames = new Map(ordered.map(p => [p.member.id, frameOf(anchor, p.member)]));
+        const centerX = [...frames.values()].reduce((s, f) => s + f.X, 0) / frames.size;
+        const shiftX = anchor.X - centerX;
+        // 整组视觉中心对齐预览位置，而不是以组长槽位为锚点
+        for (const p of ordered) {
+            if (p === self) continue;
+            const f = frames.get(p.member.id);
+            drawPreviewCharacter(p.C, { X: f.X + shiftX, Y: f.Y, Zoom: f.Zoom });
+        }
+        if (self) {
+            const f = frames.get(self.member.id);
+            drawPreviewCharacter(self.C, { X: f.X + shiftX, Y: f.Y, Zoom: f.Zoom });
+        }
     } finally {
         previewDrawLock = false;
         previewNodes = null;

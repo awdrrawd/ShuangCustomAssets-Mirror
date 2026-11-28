@@ -26,21 +26,25 @@ export function frameOf(anchor, member) {
 }
 
 /**
- * 计算组块在列表中的插入下标：保持整组在同一页，同时尽量少移动成员。
- * 以组长原位置所在页为目标页，在页内选离「组长原位」最近的槽位。
- * @param {number} leaderIdx 组长在当前列表里的下标
- * @param {number} blockLeaderIdx 组长在排序后组块里的下标
+ * 计算组块插入下标：整组放在组长所在页的「第一排中心」，不再粘着 1 号位。
+ * 人数不超过一排时居中放在第一排；超过一排时在整页内居中。
+ * @param {number} leaderIdx 组长在当前列表里的下标（决定页）
  * @param {number} blockLength 组块人数
  * @param {number} restLength 移出组块后剩余人数
- * @param {number} pageSize 每页人数
+ * @param {number} pageSize 每页人数（默认 10：两排）
+ * @param {number} rowSize 每排人数（BC 固定 5）
  * @returns {number}
  */
-export function blockInsertIndex(leaderIdx, blockLeaderIdx, blockLength, restLength, pageSize) {
+export function blockInsertIndex(leaderIdx, blockLength, restLength, pageSize, rowSize = 5) {
     const pageStart = Math.floor(leaderIdx / pageSize) * pageSize;
-    const maxInsert = Math.max(0, Math.min(pageStart + pageSize - blockLength, restLength));
-    const minInsert = Math.min(pageStart, maxInsert);
-    const ideal = leaderIdx - blockLeaderIdx;
-    return Math.min(maxInsert, Math.max(minInsert, ideal));
+    const total = restLength + blockLength;
+    if (blockLength <= rowSize) {
+        const slots = Math.max(1, Math.min(rowSize, total));
+        const start = Math.floor((slots - blockLength + 1) / 2);
+        return Math.min(pageStart + start, restLength);
+    }
+    const start = Math.max(0, Math.floor((pageSize - blockLength) / 2));
+    return Math.min(pageStart + start, restLength);
 }
 
 /** 默认帧参数（全员同心：dx=dy=0、zoom=1、脚底中心对齐） */

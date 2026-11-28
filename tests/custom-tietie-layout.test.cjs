@@ -23,18 +23,19 @@ test("dx/dy 按房间缩放换算，zoom 叠加尺寸", () => {
     assert.equal(frame.Zoom, 1, "最终缩放 = 房间缩放 × 成员缩放");
 });
 
-test("组块插入位置：留在组长原页，不强制页首", () => {
-    // 组长在第 1 页最后一个（0-based 9），两人组跨页 → 放到 8,9
-    assert.equal(layout.blockInsertIndex(9, 0, 2, 8, 10), 8);
-    // 组长是块内第二个 → 插入 8 后组长仍在 9
-    assert.equal(layout.blockInsertIndex(9, 1, 2, 8, 10), 8);
-    // 组长在第 2 页第一个 → 留在 10,11
-    assert.equal(layout.blockInsertIndex(10, 0, 2, 18, 10), 10);
-    assert.equal(layout.blockInsertIndex(10, 1, 2, 18, 10), 10);
-    // 满员 10 人：只能占满整页
-    assert.equal(layout.blockInsertIndex(10, 0, 10, 10, 10), 10);
-    // 列表不足一页：贴到末尾
-    assert.equal(layout.blockInsertIndex(9, 0, 2, 5, 10), 5);
+test("组块插入位置：第一排居中，不粘 1 号位", () => {
+    // 两人组：第一排 5 格，居中到 2,3（0-based）
+    assert.equal(layout.blockInsertIndex(9, 2, 18, 10, 5), 2);
+    // 组长在第 2 页：放在第 2 页第一排中心
+    assert.equal(layout.blockInsertIndex(10, 2, 18, 10, 5), 12);
+    // 三人组正好占第一排 1,2,3
+    assert.equal(layout.blockInsertIndex(9, 3, 17, 10, 5), 1);
+    // 六人组超过一排：整页居中 2..7
+    assert.equal(layout.blockInsertIndex(9, 6, 14, 10, 5), 2);
+    // 满员 10 人：占满整页
+    assert.equal(layout.blockInsertIndex(10, 10, 10, 10, 5), 10);
+    // 房间总共 4 人：按 4 格居中，两人组放 1,2
+    assert.equal(layout.blockInsertIndex(3, 2, 2, 10, 5), 1);
 });
 
 test("对齐点偏离脚底中心时反解位置", () => {
