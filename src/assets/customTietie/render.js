@@ -198,10 +198,16 @@ function applyFrame(C, args) {
 function buildCrossPagePlans() {
     crossPagePlans = new Map();
     if (!frameModel?.groups.size || !Array.isArray(ChatRoomCharacterDrawlist)) return;
-    // /focus 或单人渲染有意的过滤不该被补画绕过
+    // /focus、角色详情/物品详情或单人渲染有意的过滤不该被补画绕过
     if (typeof ChatRoomPlayerIsInDrawFocus === "function" && ChatRoomPlayerIsInDrawFocus()) return;
-    if (typeof ChatRoomCharacterViewCharacterCountTotal === "number"
-        && ChatRoomCharacterViewCharacterCountTotal <= 1) return;
+    if (typeof CurrentCharacter !== "undefined" && CurrentCharacter) return;
+    if (typeof DialogFocusItem !== "undefined" && DialogFocusItem) return;
+    // 只有真正超过 10 人的双页房间才存在跨页；详情/预览视图若复用了角色视图，
+    // 通常会把人数裁成 1~2 人，这里一并挡掉，避免组员被画进详情画面。
+    const total = typeof ChatRoomCharacterViewCharacterCountTotal === "number"
+        ? ChatRoomCharacterViewCharacterCountTotal
+        : 0;
+    if (total <= 10 || ChatRoomCharacterDrawlist.length < 10) return;
     const visible = new Set(ChatRoomCharacterDrawlist.map(C => Number(C.MemberNumber)));
     for (const [gid, group] of frameModel.groups) {
         const visibleMembers = group.members.filter(m => visible.has(m.id)).sort(sameOrder);
