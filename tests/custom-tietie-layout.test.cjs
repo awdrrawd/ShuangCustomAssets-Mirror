@@ -23,32 +23,25 @@ test("dx/dy 按房间缩放换算，zoom 叠加尺寸", () => {
     assert.equal(frame.Zoom, 1, "最终缩放 = 房间缩放 × 成员缩放");
 });
 
-test("组块插入位置：第一排居中，不粘 1 号位", () => {
-    // 20 人房间，两人组：第一排 5 格，居中到 2,3（0-based）
-    assert.equal(layout.blockInsertIndex(9, 2, 20, 10, 5), 2);
-    // 组长在第 2 页：放在第 2 页第一排中心
-    assert.equal(layout.blockInsertIndex(10, 2, 20, 10, 5), 12);
-    // 三人组正好占第一排 1,2,3
-    assert.equal(layout.blockInsertIndex(9, 3, 20, 10, 5), 1);
-    // 六人组超过一排：整页居中 2..7
-    assert.equal(layout.blockInsertIndex(9, 6, 20, 10, 5), 2);
-    // 满员 10 人：占满第 2 页
-    assert.equal(layout.blockInsertIndex(10, 10, 20, 10, 5), 10);
-    // 房间总共 4 人：按 4 格居中，两人组放 1,2
-    assert.equal(layout.blockInsertIndex(3, 2, 4, 10, 5), 1);
+test("本页第一排锚点只用最上面一排", () => {
+    const anchor = layout.firstRowAnchor([
+        { X: 100, Y: 0, Zoom: 1 },
+        { X: 300, Y: 0, Zoom: 1 },
+        { X: 900, Y: 500, Zoom: 2 },
+    ]);
+    assert.deepEqual(anchor, { X: 200, Y: 0, Zoom: 1 });
 });
 
-test("组块优先放进两页交集，避免跨页两团", () => {
-    // 12 人房间，两页第一排交集 2..5；两人组放 3,4，翻页都在顶排且完整
-    assert.equal(layout.blockInsertIndex(9, 2, 12, 10, 5), 3);
-    // 13 人房间，第一排交集 3..5，两人组放 3,4
-    assert.equal(layout.blockInsertIndex(9, 2, 13, 10, 5), 3);
-    // 19 人房间，交集只有 1 格，放不下两人组：按组长页放
-    assert.equal(layout.blockInsertIndex(18, 2, 19, 10, 5), 11);
-    assert.equal(layout.blockInsertIndex(0, 2, 19, 10, 5), 2);
-    // 15 人房间，六人组放不进交集：整体留在组长页
-    assert.equal(layout.blockInsertIndex(9, 6, 15, 10, 5), 2);
-    assert.equal(layout.blockInsertIndex(10, 6, 15, 10, 5), 7);
+test("组不在本页时按第一排锚点居中", () => {
+    const anchor = { X: 400, Y: 0, Zoom: 1 };
+    const members = [
+        { dx: 0, dy: 0, zoom: 1, px: 250, py: 1000 },
+        { dx: 100, dy: 0, zoom: 1, px: 250, py: 1000 },
+    ];
+    const transform = layout.pageTransform(members, anchor);
+    assert.equal(transform.anchor, anchor);
+    // frameOf 未偏移帧 X = 400/500，平均 450；整组左移到中心 400
+    assert.equal(transform.shiftX, -50);
 });
 
 test("对齐点偏离脚底中心时反解位置", () => {

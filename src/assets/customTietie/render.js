@@ -2,26 +2,28 @@
  * 《自定义贴贴》渲染（P2）
  *
  * 三件事：
- *  1. ChatRoomUpdateDisplay：把组块按 order 排好并对齐页边界（不跨页）
- *  2. DrawCharacter（房间绘制循环内）：按「组长锚点 + 成员帧参数」改写 X/Y/Zoom
- *  3. DrawImageEx：成员开了 mirror/invert 时翻转角色贴图
+ *  1. ChatRoomUpdateDisplay：组员连续成块，块内按 order 排；新成员追加在块尾
+ *  2. DrawCharacter（房间绘制循环内）：按「组锚点 + 成员帧参数」改写 X/Y/Zoom
+ *  3. ChatRoomCharacterViewDraw：组跨页时把另一页的组员补画到当前页
+ *  4. DrawImageEx：成员开了 mirror/invert 时翻转角色贴图
  *
- * 锚点取组长当帧的自然绘制坐标；组长可能在本帧更晚才画到，所以锚点跨帧缓存
- * （400ms 过期），避免成员每帧抖动。
+ * 锚点取组内当前页成员当帧的自然绘制坐标；成员可能在本帧更晚才画到，所以锚点
+ * 跨帧缓存（400ms 过期），避免每帧抖动。跨页补画复用同一个锚点。
  */
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
-import { frameOf, blockInsertIndex } from "./layout.mjs";
+import { frameOf, firstRowAnchor, pageTransform } from "./layout.mjs";
 import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
-const PAGE_SIZE = 10;
-/** BC 房间每排固定 5 人 */
-const ROW_SIZE = 5;
 const ANCHOR_TTL_MS = 400;
 
 /** gid -> Map<id, {X,Y,Zoom,at}>：成员自然槽位坐标缓存（用于算第一排中心） */
 const naturalByGid = new Map();
+/** 当前页所有角色的自然槽位；用于组不在本页时找第一排锚点 */
+const roomSlots = new Map();
+/** gid -> {anchor, shiftX}：本帧组锚点与整组居中偏移，供跨页补画复用 */
+const frameTransformByGid = new Map();
 /** 本帧模型：{groups: Map<gid,{leaderId}>, byMember: Map<id,{gid,member,leaderId}>} */
 let frameModel = null;
 let roomCharacters = [];
@@ -102,23 +104,24 @@ function buildFrameModel() {
 }
 
 /**
- * 组块重排：按 gid 依次把每个组员块从原列表抽出，再插到算好的页/排槽位。
- * 块内顺序按成员 order（再按 id）排序，决定绘制层级和左右顺序。
+ * 组块重排：组员必须连续。块从组内 order 最小成员（组配置里的第一个）当前的位置
+ * 开始，块内按 order（再按 id）排序；新成员的 order 是 max+1，所以自然落在块尾，
+ * 不会把整块拖到自己的旧位置。组块不再尝试对齐页/排。
  */
 function reorder(list, model) {
     let out = [...list];
     for (const gid of [...model.groups.keys()].sort()) {
-        const { leaderId } = model.groups.get(gid);
         const block = out.filter(c => model.byMember.get(Number(c.MemberNumber))?.gid === gid);
         if (block.length < 2) continue;
-        const rest = out.filter(c => !block.includes(c));
-        const leaderIdx = out.findIndex(c => Number(c.MemberNumber) === leaderId);
-        if (leaderIdx < 0) continue;
         block.sort((a, b) => sameOrder(
             model.byMember.get(Number(a.MemberNumber)).member,
             model.byMember.get(Number(b.MemberNumber)).member
         ));
-        const insertAt = blockInsertIndex(leaderIdx, block.length, rest.length + block.length, PAGE_SIZE, ROW_SIZE);
+        const anchorIdx = out.indexOf(block[0]);
+        if (anchorIdx < 0) continue;
+        const rest = out.filter(c => !block.includes(c));
+        // 锚点前面可能还有同组但 order 更晚的成员，插回 rest 时要扣掉
+        const insertAt = out.slice(0, anchorIdx).filter(c => !block.includes(c)).length;
         out = [...rest.slice(0, insertAt), ...block, ...rest.slice(insertAt)];
     }
     return out;
@@ -148,11 +151,16 @@ function nodeOfCanvas(source) {
 }
 
 function applyFrame(C, args) {
+    const now = Date.now();
+    // 先记录当前页所有角色的自然槽位；组不在本页时用它找第一排锚点
+    if (CurrentScreen === "ChatRoom" && C) {
+        roomSlots.set(Number(C.MemberNumber), { X: args[1], Y: args[2], Zoom: args[3], at: now });
+    }
+
     const node = frameModel?.byMember.get(Number(C?.MemberNumber));
     const group = frameModel?.groups.get(node?.gid);
     if (!node || !group) return;
 
-    const now = Date.now();
     let naturals = naturalByGid.get(node.gid);
     if (!naturals) {
         naturals = new Map();
@@ -178,11 +186,56 @@ function applyFrame(C, args) {
     const centerFrames = basisFrames.length ? basisFrames : frames;
     const centerX = centerFrames.reduce((s, f) => s + f.X, 0) / centerFrames.length;
     const shiftX = anchor.X - centerX;
+    frameTransformByGid.set(node.gid, { anchor, shiftX });
 
     const frame = frameOf(anchor, node.member);
     args[1] = frame.X + shiftX;
     args[2] = frame.Y;
     args[3] = frame.Zoom;
+}
+
+/** 当前页第一排的平均锚点：组不在本页时，用它把整组补画到第一排 */
+function pageAnchor() {
+    if (!Array.isArray(ChatRoomCharacterDrawlist)) return null;
+    const visible = new Set(ChatRoomCharacterDrawlist.map(C => Number(C.MemberNumber)));
+    const now = Date.now();
+    const recent = [...roomSlots.entries()]
+        .filter(([id, p]) => visible.has(id) && now - p.at <= ANCHOR_TTL_MS)
+        .map(([, p]) => p);
+    return firstRowAnchor(recent);
+}
+
+/** 把不在当前页的组员补画到当前页；原生成员已经由 applyFrame 摆好，不重复画 */
+function drawMissingGroupMembers() {
+    if (!frameModel?.groups.size || typeof DrawCharacter !== "function") return;
+    if (!Array.isArray(ChatRoomCharacterDrawlist)) return;
+    // /focus 或单人渲染有意的过滤不该被补画绕过
+    if (typeof ChatRoomPlayerIsInDrawFocus === "function" && ChatRoomPlayerIsInDrawFocus()) return;
+    if (typeof ChatRoomCharacterViewCharacterCountTotal === "number"
+        && ChatRoomCharacterViewCharacterCountTotal <= 1) return;
+    const visible = new Set(ChatRoomCharacterDrawlist.map(C => Number(C.MemberNumber)));
+    const anchor = pageAnchor();
+    for (const [gid, group] of frameModel.groups) {
+        const missing = group.members.filter(m => !visible.has(m.id)).sort(sameOrder);
+        if (!missing.length) continue;
+        const hasVisible = group.members.some(m => visible.has(m.id));
+        const stored = frameTransformByGid.get(gid);
+        if (hasVisible && !stored) continue;
+        const transform = stored ?? (anchor ? pageTransform(group.members, anchor) : null);
+        if (!transform) continue;
+        for (const member of missing) {
+            const C = roomCharacters.find(c => Number(c.MemberNumber) === member.id);
+            if (!C) continue;
+            try {
+                if (!C.Canvas && typeof CharacterLoadCanvas === "function") CharacterLoadCanvas(C);
+                if (!C.Canvas) continue;
+                const frame = frameOf(transform.anchor, member);
+                DrawCharacter(C, frame.X + transform.shiftX, frame.Y, frame.Zoom);
+            } catch (e) {
+                Logger.warn("[Tietie] 跨页补画失败:", e);
+            }
+        }
+    }
 }
 
 /**
@@ -195,12 +248,27 @@ export function setupTietieRender(hooks) {
             return next(args);
         }
         roomCharacters = Array.isArray(ChatRoomCharacter) ? ChatRoomCharacter : [];
+        roomSlots.clear();
+        frameTransformByGid.clear();
         frameModel = buildFrameModel();
         if (!frameModel.groups.size) return next(args);
 
         const old = ChatRoomCharacter;
-        ChatRoomCharacter = reorder(old, frameModel);
-        try { return next(args); } finally { ChatRoomCharacter = old; }
+        let ret;
+        try {
+            ChatRoomCharacter = reorder(old, frameModel);
+            ret = next(args);
+        } finally {
+            ChatRoomCharacter = old;
+            // 切页后清掉不在当前页的旧自然坐标，避免跨页锚点被上一页拖偏
+            if (Array.isArray(ChatRoomCharacterDrawlist)) {
+                const visible = new Set(ChatRoomCharacterDrawlist.map(C => Number(C.MemberNumber)));
+                for (const naturals of naturalByGid.values()) {
+                    for (const id of naturals.keys()) if (!visible.has(id)) naturals.delete(id);
+                }
+            }
+        }
+        return ret;
     });
 
     hooks.progressiveHook("DrawCharacter", 1).inside("ChatRoomCharacterViewLoopCharacters")
@@ -258,8 +326,10 @@ export function setupTietieRender(hooks) {
             nameQueue = [];
             nameQueueActive = true;
             let ret;
-            try { ret = next(args); }
-            finally {
+            try {
+                ret = next(args);
+                drawMissingGroupMembers();
+            } finally {
                 nameQueueActive = prevActive;
                 const pending = nameQueue;
                 nameQueue = prevQueue;
