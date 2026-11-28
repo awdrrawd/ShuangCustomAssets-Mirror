@@ -386,6 +386,37 @@ export function setupTietieRender(hooks) {
         });
     }
 
+    // 角色交互对话框只重画 Player + 当前角色；ChatRoom 上一帧残留的
+    // 补画组员会留在背景里。对话框绘制前重铺一次房间背景，把残留清掉。
+    if (typeof globalThis.DialogDraw === "function") {
+        hooks.hookFunction("DialogDraw", 1000, (args, next) => {
+            if (CurrentScreen === "ChatRoom" && CurrentCharacter
+                && typeof DrawGetBackgroundURL === "function"
+                && typeof DrawRoomBackground === "function") {
+                try {
+                    const backgroundURL = DrawGetBackgroundURL(false);
+                    if (backgroundURL) {
+                        const opts = {
+                            inverted: Player.GraphicsSettings.InvertRoom && Player.IsInverted(),
+                            blur: Player.GetBlurLevel(),
+                            darken: DrawGetDarkFactor(),
+                            tints: Player.GetTints(),
+                            sizeMode: ChatRoomData?.Custom?.SizeMode,
+                        };
+                        DrawRoomBackground(
+                            backgroundURL,
+                            RectMakeRect(0, 0, MainCanvasWidth, MainCanvasHeight),
+                            opts
+                        );
+                    }
+                } catch (e) {
+                    Logger.warn("[Tietie] 对话框背景重绘失败:", e);
+                }
+            }
+            return next(args);
+        });
+    }
+
     hooks.hookFunction("DrawImageEx", 1000, (args, next) => {
         const [source, destCanvas] = args;
         // 最终兜底：原生/其他 mod 不管怎么调 DrawCharacter、画到 MainCanvas 还是
@@ -631,6 +662,7 @@ export function debugTietieRoom() {
         },
         drawlist: ids(ChatRoomCharacterDrawlist),
         room: ids(roomCharacters),
+        drawLast: typeof DrawLastCharacters === "undefined" ? null : ids(DrawLastCharacters),
         currentCharacter: typeof CurrentCharacter === "undefined"
             ? null
             : Number(CurrentCharacter?.MemberNumber) || null,
