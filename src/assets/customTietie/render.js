@@ -12,7 +12,7 @@
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
 import { frameOf, blockInsertIndex } from "./layout.mjs";
-import { scanRoomGroups, leaderOf, characterWearsTietie, readOwnSnapshot } from "./group.js";
+import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
 const PAGE_SIZE = 10;
@@ -33,6 +33,8 @@ let previewActive = false;
 let previewDrawLock = false;
 /** 拖动/缩放期间冻结整组居中偏移，避免拖一个成员时整组反向补偿 */
 let previewShiftLock = null;
+/** 预览中的成员 id：外观界面里这些角色的其他绘制来源统一压掉，避免重影 */
+let previewIds = new Set();
 
 function sameOrder(a, b) {
     return a.order - b.order || a.id - b.id;
@@ -44,8 +46,8 @@ function buildFrameModel() {
     for (const { snap } of scanRoomGroups()) {
         const nodes = [];
         for (const C of roomCharacters) {
-            // 快照里可能还留着已经摘掉道具的人：未佩戴就不能参与定位/重叠
-            if (!characterWearsTietie(C)) continue;
+            // 必须自己道具里的快照也属于这个组：摘掉/换组/新道具不再参与定位
+            if (!characterInGroup(C, snap.gid)) continue;
             const id = Number(C.MemberNumber);
             const member = findMember(snap, id);
             if (member) nodes.push(member);
@@ -161,7 +163,10 @@ export function setupTietieRender(hooks) {
         if (!previewActive || previewDrawLock) return next(args);
         if (typeof CurrentScreen === "undefined" || CurrentScreen !== "Appearance") return next(args);
         if (typeof DialogFocusItem === "undefined" || DialogFocusItem?.Asset?.Name !== TIETIE_ASSET_NAME) return next(args);
+        // 不只是原生选中角色：任何 mod 在预览里重复画组员也压掉，只保留我们这一份
         if (typeof CharacterAppearanceSelection !== "undefined" && args[0] === CharacterAppearanceSelection) return;
+        const id = Number(args[0]?.MemberNumber);
+        if (Number.isInteger(id) && previewIds.has(id)) return;
         return next(args);
     });
 
@@ -192,7 +197,7 @@ function collectPreviewMembers(snap, selected) {
     const present = [];
     for (const member of snap.members) {
         const C = member.id === ownerId ? selected : list.find(c => Number(c.MemberNumber) === member.id);
-        if (C && characterWearsTietie(C)) present.push({ member, C });
+        if (C && characterInGroup(C, snap.gid)) present.push({ member, C });
     }
     return present;
 }
@@ -221,12 +226,16 @@ function buildPreviewLayout(item) {
 export function refreshTietiePreviewActive(item) {
     const layout = buildPreviewLayout(item);
     previewActive = !!layout?.frames;
+    previewIds = new Set(previewActive ? layout.present.map(p => Number(p.C.MemberNumber)) : []);
     return previewActive;
 }
 
 export function setTietiePreviewActive(active) {
     previewActive = !!active;
-    if (!previewActive) previewShiftLock = null;
+    if (!previewActive) {
+        previewShiftLock = null;
+        previewIds = new Set();
+    }
 }
 
 /** 拖动/缩放期间冻结居中偏移；传 null 恢复自动居中 */
@@ -246,12 +255,13 @@ export function getTietiePreviewFrame(item, memberId) {
     };
 }
 
-/** 选框范围：以脚底锚点为基准，覆盖角色身体的主要可视区域 */
+/**
+ * 选框范围：BC 的 DrawCharacter(C, X, Y, Zoom) 把 X/Y 当角色画布左上角，
+ * 画布固定 500×1000；之前按“脚底中心”算，框会整体偏左上。
+ */
 export function previewMemberBox(frame) {
     const z = frame.Zoom;
-    const w = 360 * z;
-    const h = 900 * z;
-    return { x: frame.X - w / 2, y: frame.Y - h, w, h };
+    return { x: frame.X, y: frame.Y, w: 500 * z, h: 1000 * z };
 }
 
 function drawSelectionBox(frame) {
@@ -281,6 +291,7 @@ export function drawTietiePreview(item, focusId = 0) {
     const layout = buildPreviewLayout(item);
     const wasActive = previewActive;
     previewActive = !!layout?.frames;
+    previewIds = new Set(previewActive ? layout.present.map(p => Number(p.C.MemberNumber)) : []);
     if (!previewActive) {
         // 刚有人摘道具/离场：本帧原生小人已被抑制，补画当前角色，避免闪空
         if (wasActive) {

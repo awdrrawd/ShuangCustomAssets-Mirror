@@ -12,7 +12,7 @@ import { TIETIE_MSG_GROUP, TIETIE_MSG_SYNC } from "./constants.js";
 import { parseSnapshot, findMember } from "./snapshot.mjs";
 import {
     readOwnSnapshot, writeOwnSnapshot, broadcastSnapshot, requestGroupSync, ownItem,
-    playerItem, adoptLatestRoomSnapshot, pruneLostMembers, prunePlayerSnapshot
+    playerItem, adoptLatestRoomSnapshot, prunePlayerSnapshot, beginTietieRoomGrace
 } from "./group.js";
 
 function isNewer(a, b) {
@@ -26,24 +26,27 @@ function onSnapshotMessage(data) {
     const me = Number(Player?.MemberNumber);
     if (!Number.isInteger(sender) || !me) return;
     const payload = Array.isArray(data?.Dictionary) ? data.Dictionary[0] : null;
-    const snap = pruneLostMembers(parseSnapshot(payload));
+    const snap = parseSnapshot(payload);
     if (!snap || !findMember(snap, me)) return;
-    // 只写「玩家自己身上」的道具。对话框可能在编辑别人的贴贴，
-    // 不能把快照写进对方的道具里（那会变成替对方改数据）。
+
+    // 别人的广播只当作「有更新」提示：由本客户端主动扫描房间里的贴贴道具，
+    // 确认后再写自己的道具；不再由发送方推着改。
+    if (sender !== me) {
+        scheduleRoomAdopt();
+        return;
+    }
+
+    // 自己替别人操作时的广播：没有别人会替我补自己那份，直接写自己道具。
     const mineItem = playerItem();
     if (!mineItem) return;
     const mine = readOwnSnapshot(mineItem);
-    // 一个道具只能属于一个组：已有别的组时不接受外来快照。
-    // 例外：本地只有一个自己的单人组时，允许被房间里的组接管。
     const soloMine = !!mine && mine.members.length === 1 && !!findMember(mine, me);
     if (mine && mine.gid !== snap.gid) {
         if (!soloMine || snap.members.length < 2) return;
         if ((Number(snap.ts) || 0) < (Number(mine.ts) || 0)) return;
     } else if (mine && !isNewer(snap, mine)) return;
-    // 采纳：写回自己那份，让渲染/UI/持久化都用同一份数据。
-    // 不排除 sender === me：替别人操作时自己的广播只有自己能补自己那份。
     writeOwnSnapshot(mineItem, snap, { owner: Player });
-    Logger.info(`[Tietie] 采纳 #${sender} 的组快照 v${snap.v}`);
+    Logger.info(`[Tietie] 采纳自己的组快照 v${snap.v}`);
 }
 
 /** 谁请求同步：把自己这份更快的回给他（定向） */
@@ -87,8 +90,10 @@ export function setupTietieNet(hooks) {
     // 进房/重连后向同组询问一次最新快照（延迟一点，等 ChatRoomCharacter 就绪）
     hooks.hookFunction("ChatRoomSync", 10, (args, next) => {
         const ret = next(args);
+        beginTietieRoomGrace();
         setTimeout(() => {
-            try { adoptLatestRoomSnapshot(playerItem()); } catch (e) { Logger.warn("[Tietie] 采纳房间快照失败:", e); }
+            // 重登/回房：同组冲突以组长道具里的快照为准
+            try { adoptLatestRoomSnapshot(playerItem(), { preferLeader: true }); } catch (e) { Logger.warn("[Tietie] 采纳房间快照失败:", e); }
             try { prunePlayerSnapshot(); } catch (e) { Logger.warn("[Tietie] 清理失联成员失败:", e); }
             try { requestGroupSync(); } catch (e) { Logger.warn("[Tietie] 同步请求失败:", e); }
         }, 800);
@@ -108,6 +113,7 @@ export function setupTietieNet(hooks) {
     // 新成员进房：把自己这份直接定向发过去
     hooks.hookFunction("ChatRoomSyncMemberJoin", 10, (args, next) => {
         const ret = next(args);
+        beginTietieRoomGrace(3000);
         const joiner = args?.[0]?.SourceMemberNumber;
         if (Number.isInteger(joiner)) setTimeout(() => { try { broadcastSnapshot(joiner); } catch { /* 忽略 */ } }, 300);
         return ret;

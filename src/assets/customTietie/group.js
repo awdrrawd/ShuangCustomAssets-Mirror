@@ -128,21 +128,52 @@ export function playerItem() {
         && i.Asset?.Group?.Name === TIETIE_GROUP) ?? null;
 }
 
-/** 角色当前是否真的戴着本道具（渲染/成员有效性判断都用它） */
-export function characterWearsTietie(C) {
-    return !!C?.Appearance?.some(i => i?.Asset?.Name === TIETIE_ASSET_NAME
-        && i.Asset?.Group?.Name === TIETIE_GROUP);
+/**
+ * 成员有效性：不仅戴着道具，自己道具里的快照也必须属于同一个组。
+ * 摘掉后重新放上的新道具没有快照，不能算组员；加入别的组的也不算。
+ */
+export function characterInGroup(C, gid) {
+    const own = snapshotOfCharacter(C);
+    return !!own && own.gid === gid;
 }
 
 /**
- * 登录/进房时角色外观是分批到达的：先看到「人在场但道具还没加载」不能立刻判为退组。
- * 连续 3 秒确认没戴才剔除；道具一旦出现就清掉计时。
+ * 登录/进房后的宽限窗口：角色外观是分批到达的，先看到「人在场但道具/快照还没加载」
+ * 不能立刻判为退组。窗口结束后，正常房间更新里一旦发现无效成员就立即剔除。
  */
-const LOST_GRACE_MS = 3000;
-const missingSince = new Map();
+let roomGraceUntil = 0;
+const INVALID_GRACE_MS = 1500;
+const invalidSince = new Map();
+export function beginTietieRoomGrace(ms = 5000) {
+    roomGraceUntil = Date.now() + ms;
+}
+
+const LEFT_KEY = "SCA_tietie_left";
+
+/** 主动摘掉道具时记下“已退出该组”，重放道具后不要被房间里残留的旧组自动拉回 */
+export function noteTietieRemoved(C, item) {
+    const me = Number(typeof Player !== "undefined" ? Player?.MemberNumber : 0);
+    if (!me || Number(C?.MemberNumber) !== me) return;
+    const snap = readOwnSnapshot(item);
+    if (!snap) return;
+    try {
+        localStorage.setItem(LEFT_KEY, JSON.stringify({ member: me, gid: snap.gid, at: Date.now() }));
+    } catch { /* localStorage 不可用时只影响自动恢复 */ }
+}
+
+export function clearTietieLeftMarker() {
+    try { localStorage.removeItem(LEFT_KEY); } catch { /* ignore */ }
+}
+
+function leftGidFor(me) {
+    try {
+        const marker = JSON.parse(localStorage.getItem(LEFT_KEY) || "null");
+        return marker && Number(marker.member) === me ? marker.gid : null;
+    } catch { return null; }
+}
 
 /**
- * 把「人在房间里、但已经把道具摘了」的成员从快照里剔除。
+ * 把「人在房间里、但已经摘道具/换组/新道具没快照」的成员从快照里剔除。
  * 不在房间的成员保留（可能只是离线/换房）；返回同一对象表示没有变化。
  */
 export function pruneLostMembers(snap) {
@@ -152,13 +183,15 @@ export function pruneLostMembers(snap) {
     if (!Array.isArray(list)) return snap;
 
     const now = Date.now();
+    const roomGrace = now < roomGraceUntil;
     const members = snap.members.filter((m) => {
         const C = list.find(c => Number(c.MemberNumber) === m.id);
-        if (!C) { missingSince.delete(m.id); return true; } // 不在场：保留
-        if (characterWearsTietie(C)) { missingSince.delete(m.id); return true; }
-        const since = missingSince.get(m.id) ?? now;
-        missingSince.set(m.id, since);
-        return now - since < LOST_GRACE_MS; // 登录同步期间先宽限
+        if (!C) { invalidSince.delete(m.id); return true; } // 不在场：保留
+        if (characterInGroup(C, snap.gid)) { invalidSince.delete(m.id); return true; }
+        if (roomGrace) return true; // 登录/进房窗口内先保留
+        const since = invalidSince.get(m.id) ?? now;
+        invalidSince.set(m.id, since);
+        return now - since < INVALID_GRACE_MS; // 给拉人/同步留出传播时间
     });
     if (members.length === snap.members.length) return snap;
     if (members.length === 0) return null;
@@ -197,28 +230,53 @@ export function prunePlayerSnapshot() {
  *
  * 一个道具只能属于一个组：本地已有别的 gid 时拒绝切换。
  */
-export function adoptLatestRoomSnapshot(item) {
+export function adoptLatestRoomSnapshot(item, { preferLeader = false } = {}) {
     const target = item ?? playerItem();
     if (!target) return false;
     const me = Number(typeof Player !== "undefined" ? Player?.MemberNumber : 0);
     if (!Number.isInteger(me) || me <= 0) return false;
     const mine = readOwnSnapshot(target);
+    // 自己这份快照明确不包含自己 = 已退出/被移除；不要被房间里残留的旧组自动拉回
+    if (mine && !findMember(mine, me)) return false;
     // 只有自己是成员的「单人组」可以被房间里的组覆盖：没有其他成员会受影响。
     // 否则一个道具只能属于一个组，避免把已有组硬切走。
     const soloMine = !!mine && mine.members.length === 1 && !!findMember(mine, me);
-    const best = latestSnapshot(
-        scanRoomGroups().map(g => g.snap).filter(s => findMember(s, me))
-    );
+    // 自己这份没有快照时，排除刚刚主动退出过的组，避免重放道具后自动回组
+    const leftGid = mine ? null : leftGidFor(me);
+    const groups = scanRoomGroups().filter(g => findMember(g.snap, me) && g.snap.gid !== leftGid);
+
+    // 重登/回房：同组冲突以组长自己道具里的快照为准（哪怕本地版本更高）
+    let best = null;
+    let leaderPicked = false;
+    if (preferLeader) {
+        const leaderSnaps = groups
+            .filter(g => Number(g.ownerId) === Number(g.snap.leader))
+            .filter(g => !mine || g.snap.gid === mine.gid)
+            .map(g => g.snap);
+        best = latestSnapshot(leaderSnaps);
+        leaderPicked = !!best;
+    }
+    if (!best) best = latestSnapshot(groups.map(g => g.snap));
     if (!best) return false;
+    // 组长自己就是当前玩家时，best 就是自己的副本，无需重复 bump
+    if (leaderPicked && mine && best.v === mine.v && best.ts === mine.ts && best.by === mine.by) return false;
+
     if (mine && mine.gid !== best.gid) {
-        // 跨组只在「本地单人组」且新组确实有其他成员、时间也更新时接管
+        // 重登/回房时，自己已经明确加入别的组就保留自己的选择，由当前组把自己移除
+        if (preferLeader) return false;
+        // 普通房间更新里，只有「本地单人组」且新组确实有其他成员、时间也更新时接管
         if (!soloMine || best.members.length < 2) return false;
         if ((Number(best.ts) || 0) < (Number(mine.ts) || 0)) return false;
-    } else if (mine && !(best.v > mine.v || (best.v === mine.v && best.by > mine.by))) {
+    } else if (mine && !leaderPicked
+        && !(best.v > mine.v || (best.v === mine.v && best.by > mine.by))) {
         return false;
     }
+
+    const adopted = leaderPicked
+        ? { ...best, v: Math.max(best.v, mine?.v ?? 0) + 1, ts: Date.now(), by: me }
+        : best;
     // target 是玩家自己的道具；当前对话框可能在编辑别人，必须显式指定 owner
-    writeOwnSnapshot(target, best, { owner: typeof Player !== "undefined" ? Player : null });
-    Logger.info(`[Tietie] 采纳房间内较新快照 v${best.v}${mine ? `（本地 v${mine.v}）` : ""}`);
+    writeOwnSnapshot(target, adopted, { owner: typeof Player !== "undefined" ? Player : null });
+    Logger.info(`[Tietie] 采纳房间内${leaderPicked ? "组长" : "较新"}快照 v${adopted.v}${mine ? `（本地 v${mine.v}）` : ""}`);
     return true;
 }

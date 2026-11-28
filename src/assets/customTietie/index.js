@@ -6,6 +6,7 @@ import { AssetManager } from "@sugarch/bc-asset-manager";
 import { HookManager } from "@sugarch/bc-mod-hook-manager";
 import { t } from "../../i18n/index.js";
 import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY } from "./constants.js";
+import { noteTietieRemoved } from "./group.js";
 import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi, handleTietieExitButton, tietieFocusMemberId } from "./dialog.js";
 import { setupTietieRender, drawTietiePreview, refreshTietiePreviewActive, setTietiePreviewActive } from "./render.js";
 import { setupTietieInteraction, consumeTietieDragClick, cancelTietieInteraction } from "./interaction.js";
@@ -87,6 +88,19 @@ export default function register() {
     setupTietieRender(HookManager);
     setupTietieInteraction(HookManager);
     setupTietieNet(HookManager);
+
+    // 摘掉道具即视为退出：移除前清掉快照，重新放上的新道具不会带着旧组回来
+    HookManager.hookFunction("InventoryRemove", 0, (args, next) => {
+        const [C, group] = args;
+        if (group === TIETIE_GROUP && C) {
+            const item = InventoryGet(C, group);
+            if (item?.Asset?.Name === TIETIE_ASSET_NAME && item.Property) {
+                noteTietieRemoved(C, item);
+                delete item.Property[TIETIE_PROPERTY_KEY];
+            }
+        }
+        return next(args);
+    });
 
     const preview = `Assets/Female3DCG/${TIETIE_GROUP}/Preview/${TIETIE_ASSET_NAME}.png`;
     AssetManager.addImageMapping({ [preview]: PREVIEW_IMAGE_URL });

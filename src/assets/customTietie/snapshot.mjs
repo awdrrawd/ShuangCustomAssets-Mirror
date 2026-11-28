@@ -58,7 +58,15 @@ export function parseSnapshot(raw) {
     }
     if (!data || typeof data !== "object" || typeof data.gid !== "string" || !data.gid) return null;
     const list = Array.isArray(data.members) ? data.members : [];
-    const members = list.map(sanitizeMember).filter(Boolean).slice(0, TIETIE_MAX_MEMBERS);
+    const members = [];
+    const seen = new Set();
+    for (const raw of list) {
+        const member = sanitizeMember(raw, members.length);
+        if (!member || seen.has(member.id)) continue;
+        seen.add(member.id);
+        members.push(member);
+        if (members.length >= TIETIE_MAX_MEMBERS) break;
+    }
     if (members.length === 0) return null;
     const ids = new Set(members.map(m => m.id));
     const leader = Number.isInteger(Number(data.leader)) && ids.has(Number(data.leader))

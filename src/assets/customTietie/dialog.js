@@ -13,7 +13,7 @@ import {
     createSnapshot, readOwnSnapshot, writeOwnSnapshot, writeOwnSnapshotLocal, commitOwnSnapshot,
     scanRoomGroups, snapshotOfCharacter, findMember, withMember, withoutMember, latestSnapshot,
     updateMember, moveMember, announce, ownItem, requestGroupSync,
-    playerItem, adoptLatestRoomSnapshot, pruneLostMembers, prunePlayerSnapshot
+    playerItem, adoptLatestRoomSnapshot, pruneLostMembers, prunePlayerSnapshot, clearTietieLeftMarker
 } from "./group.js";
 
 const P = TIETIE_PANEL;
@@ -238,7 +238,13 @@ function drawPanel() {
 }
 
 function refreshGroupList() {
-    ui.groups = scanRoomGroups().filter(g => !findMember(g.snap, myId()));
+    // 自己这份没有该组快照时，即使别的成员道具里还列着我，也允许重新加入/切换
+    const own = readOwnSnapshot(ownItem());
+    ui.groups = scanRoomGroups().filter(g => {
+        if (!findMember(g.snap, myId())) return true;
+        if (!own || own.gid !== g.snap.gid) return true;
+        return !findMember(own, myId()); // 自己这份含同组但已没有自己 = 已退出，允许重新加入
+    });
 }
 
 /**
@@ -531,6 +537,7 @@ function clickEditView(item) {
 function createGroup(item) {
     const mine = ownItem() ?? item;
     if (!mine) return;
+    clearTietieLeftMarker();
     writeOwnSnapshot(mine, createSnapshot(myId(), t("customTietie.default_group_name")), { broadcast: true });
     announce(t("customTietie.announce_create", [memberName(myId())]));
     ui.view = "group";
@@ -541,8 +548,13 @@ function joinGroup(item, gid) {
     const mine = ownItem() ?? item;
     const target = latestSnapshot(ui.groups.filter(g => g.snap.gid === gid).map(g => g.snap));
     if (!target) { ui.message = t("customTietie.err_gone"); return; }
-    const next = withMember(target, myId(), playerId());
+    // 自己已经被别的成员道具列为组员（但自己这份丢了快照）时，直接重新领养该组
+    const existing = findMember(target, myId());
+    const next = existing
+        ? { ...target, v: target.v + 1, ts: Date.now(), by: playerId() }
+        : withMember(target, myId(), playerId());
     if (!next) { ui.message = t("customTietie.err_full"); return; }
+    clearTietieLeftMarker();
     writeOwnSnapshot(mine, next, { broadcast: true });
     announce(t("customTietie.announce_join", [memberName(myId())]));
     ui.view = "group";
