@@ -89,6 +89,17 @@ export default function register() {
     setupTietieInteraction(HookManager);
     setupTietieNet(HookManager);
 
+    // 贴贴对话框打开时，屏蔽角色预览区域（面板/退出按钮/左侧菜单之外）的点击。
+    // 否则点到胸口等部位会命中外观界面的部位热区，直接退出贴贴设置。
+    HookManager.hookFunction("CommonClick", 1000, (args, next) => {
+        if (DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME
+            && Number.isFinite(MouseX) && Number.isFinite(MouseY)
+            && MouseX > 120 && MouseX < 1100) {
+            return;
+        }
+        return next(args);
+    });
+
     // 摘掉道具即视为退出：移除前清掉快照，重新放上的新道具不会带着旧组回来
     HookManager.hookFunction("InventoryRemove", 0, (args, next) => {
         const [C, group] = args;
