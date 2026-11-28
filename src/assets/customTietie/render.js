@@ -1,0 +1,701 @@
+/**
+ * 《自定义贴贴》渲染（P2）
+ *
+ * 三件事：
+ *  1. ChatRoomUpdateDisplay：组员连续成块，块内按 order 排；新成员追加在块尾
+ *  2. DrawCharacter（房间绘制循环内）：按「组锚点 + 成员帧参数」改写 X/Y/Zoom
+ *  3. ChatRoomCharacterViewDraw：当前页已有组员时，按组序补画另一页缺员（不带名字）
+ *  4. DrawImageEx：成员开了 mirror/invert 时翻转角色贴图
+ *
+ * 锚点取组内当前页成员当帧的自然绘制坐标；成员可能在本帧更晚才画到，所以锚点
+ * 跨帧缓存（400ms 过期），避免每帧抖动。跨页补画复用同一个锚点。
+ */
+import { Logger } from "../../lib/utils.js";
+import { findMember } from "./snapshot.mjs";
+import { frameOf, frameCenterX, slotCenterX } from "./layout.mjs";
+import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
+import { TIETIE_ASSET_NAME } from "./constants.js";
+
+const ANCHOR_TTL_MS = 400;
+
+/** gid -> Map<id, {X,Y,Zoom,at}>：成员自然槽位坐标缓存（用于算第一排中心） */
+const naturalByGid = new Map();
+/** gid -> {anchor, shiftX}：本帧组锚点与整组居中偏移，供跨页补画复用 */
+const frameTransformByGid = new Map();
+/** gid -> {before, after, firstId, lastId}：本页缺员在原生组员之前/之后补画 */
+let crossPagePlans = new Map();
+/** 补画缺失组员时暂时压掉名字，且不让 applyFrame 再改写补画坐标 */
+let suppressRoomNames = false;
+/** 只有真正处于 ChatRoomCharacterViewDraw 时才处理房间组员的位置/补画 */
+let inRoomCharacterViewDraw = false;
+/** 本帧模型：{groups: Map<gid,{leaderId}>, byMember: Map<id,{gid,member,leaderId}>} */
+let frameModel = null;
+let roomCharacters = [];
+/** 外观预览期间的临时模型：id -> {gid, member, leaderId} */
+let previewNodes = null;
+let previewCharacters = null;
+/** 预览是否接管「当前外观角色」的绘制（避免原生小人 + 组预览叠在一起） */
+let previewActive = false;
+let previewDrawLock = false;
+/** 拖动/缩放期间冻结整组居中偏移，避免拖一个成员时整组反向补偿 */
+let previewShiftLock = null;
+/** 预览中的成员 id：外观界面里这些角色的其他绘制来源统一压掉，避免重影 */
+let previewIds = new Set();
+let previewNames = new Set();
+let wardrobeHidden = false;
+/** 房间绘制时暂存的原生角色名（用于把它钉回槽位而不是跟着贴贴位移） */
+let nameCapture = null;
+/** 整帧绘制完再统一补名字，避免第一排名字被第二排背景/家具盖住 */
+let nameQueue = null;
+let nameQueueActive = false;
+
+/** 衣柜屏幕的角色预览画在独立 DOM canvas 上，直接隐藏这些 canvas，避免和主画布预览叠加 */
+function syncWardrobePreviewVisibility() {
+    if (typeof document === "undefined") return;
+    const want = previewActive
+        && typeof DialogFocusItem !== "undefined"
+        && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME;
+    if (want === wardrobeHidden) return;
+    wardrobeHidden = want;
+    const ids = ["wardrobe-main-canvas", "wardrobe-side-canvas", "wardrobe-slot-grid"];
+    for (const id of ids) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        el.style.visibility = want ? "hidden" : "";
+        el.style.pointerEvents = want ? "none" : "";
+    }
+    // 格子里的按钮/空位/加载位等也要关掉命中区域；visibility 隐藏后部分浏览器仍可能
+    // 让父级/兄弟节点吃到点击，直接 pointer-events:none 更稳。
+    for (const el of document.querySelectorAll('[id^="wardrobe-slot-"]')) {
+        el.style.visibility = want ? "hidden" : "";
+        el.style.pointerEvents = want ? "none" : "";
+    }
+    if (!want && typeof WardrobeInvalidateCanvasCache === "function") {
+        try { WardrobeInvalidateCanvasCache(); } catch { /* ignore */ }
+    }
+}
+
+function sameOrder(a, b) {
+    return a.order - b.order || a.id - b.id;
+}
+
+function buildFrameModel() {
+    const groups = new Map();
+    const byMember = new Map();
+    for (const { snap } of scanRoomGroups()) {
+        const nodes = [];
+        for (const C of roomCharacters) {
+            // 必须自己道具里的快照也属于这个组：摘掉/换组/新道具不再参与定位
+            if (!characterInGroup(C, snap.gid)) continue;
+            const id = Number(C.MemberNumber);
+            const member = findMember(snap, id);
+            if (member) nodes.push(member);
+        }
+        if (nodes.length < 2) continue;
+        const present = new Set(nodes.map(m => m.id));
+        const leaderId = leaderOf(snap, present);
+        groups.set(snap.gid, { leaderId, members: nodes });
+        for (const member of nodes) byMember.set(member.id, { gid: snap.gid, member, leaderId });
+    }
+    // 清理已消失组/已离场成员的自然槽位坐标
+    for (const [gid, naturals] of naturalByGid) {
+        const group = groups.get(gid);
+        if (!group) { naturalByGid.delete(gid); continue; }
+        const present = new Set(group.members.map(m => m.id));
+        for (const id of naturals.keys()) if (!present.has(id)) naturals.delete(id);
+    }
+    return { groups, byMember };
+}
+
+/**
+ * 组块重排：组员必须连续。块从组内 order 最小成员（组配置里的第一个）当前的位置
+ * 开始，块内按 order（再按 id）排序；新成员的 order 是 max+1，所以自然落在块尾，
+ * 不会把整块拖到自己的旧位置。组块不再尝试对齐页/排。
+ */
+function reorder(list, model) {
+    let out = [...list];
+    for (const gid of [...model.groups.keys()].sort()) {
+        const block = out.filter(c => model.byMember.get(Number(c.MemberNumber))?.gid === gid);
+        if (block.length < 2) continue;
+        block.sort((a, b) => sameOrder(
+            model.byMember.get(Number(a.MemberNumber)).member,
+            model.byMember.get(Number(b.MemberNumber)).member
+        ));
+        const anchorIdx = out.indexOf(block[0]);
+        if (anchorIdx < 0) continue;
+        const rest = out.filter(c => !block.includes(c));
+        // 锚点前面可能还有同组但 order 更晚的成员，插回 rest 时要扣掉
+        const insertAt = out.slice(0, anchorIdx).filter(c => !block.includes(c)).length;
+        out = [...rest.slice(0, insertAt), ...block, ...rest.slice(insertAt)];
+    }
+    return out;
+}
+
+/** 判断 source 是否是预览成员的画布：不管哪个 mod 调用 DrawCharacter，身体都用这张画布 */
+function isPreviewCharacterCanvas(source) {
+    const list = typeof ChatRoomCharacter === "undefined" ? [] : ChatRoomCharacter;
+    for (const C of list) {
+        if (!previewIds.has(Number(C.MemberNumber))) continue;
+        if (C.Canvas === source || C.CanvasBlink === source) return true;
+    }
+    const selected = typeof CharacterAppearanceSelection !== "undefined" ? CharacterAppearanceSelection : null;
+    if (selected && previewIds.has(Number(selected.MemberNumber))
+        && (selected.Canvas === source || selected.CanvasBlink === source)) return true;
+    return false;
+}
+
+function nodeOfCanvas(source) {
+    const list = previewCharacters ?? roomCharacters;
+    for (const C of list) {
+        if (C.Canvas !== source && C.CanvasBlink !== source) continue;
+        const id = Number(C.MemberNumber);
+        return previewNodes?.get(id) ?? frameModel?.byMember.get(id) ?? null;
+    }
+    return null;
+}
+
+function applyFrame(C, args) {
+    const node = frameModel?.byMember.get(Number(C?.MemberNumber));
+    const group = frameModel?.groups.get(node?.gid);
+    if (!node || !group) return;
+
+    const now = Date.now();
+    let naturals = naturalByGid.get(node.gid);
+    if (!naturals) {
+        naturals = new Map();
+        naturalByGid.set(node.gid, naturals);
+    }
+    naturals.set(Number(C.MemberNumber), { X: args[1], Y: args[2], Zoom: args[3], at: now });
+
+    const recent = [...naturals.entries()].filter(([, p]) => now - p.at <= ANCHOR_TTL_MS);
+    if (!recent.length) return;
+    const firstY = Math.min(...recent.map(([, p]) => p.Y));
+    const slotCount = typeof ChatRoomCharacterViewCharacterCount === "number"
+        ? ChatRoomCharacterViewCharacterCount
+        : 1;
+    const viewWidth = typeof ChatRoomCharacterViewWidth === "number"
+        ? ChatRoomCharacterViewWidth
+        : 1000;
+    // 锚点 X 取上排组员的平均；整组居中偏移必须按全员算，
+    // 否则下排成员会被单独按上排的偏移甩到屏幕外。
+    const firstRow = recent.filter(([, p]) => Math.abs(p.Y - firstY) <= 1);
+    const anchorRow = firstRow.length ? firstRow : recent;
+    const anchor = {
+        X: anchorRow.reduce((s, [, p]) => s + slotCenterX(p.X, slotCount, viewWidth), 0)
+            / anchorRow.length,
+        Y: firstY,
+        Zoom: anchorRow.reduce((s, [, p]) => s + p.Zoom, 0) / anchorRow.length,
+    };
+    // 上排决定锚点，整组按所有可见组员的身体中心居中
+    const frames = group.members.map(member => frameOf(anchor, member));
+    const centerX = frames.reduce((s, f) => s + frameCenterX(f), 0) / frames.length;
+    const shiftX = anchor.X - centerX;
+    frameTransformByGid.set(node.gid, { anchor, shiftX });
+
+    const frame = frameOf(anchor, node.member);
+    args[1] = frame.X + shiftX;
+    args[2] = frame.Y;
+    args[3] = frame.Zoom;
+}
+
+/**
+ * 本页缺员计划：只有当前页已有组员时才补画。组块连续，所以缺员要么全在
+ * 可见组员之前（当前页是后 10 人），要么全在之后（当前页是前 10 人）。
+ */
+function buildCrossPagePlans() {
+    crossPagePlans = new Map();
+    if (!frameModel?.groups.size || !Array.isArray(ChatRoomCharacterDrawlist)) return;
+    // /focus、角色详情/物品详情或单人渲染有意的过滤不该被补画绕过
+    if (typeof ChatRoomPlayerIsInDrawFocus === "function" && ChatRoomPlayerIsInDrawFocus()) return;
+    if (typeof CurrentCharacter !== "undefined" && CurrentCharacter) return;
+    if (typeof DialogFocusItem !== "undefined" && DialogFocusItem) return;
+    // 只有真正超过 10 人的双页房间才存在跨页。当前页人数可能因过滤少于 10，
+    // 不能因此跳过；详情/对话已由 CurrentCharacter / DialogFocusItem 挡掉。
+    const total = typeof ChatRoomCharacterViewCharacterCountTotal === "number"
+        ? ChatRoomCharacterViewCharacterCountTotal
+        : 0;
+    if (total <= 10) return;
+    const visible = new Set(ChatRoomCharacterDrawlist.map(C => Number(C.MemberNumber)));
+    for (const [gid, group] of frameModel.groups) {
+        const visibleMembers = group.members.filter(m => visible.has(m.id)).sort(sameOrder);
+        if (!visibleMembers.length) continue;
+        const missing = group.members.filter(m => !visible.has(m.id)).sort(sameOrder);
+        if (!missing.length) continue;
+        const first = visibleMembers[0];
+        const last = visibleMembers[visibleMembers.length - 1];
+        const before = missing.filter(m => sameOrder(m, first) < 0);
+        const after = missing.filter(m => sameOrder(m, last) > 0);
+        if (!before.length && !after.length) continue;
+        crossPagePlans.set(gid, { before, after, firstId: first.id, lastId: last.id });
+    }
+}
+
+/** 按组锚点补画缺失成员；不画名字，也不让 applyFrame 再次改写坐标 */
+function drawCrossPageMembers(gid, members) {
+    if (!members?.length || typeof DrawCharacter !== "function") return;
+    const transform = frameTransformByGid.get(gid);
+    if (!transform) return;
+    const prevSuppress = suppressRoomNames;
+    suppressRoomNames = true;
+    try {
+        for (const member of members) {
+            const C = roomCharacters.find(c => Number(c.MemberNumber) === member.id);
+            if (!C) continue;
+            try {
+                if (!C.Canvas && typeof CharacterLoadCanvas === "function") CharacterLoadCanvas(C);
+                if (!C.Canvas) continue;
+                const frame = frameOf(transform.anchor, member);
+                DrawCharacter(C, frame.X + transform.shiftX, frame.Y, frame.Zoom);
+            } catch (e) {
+                Logger.warn("[Tietie] 跨页补画失败:", e);
+            }
+        }
+    } finally {
+        suppressRoomNames = prevSuppress;
+    }
+}
+
+/**
+ * R134 的 ChatRoomViews 在脚本加载时把 ChatRoomCharacterViewDraw 的原始函数
+ * 存进对象属性；只 hook 全局函数不会影响 ChatRoomActiveView.Draw()。这里在
+ * 每帧 UpdateDisplay（视图 Draw 之前）把对象属性重新指向 hook 后的全局函数。
+ */
+function bindCharacterViewDraw() {
+    const views = globalThis.ChatRoomViews;
+    const view = views?.Character;
+    const draw = globalThis.ChatRoomCharacterViewDraw;
+    if (!view || typeof draw !== "function") return;
+    if (view.Draw !== draw) view.Draw = draw;
+    const active = globalThis.ChatRoomActiveView;
+    if (active && active === view && active.Draw !== draw) active.Draw = draw;
+}
+
+/**
+ * 安装渲染 hook（由 index.js 的 register 调用一次）
+ * @param {any} hooks HookManager
+ */
+export function setupTietieRender(hooks) {
+    hooks.hookFunction("ChatRoomUpdateDisplay", 10, (args, next) => {
+        bindCharacterViewDraw();
+        if (typeof ChatRoomCharacterViewIsActive !== "function" || !ChatRoomCharacterViewIsActive()) {
+            return next(args);
+        }
+        roomCharacters = Array.isArray(ChatRoomCharacter) ? ChatRoomCharacter : [];
+        frameTransformByGid.clear();
+        frameModel = buildFrameModel();
+        if (!frameModel.groups.size) return next(args);
+
+        const old = ChatRoomCharacter;
+        let ret;
+        try {
+            ChatRoomCharacter = reorder(old, frameModel);
+            ret = next(args);
+        } finally {
+            ChatRoomCharacter = old;
+            // 切页后清掉不在当前页的旧自然坐标，避免跨页锚点被上一页拖偏
+            if (Array.isArray(ChatRoomCharacterDrawlist)) {
+                const visible = new Set(ChatRoomCharacterDrawlist.map(C => Number(C.MemberNumber)));
+                for (const naturals of naturalByGid.values()) {
+                    for (const id of naturals.keys()) if (!visible.has(id)) naturals.delete(id);
+                }
+            }
+        }
+        return ret;
+    });
+
+    hooks.progressiveHook("DrawCharacter", 1).inside("ChatRoomCharacterViewLoopCharacters")
+        .inject((args) => {
+            if (suppressRoomNames || !inRoomCharacterViewDraw) return;
+            try {
+                applyFrame(args[0], args);
+                // 缺员在组内 order 更靠前：画在本页第一个组员之下
+                const C = args[0];
+                const node = frameModel?.byMember.get(Number(C?.MemberNumber));
+                const plan = node ? crossPagePlans.get(node.gid) : null;
+                if (plan && Number(C.MemberNumber) === plan.firstId && plan.before.length) {
+                    drawCrossPageMembers(node.gid, plan.before);
+                }
+            } catch (e) { Logger.warn("[Tietie] 定位失败:", e); }
+        });
+
+    // 外观预览：接管当前选中角色的原生绘制。否则原生小人会留在 (660,90)，
+    // 组预览再画一份，调整 dx 时会看到两个重叠/错位的自己。
+    // 高优先级：必须比其他 mod 的 DrawCharacter 钩子先执行，否则它们会先把原生小人画出来
+    hooks.hookFunction("DrawCharacter", 1000, (args, next) => {
+        // 外观/衣柜预览：压掉原生/其他 mod 对组员的重复绘制
+        if (previewActive && !previewDrawLock
+            && CurrentScreen === "Appearance"
+            && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME) {
+            if (typeof CharacterAppearanceSelection !== "undefined" && args[0] === CharacterAppearanceSelection) return;
+            const id = Number(args[0]?.MemberNumber);
+            if (Number.isInteger(id) && previewIds.has(id)) return;
+        }
+
+        // 房间：贴贴组员的 name 标签不能跟着 dx/dy/zoom 走。
+        // 原生 DrawCharacter 会用改写后的坐标画名字；这里拦截名字文本，
+        // 等角色画完后用「改写前的槽位坐标」补画。
+        const C = args[0];
+        const node = frameModel?.byMember.get(Number(C?.MemberNumber));
+        if (!previewDrawLock && CurrentScreen === "ChatRoom" && inRoomCharacterViewDraw && node) {
+            // 跨页补画：只走原生身体，DrawText 会统一丢掉补画中的文字
+            if (suppressRoomNames) return next(args);
+
+            const plan = crossPagePlans.get(node.gid);
+            const memberId = Number(C.MemberNumber);
+            const natural = { X: args[1], Y: args[2], Zoom: args[3] };
+            const capture = { C, drawArgs: args, name: null };
+            nameCapture = capture;
+            let ret;
+            try { ret = next(args); }
+            finally { nameCapture = null; }
+            if (capture.name) {
+                const { text, color, offsetY } = capture.name;
+                const draw = {
+                    text,
+                    x: natural.X + 255 * natural.Zoom,
+                    y: natural.Y + 980 * natural.Zoom + offsetY,
+                    color,
+                };
+                if (nameQueueActive && nameQueue) nameQueue.push(draw);
+                else DrawText(draw.text, draw.x, draw.y, draw.color, "Black");
+            }
+            if (plan && memberId === plan.lastId && plan.after.length) {
+                drawCrossPageMembers(node.gid, plan.after);
+            }
+            return ret;
+        }
+        return next(args);
+    });
+
+    // 名字必须在整帧角色视图（含第二排背景/家具）画完之后再补，否则第一排名字会被盖住
+    if (typeof globalThis.ChatRoomCharacterViewDraw === "function") {
+        hooks.hookFunction("ChatRoomCharacterViewDraw", 1000, (args, next) => {
+            const prevQueue = nameQueue;
+            const prevActive = nameQueueActive;
+            nameQueue = [];
+            nameQueueActive = true;
+            let ret;
+            const prevInRoomDraw = inRoomCharacterViewDraw;
+            inRoomCharacterViewDraw = true;
+            try {
+                buildCrossPagePlans();
+                ret = next(args);
+            } finally {
+                inRoomCharacterViewDraw = prevInRoomDraw;
+                nameQueueActive = prevActive;
+                const pending = nameQueue;
+                nameQueue = prevQueue;
+                for (const item of pending) DrawText(item.text, item.x, item.y, item.color, "Black");
+            }
+            return ret;
+        });
+    }
+
+    // 角色交互对话框只重画 Player + 当前角色；ChatRoom 上一帧残留的
+    // 补画组员会留在背景里。对话框绘制前重铺一次房间背景，把残留清掉。
+    if (typeof globalThis.DialogDraw === "function") {
+        hooks.hookFunction("DialogDraw", 1000, (args, next) => {
+            if (CurrentScreen === "ChatRoom" && CurrentCharacter
+                && typeof DrawGetBackgroundURL === "function"
+                && typeof DrawRoomBackground === "function") {
+                try {
+                    const backgroundURL = DrawGetBackgroundURL(false);
+                    if (backgroundURL) {
+                        const opts = {
+                            inverted: Player.GraphicsSettings.InvertRoom && Player.IsInverted(),
+                            blur: Player.GetBlurLevel(),
+                            darken: DrawGetDarkFactor(),
+                            tints: Player.GetTints(),
+                            sizeMode: ChatRoomData?.Custom?.SizeMode,
+                        };
+                        DrawRoomBackground(
+                            backgroundURL,
+                            RectMakeRect(0, 0, MainCanvasWidth, MainCanvasHeight),
+                            opts
+                        );
+                    }
+                } catch (e) {
+                    Logger.warn("[Tietie] 对话框背景重绘失败:", e);
+                }
+            }
+            return next(args);
+        });
+    }
+
+    hooks.hookFunction("DrawImageEx", 1000, (args, next) => {
+        const [source, destCanvas] = args;
+        // 最终兜底：原生/其他 mod 不管怎么调 DrawCharacter、画到 MainCanvas 还是
+        // 衣柜的 DOM canvas，角色身体最后都会落到 DrawImageEx(Canvas, dest, ...)。
+        // 预览期间直接跳过组员画布，比只拦 DrawCharacter 更可靠；自己的预览用 previewDrawLock 放行。
+        if (previewActive && !previewDrawLock
+            && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME
+            && (isPreviewCharacterCanvas(source)
+                || (typeof TempCanvas !== "undefined" && source === TempCanvas?.canvas))) {
+            return;
+        }
+        if (destCanvas !== MainCanvas) return next(args);
+        if (!frameModel && !previewNodes) return next(args);
+        const node = nodeOfCanvas(source);
+        if (!node || (!node.member.mirror && !node.member.invert)) return next(args);
+        const opts = { ...(args[4] ?? {}) };
+        if (node.member.mirror) opts.Mirror = true;
+        if (node.member.invert) opts.Invert = true;
+        args[4] = opts;
+        return next(args);
+    });
+
+    // 预览里不需要原生的身体区域网格、性奋条和角色名下标签；它们不在角色 canvas 里，
+    // DrawImageEx 拦不到，单独在绘制函数层跳过。
+    for (const name of ["DrawArousalMeter", "DrawAssetGroupZone"]) {
+        if (typeof globalThis[name] !== "function") continue;
+        hooks.hookFunction(name, 1000, (args, next) => {
+            if (previewActive && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME) return;
+            return next(args);
+        });
+    }
+    if (typeof globalThis.DrawText === "function") {
+        hooks.hookFunction("DrawText", 1000, (args, next) => {
+            // 跨页补画只画身体，名字/其他文字都不画
+            if (suppressRoomNames) return;
+            if (nameCapture?.C) {
+                const nickname = typeof CharacterNickname === "function"
+                    ? CharacterNickname(nameCapture.C)
+                    : (nameCapture.C.Nickname || nameCapture.C.Name);
+                if (nickname && String(args[0]) === nickname) {
+                    const shifted = nameCapture.drawArgs;
+                    nameCapture.name = {
+                        text: String(args[0]),
+                        color: args[3],
+                        offsetY: args[2] - shifted[2] - 980 * shifted[3],
+                    };
+                    return;
+                }
+            }
+            if (previewActive && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME
+                && previewNames.has(String(args[0]))) return;
+            return next(args);
+        });
+    }
+}
+
+function appearanceAnchor(selected) {
+    // 与 BC AppearanceRun 的第二个 DrawCharacter 保持一致
+    return selected.IsPlayer?.()
+        ? { X: 660, Y: 90, Zoom: 0.95 }
+        : { X: 660, Y: 0, Zoom: 1 };
+}
+
+function collectPreviewMembers(snap, selected) {
+    const ownerId = Number(selected.MemberNumber);
+    if (!findMember(snap, ownerId)) return [];
+    const list = typeof ChatRoomCharacter === "undefined" ? [] : ChatRoomCharacter;
+    const present = [];
+    for (const member of snap.members) {
+        const C = member.id === ownerId ? selected : list.find(c => Number(c.MemberNumber) === member.id);
+        if (C && characterInGroup(C, snap.gid)) present.push({ member, C });
+    }
+    return present;
+}
+
+/**
+ * 计算外观预览的整组布局（纯读本地快照）。
+ * 返回的 frames 已经是「整组视觉中心对齐预览位置」后的最终坐标。
+ */
+function buildPreviewLayout(item) {
+    const snap = readOwnSnapshot(item);
+    const selected = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
+    if (!snap || !selected) return null;
+    const present = collectPreviewMembers(snap, selected);
+    const anchor = appearanceAnchor(selected);
+    if (present.length < 2) return { snap, selected, present, anchor, anchorZoom: anchor.Zoom, frames: null };
+
+    const ordered = [...present].sort((a, b) => a.member.order - b.member.order || a.member.id - b.member.id);
+    const frames = new Map(ordered.map(p => [p.member.id, frameOf(anchor, p.member)]));
+    const centerX = [...frames.values()].reduce((s, f) => s + f.X, 0) / frames.size;
+    const shiftX = previewShiftLock ?? (anchor.X - centerX);
+    const shifted = new Map([...frames].map(([id, f]) => [id, { X: f.X + shiftX, Y: f.Y, Zoom: f.Zoom }]));
+    return { snap, selected, present, anchor, anchorZoom: anchor.Zoom, shiftX, frames: shifted, ordered };
+}
+
+/** 打开道具时先判断是否需要接管外观预览（组内至少 2 人在场且佩戴） */
+function updatePreviewSets(layout) {
+    const present = previewActive ? layout?.present ?? [] : [];
+    previewIds = new Set(present.map(p => Number(p.C.MemberNumber)));
+    previewNames = new Set(present.map(p => p.C.Nickname || p.C.Name).filter(Boolean));
+}
+
+export function refreshTietiePreviewActive(item) {
+    const layout = buildPreviewLayout(item);
+    previewActive = !!layout?.frames;
+    updatePreviewSets(layout);
+    syncWardrobePreviewVisibility();
+    return previewActive;
+}
+
+export function setTietiePreviewActive(active) {
+    previewActive = !!active;
+    if (!previewActive) {
+        previewShiftLock = null;
+        previewIds = new Set();
+        previewNames = new Set();
+    }
+    syncWardrobePreviewVisibility();
+}
+
+/** 拖动/缩放期间冻结居中偏移；传 null 恢复自动居中 */
+export function setTietiePreviewShiftLock(shiftX) {
+    previewShiftLock = typeof shiftX === "number" ? shiftX : null;
+}
+
+/** 供交互层取某个成员在预览里的最终坐标/包围盒 */
+export function getTietiePreviewFrame(item, memberId) {
+    const layout = buildPreviewLayout(item);
+    const frame = layout?.frames?.get(memberId);
+    const entry = layout?.present.find(p => p.member.id === memberId);
+    if (!frame || !entry) return null;
+    return {
+        frame, member: entry.member, character: entry.C,
+        anchorZoom: layout.anchorZoom, count: layout.present.length, shiftX: layout.shiftX,
+    };
+}
+
+/**
+ * 选框范围：BC 的 DrawCharacter(C, X, Y, Zoom) 把 X/Y 当角色画布左上角，
+ * 画布固定 500×1000；之前按“脚底中心”算，框会整体偏左上。
+ */
+export function previewMemberBox(frame) {
+    const z = frame.Zoom;
+    return { x: frame.X, y: frame.Y, w: 500 * z, h: 1000 * z };
+}
+
+function drawSelectionBox(frame) {
+    const box = previewMemberBox(frame);
+    const ctx = MainCanvas;
+    ctx.save();
+    ctx.fillStyle = "rgba(77, 208, 225, 0.06)";
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.strokeStyle = "#4DD0E1";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 5]);
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#4DD0E1";
+    const s = 12;
+    for (const [hx, hy] of [[box.x, box.y], [box.x + box.w, box.y], [box.x, box.y + box.h], [box.x + box.w, box.y + box.h]]) {
+        ctx.fillRect(hx - s / 2, hy - s / 2, s, s);
+    }
+    ctx.restore();
+}
+
+/**
+ * 外观界面预览：接管当前角色，把整组按本地快照摆出来。
+ * 只读本地 Property（编辑时每帧变化），不触发任何服务器同步。
+ */
+export function drawTietiePreview(item, focusId = 0) {
+    const layout = buildPreviewLayout(item);
+    const wasActive = previewActive;
+    previewActive = !!layout?.frames;
+    updatePreviewSets(layout);
+    syncWardrobePreviewVisibility();
+    if (!previewActive) {
+        // 刚有人摘道具/离场：本帧原生小人已被抑制，补画当前角色，避免闪空
+        if (wasActive) {
+            const C = layout?.present?.[0]?.C ?? layout?.selected;
+            const anchor = layout?.anchor;
+            if (C && anchor) {
+                previewDrawLock = true;
+                try { drawPreviewCharacter(C, anchor); }
+                finally { previewDrawLock = false; }
+            }
+        }
+        return;
+    }
+
+    const { snap, present, frames, ordered } = layout;
+    const presentIds = new Set(present.map(p => p.member.id));
+    const leaderId = leaderOf(snap, presentIds);
+    previewNodes = new Map();
+    previewCharacters = present.map(p => p.C);
+    for (const { member, C } of present) {
+        previewNodes.set(Number(C.MemberNumber), { gid: snap.gid, member, leaderId });
+    }
+    previewDrawLock = true;
+    try {
+        for (const p of ordered) drawPreviewCharacter(p.C, frames.get(p.member.id));
+        if (focusId) {
+            const focus = frames.get(focusId);
+            if (focus) drawSelectionBox(focus);
+        }
+    } finally {
+        previewDrawLock = false;
+        previewNodes = null;
+        previewCharacters = null;
+    }
+}
+
+function drawPreviewCharacter(C, frame) {
+    try {
+        if (!C?.Canvas && typeof CharacterLoadCanvas === "function") CharacterLoadCanvas(C);
+        if (C?.Canvas) DrawCharacter(C, frame.X, frame.Y, frame.Zoom);
+    } catch (e) {
+        Logger.warn("[Tietie] 预览绘制失败:", e);
+    }
+}
+
+/** 供调试/单测查看当前模型（不参与渲染） */
+export function debugTietieModel() {
+    return frameModel;
+}
+
+/** 临时调试：输出房间锚点/补画计划/自然槽位，供控制台排查 */
+export function debugTietieRoom() {
+    const ids = (list) => Array.isArray(list)
+        ? list.map(C => Number(C?.MemberNumber)).filter(Number.isFinite)
+        : [];
+    const memberInfo = (m) => ({
+        id: m.id, order: m.order, dx: m.dx, dy: m.dy, zoom: m.zoom, px: m.px, py: m.py,
+    });
+    return {
+        screen: typeof CurrentScreen === "undefined" ? null : CurrentScreen,
+        activeCharacters: typeof ChatRoomActiveView !== "undefined"
+            && typeof ChatRoomViews !== "undefined"
+            && ChatRoomActiveView === ChatRoomViews?.Character,
+        counts: {
+            view: typeof ChatRoomCharacterViewCharacterCount === "number" ? ChatRoomCharacterViewCharacterCount : null,
+            total: typeof ChatRoomCharacterViewCharacterCountTotal === "number" ? ChatRoomCharacterViewCharacterCountTotal : null,
+            page: typeof ChatRoomCharacterViewOffset === "number" ? ChatRoomCharacterViewOffset : null,
+        },
+        drawlist: ids(ChatRoomCharacterDrawlist),
+        room: ids(roomCharacters),
+        drawLast: typeof DrawLastCharacters === "undefined" ? null : ids(DrawLastCharacters),
+        currentCharacter: typeof CurrentCharacter === "undefined"
+            ? null
+            : Number(CurrentCharacter?.MemberNumber) || null,
+        dialogFocusItem: typeof DialogFocusItem === "undefined"
+            ? null
+            : DialogFocusItem?.Asset?.Name ?? null,
+        groups: frameModel?.groups
+            ? [...frameModel.groups].map(([gid, group]) => ({
+                gid,
+                leaderId: group.leaderId,
+                members: group.members.map(memberInfo),
+            }))
+            : [],
+        transforms: [...frameTransformByGid].map(([gid, t]) => ({
+            gid, anchor: t.anchor, shiftX: t.shiftX,
+        })),
+        naturals: [...naturalByGid].map(([gid, map]) => ({
+            gid,
+            members: [...map].map(([id, p]) => ({
+                id, X: p.X, Y: p.Y, Zoom: p.Zoom, age: Date.now() - p.at,
+            })),
+        })),
+        plans: [...crossPagePlans].map(([gid, p]) => ({
+            gid,
+            firstId: p.firstId,
+            lastId: p.lastId,
+            before: p.before.map(m => m.id),
+            after: p.after.map(m => m.id),
+        })),
+    };
+}

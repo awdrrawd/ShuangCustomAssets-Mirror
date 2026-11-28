@@ -1,0 +1,194 @@
+/**
+ * 《自定义贴贴》外观预览的鼠标交互：
+ *  - 拖动选框：移动选中成员的 dx/dy
+ *  - 拖动四角：缩放 zoom
+ *  - 滚轮在选框上：缩放；在编辑面板 X/Y/缩放/顺序行上：微调
+ *
+ * 所有修改只写本地 Property（applyTietieMemberPatch），确认时统一提交。
+ */
+import { Logger } from "../../lib/utils.js";
+import { getTietieEditState, applyTietieMemberPatch, handleTietieWheelRows } from "./dialog.js";
+import { getTietiePreviewFrame, previewMemberBox, setTietiePreviewShiftLock } from "./render.js";
+import { TIETIE_PANEL } from "./constants.js";
+
+const HANDLE_HIT = 22;
+const CLICK_SUPPRESS_MS = 350;
+const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+
+let drag = null;
+let suppressClickUntil = 0;
+let cursorOwned = false;
+
+function distance(ax, ay, bx, by) {
+    return Math.hypot(ax - bx, ay - by);
+}
+
+function inside(box, x, y) {
+    return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+}
+
+function overPanel(x, y) {
+    return x >= TIETIE_PANEL.x && x <= TIETIE_PANEL.x + TIETIE_PANEL.w
+        && y >= TIETIE_PANEL.y && y <= TIETIE_PANEL.y + TIETIE_PANEL.h;
+}
+
+function cornerAt(box, x, y) {
+    const points = [
+        ["nw", box.x, box.y], ["ne", box.x + box.w, box.y],
+        ["sw", box.x, box.y + box.h], ["se", box.x + box.w, box.y + box.h],
+    ];
+    return points.find(([, px, py]) => Math.abs(x - px) <= HANDLE_HIT && Math.abs(y - py) <= HANDLE_HIT)?.[0] ?? null;
+}
+
+function setCursor(value) {
+    const canvas = MainCanvas?.canvas;
+    if (!canvas) return;
+    if (value) {
+        canvas.style.cursor = value;
+        cursorOwned = true;
+    } else if (cursorOwned) {
+        canvas.style.cursor = "";
+        cursorOwned = false;
+    }
+}
+
+/** 拖动结束后的一次点击不再触发面板/退出按钮 */
+export function consumeTietieDragClick() {
+    const active = Date.now() < suppressClickUntil;
+    suppressClickUntil = 0;
+    return active;
+}
+
+/** 关闭道具/退出时清理拖拽状态 */
+export function cancelTietieInteraction() {
+    drag = null;
+    suppressClickUntil = 0;
+    setTietiePreviewShiftLock(null);
+    setCursor(null);
+}
+
+function editTarget() {
+    const state = getTietieEditState();
+    if (!state) return null;
+    const info = getTietiePreviewFrame(state.item, state.selected);
+    if (!info) return null;
+    return { state, info, box: previewMemberBox(info.frame) };
+}
+
+function onDown() {
+    if (drag || overPanel(MouseX, MouseY)) return;
+    const target = editTarget();
+    if (!target) return;
+    const { state, info, box } = target;
+    const corner = cornerAt(box, MouseX, MouseY);
+    if (!corner && !inside(box, MouseX, MouseY)) return;
+
+    const member = info.member;
+    drag = {
+        mode: corner ? "scale" : "move",
+        state,
+        startX: MouseX,
+        startY: MouseY,
+        startDx: member.dx,
+        startDy: member.dy,
+        startZoom: member.zoom,
+        anchorZoom: info.anchorZoom || 1,
+        centerX: box.x + box.w / 2,
+        centerY: box.y + box.h / 2,
+        startDist: distance(MouseX, MouseY, box.x + box.w / 2, box.y + box.h / 2),
+        moved: false,
+    };
+    // 拖动期间冻结整组居中偏移，成员才能 1:1 跟手
+    setTietiePreviewShiftLock(info.shiftX);
+    setCursor(corner ? "nwse-resize" : "grabbing");
+}
+
+function onMove() {
+    if (!drag) {
+        updateCursor();
+        return;
+    }
+    const dxPix = MouseX - drag.startX;
+    const dyPix = MouseY - drag.startY;
+    if (Math.abs(dxPix) > 2 || Math.abs(dyPix) > 2) drag.moved = true;
+    if (!drag.moved) return;
+
+    if (drag.mode === "move") {
+        const dx = Math.round(drag.startDx + dxPix / drag.anchorZoom);
+        const dy = Math.round(drag.startDy + dyPix / drag.anchorZoom);
+        applyTietieMemberPatch({ dx, dy });
+    } else {
+        const dist = distance(MouseX, MouseY, drag.centerX, drag.centerY);
+        const ratio = drag.startDist > 0 ? dist / drag.startDist : 1;
+        const zoom = Math.round(clamp(drag.startZoom * ratio, 0.1, 5) * 100) / 100;
+        applyTietieMemberPatch({ zoom });
+    }
+}
+
+function onUp() {
+    if (!drag) return;
+    const moved = drag.moved;
+    drag = null;
+    setTietiePreviewShiftLock(null);
+    setCursor(null);
+    if (moved) suppressClickUntil = Date.now() + CLICK_SUPPRESS_MS;
+}
+
+function onWheel(event) {
+    const state = getTietieEditState();
+    if (!state) return;
+    const delta = Number(event?.deltaY) || 0;
+    if (!delta) return;
+    if (overPanel(MouseX, MouseY)) {
+        handleTietieWheelRows(MouseX, MouseY, delta);
+        return;
+    }
+    const info = getTietiePreviewFrame(state.item, state.selected);
+    if (info) {
+        const box = previewMemberBox(info.frame);
+        if (inside(box, MouseX, MouseY)) {
+            const step = delta < 0 ? 1 : -1;
+            const zoom = Math.round(clamp(info.member.zoom + step * 0.1, 0.1, 5) * 100) / 100;
+            applyTietieMemberPatch({ zoom });
+            return;
+        }
+    }
+    handleTietieWheelRows(MouseX, MouseY, delta);
+}
+
+function updateCursor() {
+    if (overPanel(MouseX, MouseY)) {
+        setCursor(null);
+        return;
+    }
+    const target = editTarget();
+    if (!target) {
+        setCursor(null);
+        return;
+    }
+    if (cornerAt(target.box, MouseX, MouseY)) setCursor("nwse-resize");
+    else if (inside(target.box, MouseX, MouseY)) setCursor("move");
+    else setCursor(null);
+}
+
+/**
+ * 安装鼠标交互钩子（由 index.js 的 register 调用一次）
+ * @param {any} hooks HookManager
+ */
+export function setupTietieInteraction(hooks) {
+    const handlers = {
+        CommonMouseDown: onDown,
+        CommonMouseMove: onMove,
+        CommonMouseUp: onUp,
+        CommonMouseWheel: onWheel,
+    };
+    for (const [name, handler] of Object.entries(handlers)) {
+        if (typeof globalThis[name] !== "function") continue;
+        // 高优先级：先于其他 mod 的鼠标钩子处理贴贴交互，再交还给后续逻辑
+        hooks.hookFunction(name, 1000, (args, next) => {
+            try { handler(args[0]); }
+            catch (e) { Logger.warn(`[Tietie] ${name} 交互失败:`, e); }
+            return next(args);
+        });
+    }
+}

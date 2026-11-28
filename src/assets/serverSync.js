@@ -10,6 +10,7 @@ import { backupAppearance } from "../lib/persistence.js";
 
 import { Logger } from "@lib/utils.js";
 import { sendItemEditBeacon } from "./itemEditBeacon.js";
+import { TIETIE_ASSET_NAME } from "./customTietie/constants.js";
 
 // 配置快照：itemKey -> JSON 字符串（记录上次同步时的配置基线）
 const snapshotStore = new Map();
@@ -39,11 +40,13 @@ export function recordItemBaseline(item) {
  * ChatRoomCharacterUpdate: 更新服务器端 ChatRoomData，确保新进入房间的玩家能获取最新配置
  * ServerPlayerAppearanceSync: 持久化到 Player 账号数据，确保玩家重新登录时能恢复配置
  */
-export function syncItemToServer(item) {
+export function syncItemToServer(item, owner = null, { beacon = true } = {}) {
     // 在制作(Crafting)页面中不同步到服务器，制作页面有自己的保存机制
     if (CurrentScreen === "Crafting") return;
 
-    const C = CharacterGetCurrent();
+    // 默认同步「当前正在编辑的角色」；tietie 采纳自己那份时可能正在编辑别人，
+    // 必须显式传 owner=Player，否则会把别人的道具广播出去。
+    const C = owner ?? CharacterGetCurrent();
     if (!C || typeof ChatRoomCharacterItemUpdate !== "function") return;
 
     // ===== 配置变化检测 + 编辑动作广播 =====
@@ -53,11 +56,12 @@ export function syncItemToServer(item) {
     const key = itemKeyOf(item);
     const snap = JSON.stringify(item.Property ?? {});
     const prev = snapshotStore.get(key);
-    if (prev !== undefined && prev !== snap) {
+    if (beacon && prev !== undefined && prev !== snap) {
         const now = Date.now();
         const last = lastBroadcast.get(key) || 0;
         if (now - last >= BEACON_DEBOUNCE_MS) {
-            sendItemEditBeacon(C);
+            const kind = item.Asset?.Name === TIETIE_ASSET_NAME ? "tietie" : "texture";
+            sendItemEditBeacon(C, kind);
             lastBroadcast.set(key, now);
         }
     }
