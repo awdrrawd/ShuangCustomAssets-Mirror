@@ -26,6 +26,8 @@ const frameTransformByGid = new Map();
 let crossPagePlans = new Map();
 /** 补画缺失组员时暂时压掉名字，且不让 applyFrame 再改写补画坐标 */
 let suppressRoomNames = false;
+/** 只有真正处于 ChatRoomCharacterViewDraw 时才处理房间组员的位置/补画 */
+let inRoomCharacterViewDraw = false;
 /** 本帧模型：{groups: Map<gid,{leaderId}>, byMember: Map<id,{gid,member,leaderId}>} */
 let frameModel = null;
 let roomCharacters = [];
@@ -303,7 +305,7 @@ export function setupTietieRender(hooks) {
 
     hooks.progressiveHook("DrawCharacter", 1).inside("ChatRoomCharacterViewLoopCharacters")
         .inject((args) => {
-            if (suppressRoomNames) return; // 跨页补画自己：不再应用组锚点
+            if (suppressRoomNames || !inRoomCharacterViewDraw) return;
             try {
                 applyFrame(args[0], args);
                 // 缺员在组内 order 更靠前：画在本页第一个组员之下
@@ -334,7 +336,7 @@ export function setupTietieRender(hooks) {
         // 等角色画完后用「改写前的槽位坐标」补画。
         const C = args[0];
         const node = frameModel?.byMember.get(Number(C?.MemberNumber));
-        if (!previewDrawLock && CurrentScreen === "ChatRoom" && node) {
+        if (!previewDrawLock && CurrentScreen === "ChatRoom" && inRoomCharacterViewDraw && node) {
             // 跨页补画：只走原生身体，DrawText 会统一丢掉补画中的文字
             if (suppressRoomNames) return next(args);
 
@@ -373,10 +375,13 @@ export function setupTietieRender(hooks) {
             nameQueue = [];
             nameQueueActive = true;
             let ret;
+            const prevInRoomDraw = inRoomCharacterViewDraw;
+            inRoomCharacterViewDraw = true;
             try {
                 buildCrossPagePlans();
                 ret = next(args);
             } finally {
+                inRoomCharacterViewDraw = prevInRoomDraw;
                 nameQueueActive = prevActive;
                 const pending = nameQueue;
                 nameQueue = prevQueue;
