@@ -388,5 +388,13 @@ export default {
     "customTietie.pull": "Позвать",
     "customTietie.pull_title": "Не в группе",
     "customTietie.pull_empty": "Некого звать (сначала наденьте предмет)",
-    "customTietie.announce_pull": "{0} добавил(а) {1} в группу обнимашек"
+    "customTietie.announce_pull": "{0} добавил(а) {1} в группу обнимашек",
+    "customTietie.manage": "Управление",
+    "customTietie.manage_title": "Управление участниками",
+    "customTietie.manage_hint": "Участников вне комнаты можно исключить",
+    "customTietie.absent": "Не в комнате",
+    "customTietie.kick": "Исключить",
+    "customTietie.manage_empty": "Нет участников вне комнаты",
+    "customTietie.err_present": "Этот участник всё ещё в комнате",
+    "customTietie.announce_kick": "{0} исключил(а) {1} из группы обнимашек"
 };

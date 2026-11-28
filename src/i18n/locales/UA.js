@@ -388,5 +388,13 @@ export default {
     "customTietie.pull": "Запросити",
     "customTietie.pull_title": "Не в групі",
     "customTietie.pull_empty": "Нема кого запрошувати (спершу надягніть предмет)",
-    "customTietie.announce_pull": "{0} додав(ла) {1} до групи обіймів"
+    "customTietie.announce_pull": "{0} додав(ла) {1} до групи обіймів",
+    "customTietie.manage": "Керування",
+    "customTietie.manage_title": "Керування учасниками",
+    "customTietie.manage_hint": "Учасників поза кімнатою можна виключити",
+    "customTietie.absent": "Не в кімнаті",
+    "customTietie.kick": "Виключити",
+    "customTietie.manage_empty": "Немає учасників поза кімнатою",
+    "customTietie.err_present": "Цей учасник ще в кімнаті",
+    "customTietie.announce_kick": "{0} виключив(ла) {1} з групи обіймів"
 };

@@ -388,5 +388,13 @@ export default {
     "customTietie.pull": "Inviter",
     "customTietie.pull_title": "Porteurs non groupés",
     "customTietie.pull_empty": "Personne à inviter (l'objet doit être porté)",
-    "customTietie.announce_pull": "{0} a intégré {1} au groupe"
+    "customTietie.announce_pull": "{0} a intégré {1} au groupe",
+    "customTietie.manage": "Gérer",
+    "customTietie.manage_title": "Gestion des membres",
+    "customTietie.manage_hint": "Les membres absents de la pièce peuvent être exclus",
+    "customTietie.absent": "Absent de la pièce",
+    "customTietie.kick": "Exclure",
+    "customTietie.manage_empty": "Aucun membre absent",
+    "customTietie.err_present": "Ce membre est encore dans la pièce",
+    "customTietie.announce_kick": "{0} a exclu {1} du groupe câlin"
 };

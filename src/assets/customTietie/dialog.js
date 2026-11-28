@@ -3,6 +3,7 @@
  *
  * 视图：root（创建/加入）→ join（房间组列表）→ group（成员列表）→ edit（画框编辑）
  *       group → pull（拉未入组的人）
+ *       group → manage（踢出不在房间内的成员）
  * 人人平等：任何成员都能编辑任何成员的帧参数；编辑只改本地 Property 供预览，
  * 确认（返回列表/退出对话框）时才同步服务器并广播。
  */
@@ -11,8 +12,8 @@ import { Logger } from "../../lib/utils.js";
 import { TIETIE_PANEL, TIETIE_MAX_MEMBERS, TIETIE_ASSET_NAME, TIETIE_DEFAULT_PIVOT } from "./constants.js";
 import {
     createSnapshot, readOwnSnapshot, writeOwnSnapshot, writeOwnSnapshotLocal, commitOwnSnapshot,
-    scanRoomGroups, snapshotOfCharacter, findMember, withMember, withoutMember, latestSnapshot,
-    updateMember, moveMember, announce, ownItem, requestGroupSync,
+    scanRoomGroups, snapshotOfCharacter, findMember, withMember, withoutMember, removeMember,
+    latestSnapshot, updateMember, moveMember, announce, ownItem, requestGroupSync,
     playerItem, adoptLatestRoomSnapshot, pruneLostMembers, prunePlayerSnapshot, clearTietieLeftMarker
 } from "./group.js";
 
@@ -153,6 +154,24 @@ function clickButton(x, y, w, h) {
     return typeof MouseIn === "function" && MouseIn(x, y, w, h);
 }
 
+/** 当前房间内的 MemberNumber 集合；用于判断组员是否已离房/下线 */
+function roomCharacterIds() {
+    const list = typeof ChatRoomCharacter === "undefined" ? null : ChatRoomCharacter;
+    if (!Array.isArray(list)) return new Set();
+    return new Set(list
+        .map(C => Number(C?.MemberNumber))
+        .filter(Number.isInteger));
+}
+
+/** 不在房间内的组员（离线/换房）；当前页过滤不影响这个列表 */
+function absentMembers(own) {
+    if (!own || !Array.isArray(ChatRoomCharacter)) return [];
+    const present = roomCharacterIds();
+    return own.members
+        .filter(m => !present.has(Number(m.id)))
+        .sort((a, b) => a.order - b.order || a.id - b.id);
+}
+
 // ============================== 卡片外观 ==============================
 
 const PANEL_BG = "rgba(12, 16, 26, 0.78)";
@@ -265,7 +284,8 @@ const groupRowY = (i) => CONTENT_Y + i * 36;
 
 export function drawTietieDialog(item) {
     const own = readOwnSnapshot(item);
-    if ((ui.view === "group" || ui.view === "edit") && !(own && findMember(own, myId()))) {
+    if ((ui.view === "group" || ui.view === "edit" || ui.view === "manage")
+        && !(own && findMember(own, myId()))) {
         commitPendingEdit();
         ui.view = "root";
     }
@@ -278,6 +298,7 @@ export function drawTietieDialog(item) {
     // 避免再叠一层「自定义贴贴」标题。
     if (ui.view === "join") drawJoinView();
     else if (ui.view === "pull") drawPullView();
+    else if (ui.view === "manage") drawManageView(own);
     else if (ui.view === "edit") drawEditView(own);
     else if (ui.view === "group") drawGroupView(own);
     else drawRootView();
@@ -328,6 +349,7 @@ function drawGroupView(own) {
     DrawTextFit(t("customTietie.hint_group"), CX, SUB_Y, P.w - 120, "rgba(205, 215, 225, 0.9)", "Black");
     const members = [...own.members].sort((a, b) => a.order - b.order || a.id - b.id);
     members.slice(0, TIETIE_MAX_MEMBERS).forEach((m, i) => drawMemberRow(m, i, own));
+    drawPillButton(P.x + 30, FOOTER_Y, 140, 56, t("customTietie.manage"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
     drawPillButton(CX - 202, FOOTER_Y, 200, 56, t("customTietie.leave"), PINK, PINK_HOVER, "#2A0713");
     drawPillButton(CX + 22, FOOTER_Y, 180, 56, t("customTietie.pull"), ACCENT, ACCENT_HOVER, DARK_TEXT);
 }
@@ -345,6 +367,30 @@ function drawMemberRow(m, i, own) {
     let tagX = x + 400;
     if (leader) tagX += drawTag(t("customTietie.leader"), tagX, y, GOLD);
     if (m.id === playerId()) drawTag(t("customTietie.me_tag").replace(/[（）()]/g, ""), tagX, y, "#FF8AA8");
+}
+
+function drawManageView(own) {
+    if (!own) { drawRootView(); return; }
+    DrawTextFit(t("customTietie.manage_title"), CX, TITLE_Y, P.w - 40, "White", "Black");
+    DrawTextFit(t("customTietie.manage_hint"), CX, SUB_Y, P.w - 80, "rgba(205, 215, 225, 0.9)", "Black");
+    const absent = absentMembers(own);
+    if (absent.length === 0) {
+        DrawTextFit(t("customTietie.manage_empty"), CX, CONTENT_Y + 30, P.w - 80, "Gray", "Black");
+    }
+    absent.forEach(drawAbsentRow);
+    drawPillButton(P.x + 40, FOOTER_Y, 180, 56, t("customTietie.back"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
+}
+
+function drawAbsentRow(m, i) {
+    const x = P.x + 30;
+    const y = groupRowY(i);
+    const w = P.w - 60;
+    drawCard(x, y, w, 32);
+    drawTextAt(memberName(m.id), x + 16, y + 16, "#FFFFFF", 23, "left", 220);
+    drawTextAt(`#${m.id}`, x + 250, y + 16, "rgba(205, 215, 225, 0.70)", 18, "left", 100);
+    drawTextAt(t("customTietie.absent"), x + 360, y + 16, "rgba(255, 154, 168, 0.95)", 19, "left", 160);
+    drawPillButton(P.x + P.w - 160, y, 140, 32,
+        t("customTietie.kick"), PINK, PINK_HOVER, "#2A0713");
 }
 
 function refreshCandidates() {
@@ -445,7 +491,7 @@ export function handleTietieExitButton() {
         ui.message = "";
         return true;
     }
-    if (ui.view === "pull" || ui.view === "edit") {
+    if (ui.view === "pull" || ui.view === "edit" || ui.view === "manage") {
         if (ui.view === "edit") commitPendingEdit();
         ui.view = "group";
         ui.message = "";
@@ -457,6 +503,7 @@ export function handleTietieExitButton() {
 export function clickTietieDialog(item) {
     if (ui.view === "join") return clickJoinView(item);
     if (ui.view === "pull") return clickPullView(item);
+    if (ui.view === "manage") return clickManageView(item);
     if (ui.view === "edit") return clickEditView(item);
     if (ui.view === "group") return clickGroupView(item);
     return clickRootView(item);
@@ -488,8 +535,35 @@ function clickGroupView(item) {
             ui.view = "edit";
         }
     });
+    if (clickButton(P.x + 30, FOOTER_Y, 140, 56)) { ui.view = "manage"; ui.message = ""; return; }
     if (clickButton(CX - 202, FOOTER_Y, 200, 56)) leaveGroup(item);
     if (clickButton(CX + 22, FOOTER_Y, 180, 56)) { refreshCandidates(); ui.view = "pull"; ui.message = ""; }
+}
+
+function clickManageView(item) {
+    const own = readOwnSnapshot(ownItem() ?? item);
+    if (!own) { ui.view = "root"; return; }
+    const absent = absentMembers(own);
+    absent.forEach((m, i) => {
+        if (clickButton(P.x + P.w - 160, groupRowY(i), 140, 32)) kickAbsentMember(item, m.id);
+    });
+    if (clickButton(P.x + 40, FOOTER_Y, 180, 56)) { ui.view = "group"; ui.message = ""; }
+}
+
+function kickAbsentMember(item, targetId) {
+    const mine = ownItem() ?? item;
+    const own = readOwnSnapshot(mine);
+    if (!own || !findMember(own, targetId)) return;
+    const present = roomCharacterIds();
+    if (present.has(Number(targetId))) {
+        ui.message = t("customTietie.err_present");
+        return;
+    }
+    const next = removeMember(own, targetId, playerId(), present);
+    writeOwnSnapshot(mine, next, { broadcast: true });
+    announce(t("customTietie.announce_kick", [memberName(playerId()), memberName(targetId)]));
+    ui.message = "";
+    if (!next) ui.view = "root";
 }
 
 function clickPullView(item) {

@@ -388,5 +388,13 @@ export default {
     "customTietie.pull": "Pull in",
     "customTietie.pull_title": "Ungrouped cuddle wearers",
     "customTietie.pull_empty": "Nobody to pull (they must wear the item first)",
-    "customTietie.announce_pull": "{0} pulled {1} into the cuddle group"
+    "customTietie.announce_pull": "{0} pulled {1} into the cuddle group",
+    "customTietie.manage": "Manage",
+    "customTietie.manage_title": "Member management",
+    "customTietie.manage_hint": "Members not in the room can be kicked",
+    "customTietie.absent": "Not in room",
+    "customTietie.kick": "Kick",
+    "customTietie.manage_empty": "No members outside the room",
+    "customTietie.err_present": "That member is still in the room",
+    "customTietie.announce_kick": "{0} kicked {1} from the cuddle group"
 };

@@ -89,6 +89,27 @@ test("withoutMember 只能删自己，组长退出后顺位，删空返回 null"
     assert.equal(snap.withoutMember(solo, 5), null, "删空即解散");
 });
 
+test("removeMember 可移除缺席成员，按执行者署名并顺位", () => {
+    let s = snap.createSnapshot(1, "g");
+    s = snap.withMember(s, 2, 2);
+    s = snap.withMember(s, 3, 3);
+    const after = snap.removeMember(s, 3, 2, new Set([1, 2]));
+    assert.deepEqual(after.members.map(m => m.id), [1, 2]);
+    assert.equal(after.by, 2, "by 是执行者，不是被移除者");
+    assert.equal(after.v, s.v + 1);
+    assert.equal(after.leader, 1);
+    const leaderAfter = snap.removeMember(s, 1, 2, new Set([2]));
+    assert.equal(leaderAfter.leader, 2, "组长被移除时优先顺位给在场成员");
+    assert.equal(snap.removeMember(s, 99, 2), null);
+    assert.equal(snap.removeMember(snap.createSnapshot(5, "g"), 5, 6), null, "删空即解散");
+});
+
+test("isNewerSnapshot 按 (v, by) 比较", () => {
+    assert.equal(snap.isNewerSnapshot({ v: 2, by: 1 }, { v: 1, by: 99 }), true);
+    assert.equal(snap.isNewerSnapshot({ v: 2, by: 2 }, { v: 2, by: 1 }), true);
+    assert.equal(snap.isNewerSnapshot({ v: 2, by: 1 }, { v: 2, by: 1 }), false);
+});
+
 test("latestSnapshot 按 (v, by) 取最大", () => {
     const a = { gid: "x", v: 2, by: 5 };
     const b = { gid: "x", v: 2, by: 9 };

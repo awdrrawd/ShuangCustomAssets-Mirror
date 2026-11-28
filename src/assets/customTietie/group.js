@@ -5,11 +5,12 @@
 import { Logger } from "../../lib/utils.js";
 import { syncItemToServer } from "../serverSync.js";
 import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY, TIETIE_MSG_GROUP, TIETIE_MSG_SYNC, TIETIE_MSG_LEAVE } from "./constants.js";
-import { parseSnapshot, serializeSnapshot, findMember, latestSnapshot } from "./snapshot.mjs";
+import { parseSnapshot, serializeSnapshot, findMember, latestSnapshot, isNewerSnapshot } from "./snapshot.mjs";
 
 export {
     createSnapshot, defaultMember, parseSnapshot, serializeSnapshot, findMember,
-    latestSnapshot, withMember, withoutMember, leaderOf, updateMember, moveMember
+    latestSnapshot, withMember, withoutMember, removeMember, isNewerSnapshot,
+    leaderOf, updateMember, moveMember
 } from "./snapshot.mjs";
 
 /** 从角色外观里读快照；要求该角色自己也在 members[] 里（残留数据视为无组） */
@@ -249,12 +250,25 @@ export function adoptLatestRoomSnapshot(item, { preferLeader = false } = {}) {
     const mine = readOwnSnapshot(target);
     // 自己这份快照明确不包含自己 = 已退出/被移除；不要被房间里残留的旧组自动拉回
     if (mine && !findMember(mine, me)) return false;
+    const roomGroups = scanRoomGroups();
+    // 被踢时本人可能离线，回来时自己的旧道具仍含自己；同 gid 的最新快照若
+    // 已不包含自己且版本更新，说明被移出组，清空本地旧快照。
+    if (mine) {
+        const newest = latestSnapshot(roomGroups
+            .filter(g => g.snap.gid === mine.gid)
+            .map(g => g.snap));
+        if (newest && !findMember(newest, me) && isNewerSnapshot(newest, mine)) {
+            writeOwnSnapshot(target, null, { owner: typeof Player !== "undefined" ? Player : null });
+            Logger.info("[Tietie] 已被移出组，清空本地快照");
+            return true;
+        }
+    }
     // 只有自己是成员的「单人组」可以被房间里的组覆盖：没有其他成员会受影响。
     // 否则一个道具只能属于一个组，避免把已有组硬切走。
     const soloMine = !!mine && mine.members.length === 1 && !!findMember(mine, me);
     // 自己这份没有快照时，排除刚刚主动退出过的组，避免重放道具后自动回组
     const leftGid = mine ? null : leftGidFor(me);
-    const groups = scanRoomGroups().filter(g => findMember(g.snap, me) && g.snap.gid !== leftGid);
+    const groups = roomGroups.filter(g => findMember(g.snap, me) && g.snap.gid !== leftGid);
 
     // 重登/回房：同组冲突以组长自己道具里的快照为准（哪怕本地版本更高）
     let best = null;

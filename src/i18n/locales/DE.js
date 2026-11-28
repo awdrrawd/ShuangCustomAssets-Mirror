@@ -388,5 +388,13 @@ export default {
     "customTietie.pull": "Hereinziehen",
     "customTietie.pull_title": "Nicht gruppierte Kuschel-Items",
     "customTietie.pull_empty": "Niemand zum Hereinziehen (Item zuerst anlegen)",
-    "customTietie.announce_pull": "{0} hat {1} in die Kuschel-Gruppe gezogen"
+    "customTietie.announce_pull": "{0} hat {1} in die Kuschel-Gruppe gezogen",
+    "customTietie.manage": "Verwalten",
+    "customTietie.manage_title": "Mitgliederverwaltung",
+    "customTietie.manage_hint": "Mitglieder außerhalb des Raums können entfernt werden",
+    "customTietie.absent": "Nicht im Raum",
+    "customTietie.kick": "Entfernen",
+    "customTietie.manage_empty": "Keine Mitglieder außerhalb des Raums",
+    "customTietie.err_present": "Dieses Mitglied ist noch im Raum",
+    "customTietie.announce_kick": "{0} hat {1} aus der Kuschel-Gruppe entfernt"
 };

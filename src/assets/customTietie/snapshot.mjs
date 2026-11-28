@@ -126,13 +126,38 @@ export function withMember(snap, id, byId) {
     };
 }
 
-/** 退出：只能删自己；删空返回 null（组解散），组长顺位 */
-export function withoutMember(snap, id) {
+/** 版本比较：v 大者新；同 v 时 by 大者新 */
+export function isNewerSnapshot(a, b) {
+    if (!a) return false;
+    if (!b) return true;
+    return a.v > b.v || (a.v === b.v && a.by > b.by);
+}
+
+/**
+ * 移除成员：本人退出或组员管理踢人。
+ * byId 是执行者，presentIds 用于组长被移除时优先顺位给仍在场的人。
+ * 删空返回 null（组解散）。
+ */
+export function removeMember(snap, id, byId = id, presentIds = null) {
     if (!snap || !findMember(snap, id)) return null;
     const members = snap.members.filter(m => m.id !== id);
     if (members.length === 0) return null;
-    const leader = members.some(m => m.id === snap.leader) ? snap.leader : members[0].id;
-    return { ...snap, v: snap.v + 1, ts: Date.now(), by: id, leader, members };
+    let leader = snap.leader;
+    if (!members.some(m => m.id === leader)) {
+        const present = presentIds
+            ? members.filter(m => typeof presentIds.has === "function"
+                ? presentIds.has(m.id)
+                : Array.isArray(presentIds) && presentIds.includes(m.id))
+            : [];
+        const pool = present.length ? present : members;
+        leader = pool.reduce((a, b) => (b.seq < a.seq ? b : a)).id;
+    }
+    return { ...snap, v: snap.v + 1, ts: Date.now(), by: byId, leader, members };
+}
+
+/** 退出：默认只能删自己；保留旧签名供退出/离场路径使用 */
+export function withoutMember(snap, id, byId = id, presentIds = null) {
+    return removeMember(snap, id, byId, presentIds);
 }
 
 /** 顺位：组长不在场时取在场成员里 seq 最小的 */

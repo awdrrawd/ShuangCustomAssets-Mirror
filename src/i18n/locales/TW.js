@@ -388,5 +388,13 @@ export default {
     "customTietie.pull": "拉人",
     "customTietie.pull_title": "房間裡還沒入組的貼貼",
     "customTietie.pull_empty": "沒有可拉的人（對方需要先戴上自訂貼貼）",
-    "customTietie.announce_pull": "{0} 把 {1} 拉進了貼貼組"
+    "customTietie.announce_pull": "{0} 把 {1} 拉進了貼貼組",
+    "customTietie.manage": "管理",
+    "customTietie.manage_title": "成員管理",
+    "customTietie.manage_hint": "不在房間內的成員可以踢出",
+    "customTietie.absent": "不在房間",
+    "customTietie.kick": "踢出",
+    "customTietie.manage_empty": "沒有不在房間內的成員",
+    "customTietie.err_present": "該成員還在房間內，不能踢出",
+    "customTietie.announce_kick": "{0} 把 {1} 移出了貼貼組"
 };
