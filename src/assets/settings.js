@@ -35,6 +35,9 @@ export function getDomainWarningEnabled() {
 
 export function getPluginEnabled() { return getSettings().pluginEnabled !== false; }
 export function getImageLoadingEnabled() { return getPluginEnabled() && getSettings().imagesEnabled !== false; }
+/** 设置页开关与面板「隐藏」按钮共用；事件通知悬浮球立即响应 */
+export const REFRESH_WIDGET_EVENT = "SCA_refresh_widget_changed";
+export function getRefreshWidgetEnabled() { return getSettings().refreshWidgetEnabled !== false; }
 
 export function setupSettingsHooks(hooks) {
     // AssetManager's source validator writes the shared params.fromModUser field,
@@ -332,7 +335,7 @@ function _renderMainPage() {
         <nav class="sca-tabs">${sections.map(([id, label]) => `<button class="sca-btn" onclick="ShuangSettings.jump('${id}')">${t(label)}</button>`).join('')}<span data-sca-capacity title="${t('settings.backup_capacity_help')}" style="display:block;align-self:center;width:200px;flex:0 0 200px;padding:8px 10px;border:1px solid var(--sca-btn-border);border-radius:6px;background:var(--sca-card-bg);white-space:nowrap"></span></nav>
         <div data-sca-scroll style="overflow-y:auto;min-height:0;flex:1;padding-right:12px">
         ${section('main', 'settings.main_controls', settingsToggle('pluginEnabled', 'settings.plugin_enabled', 'settings.plugin_help'))}
-        ${section('display', 'settings.display_management', settingsToggle('imagesEnabled', 'settings.images_enabled', 'settings.images_help') + nav('modeSelect', 'settings.load_mode_settings', t(s.urlLoadMode === 'whitelist' ? 'settings.whitelist' : 'settings.unrestricted')) + nav('whitelist', 'settings.domain_whitelist', t('settings.domains', [s.allowedDomains?.length || 0])) + nav('blocked', 'settings.blocked_players', t('settings.players', [s.blockedPlayers?.length || 0])))}
+        ${section('display', 'settings.display_management', settingsToggle('imagesEnabled', 'settings.images_enabled', 'settings.images_help') + settingsToggle('refreshWidgetEnabled', 'settings.refresh_widget_enabled', 'settings.refresh_widget_help') + nav('modeSelect', 'settings.load_mode_settings', t(s.urlLoadMode === 'whitelist' ? 'settings.whitelist' : 'settings.unrestricted')) + nav('whitelist', 'settings.domain_whitelist', t('settings.domains', [s.allowedDomains?.length || 0])) + nav('blocked', 'settings.blocked_players', t('settings.players', [s.blockedPlayers?.length || 0])))}
         ${section('images', 'settings.image_options',
             settingsToggle('domainWarningEnabled', 'settings.untrusted_domain_warning')
             + settingsToggle('animatedImageEnabled', 'settings.enable_animated_images')
@@ -726,6 +729,10 @@ window.ShuangSettings = {
             if (!getImageLoadingEnabled()) cancelTextureImageLoads();
         }
         saveSettings();
+        // 悬浮球监听该事件：关掉后立即消失，打开后不用回房间重进
+        if (key === "refreshWidgetEnabled" && typeof window !== "undefined" && window.dispatchEvent) {
+            window.dispatchEvent(new CustomEvent(REFRESH_WIDGET_EVENT));
+        }
         _refreshRoomCharacters();
         const scroll = document.querySelector('[data-sca-scroll]')?.scrollTop || 0;
         _renderCurrentPage();

@@ -41,3 +41,28 @@ export function setupPropertyValidationCompat(hooks) {
         return result;
     });
 }
+
+/**
+ * 制作页兼容：BC 的 ItemPropertiesGetBundleProperties 用 extended 数据的
+ * baselineProperty 决定哪些属性可以进制作槽位/存档。制作页可能在扩展数据尚未
+ * 就绪（或取不到 NoArch 数据）时调用它，导致 Textures / Hide* 被静默过滤，
+ * 表现为「制作页里直接修改配置保存不上」。
+ *
+ * 这里只对本插件的道具做兜底：把自家字段补进 allowedProperties，调用方显式
+ * omit 的键保持排除。属性值仍由 BC 自己的 ItemPropertiesValidate 校验。
+ * @param {{ hookFunction: (name: string, priority: number, hook: Function) => void }} hooks
+ */
+export function setupCraftingPropertyCompat(hooks) {
+    if (typeof ItemPropertiesGetBundleProperties !== "function") return;
+
+    hooks.hookFunction("ItemPropertiesGetBundleProperties", 0, (args, next) => {
+        const result = next(args);
+        const customNames = CUSTOM_PROPERTIES_BY_ASSET.get(args?.[0]?.Asset?.Name);
+        if (!customNames || typeof result?.properties?.add !== "function") return result;
+        const omit = new Set(args?.[1]?.omit ?? []);
+        for (const name of customNames) {
+            if (!omit.has(name)) result.properties.add(name);
+        }
+        return result;
+    });
+}
