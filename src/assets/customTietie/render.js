@@ -160,17 +160,23 @@ function applyFrame(C, args) {
     }
     naturals.set(Number(C.MemberNumber), { X: args[1], Y: args[2], Zoom: args[3], at: now });
 
-    const recent = [...naturals.values()].filter(p => now - p.at <= ANCHOR_TTL_MS);
+    const recent = [...naturals.entries()].filter(([, p]) => now - p.at <= ANCHOR_TTL_MS);
     if (!recent.length) return;
+    const firstY = Math.min(...recent.map(([, p]) => p.Y));
+    // 跨行时组中心只按第一排计算；第二排成员不参与 X/Y/Zoom 的锚点
+    const firstRow = recent.filter(([, p]) => Math.abs(p.Y - firstY) <= 1);
+    const basis = firstRow.length ? firstRow : recent;
     const anchor = {
-        X: recent.reduce((s, p) => s + p.X, 0) / recent.length,
-        // 人多了会跨两排：锚点固定在「第一排」的 Y，避免落到两排之间的屏幕中心
-        Y: Math.min(...recent.map(p => p.Y)),
-        Zoom: recent.reduce((s, p) => s + p.Zoom, 0) / recent.length,
+        X: basis.reduce((s, [, p]) => s + p.X, 0) / basis.length,
+        Y: firstY,
+        Zoom: basis.reduce((s, [, p]) => s + p.Zoom, 0) / basis.length,
     };
-    // 组内成员的视觉中心对齐「第一排中心」，不再以组长槽位为锚点
+    // 视觉中心也只对齐第一排；第二排只作为相对摆放
+    const firstRowIds = new Set(basis.map(([id]) => id));
     const frames = group.members.map(member => frameOf(anchor, member));
-    const centerX = frames.reduce((s, f) => s + f.X, 0) / frames.length;
+    const basisFrames = frames.filter((_, i) => firstRowIds.has(group.members[i].id));
+    const centerFrames = basisFrames.length ? basisFrames : frames;
+    const centerX = centerFrames.reduce((s, f) => s + f.X, 0) / centerFrames.length;
     const shiftX = anchor.X - centerX;
 
     const frame = frameOf(anchor, node.member);
