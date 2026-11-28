@@ -23,6 +23,11 @@ test("dx/dy 按房间缩放换算，zoom 叠加尺寸", () => {
     assert.equal(frame.Zoom, 1, "最终缩放 = 房间缩放 × 成员缩放");
 });
 
+test("视觉中心按 X + 250 * Zoom 计算", () => {
+    assert.equal(layout.frameCenterX({ X: 100, Y: 0, Zoom: 2 }), 600);
+    assert.equal(layout.frameCenterX({ X: 100, Y: 0, Zoom: 0.5 }), 225);
+});
+
 test("对齐点偏离脚底中心时反解位置", () => {
     const anchor = { X: 400, Y: 800, Zoom: 1 };
     const atChest = layout.frameOf(anchor, { dx: 0, dy: 0, zoom: 1, px: 250, py: 400 });

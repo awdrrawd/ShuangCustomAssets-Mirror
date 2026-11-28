@@ -12,7 +12,7 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
-import { frameOf } from "./layout.mjs";
+import { frameOf, frameCenterX } from "./layout.mjs";
 import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
@@ -172,7 +172,8 @@ function applyFrame(C, args) {
     const firstRow = recent.filter(([, p]) => Math.abs(p.Y - firstY) <= 1);
     const basis = firstRow.length ? firstRow : recent;
     const anchor = {
-        X: basis.reduce((s, [, p]) => s + p.X, 0) / basis.length,
+        // 中线是视觉中心，不是画布左上角；单人行差 250 * Zoom
+        X: basis.reduce((s, [, p]) => s + frameCenterX(p), 0) / basis.length,
         Y: firstY,
         Zoom: basis.reduce((s, [, p]) => s + p.Zoom, 0) / basis.length,
     };
@@ -181,7 +182,7 @@ function applyFrame(C, args) {
     const frames = group.members.map(member => frameOf(anchor, member));
     const basisFrames = frames.filter((_, i) => firstRowIds.has(group.members[i].id));
     const centerFrames = basisFrames.length ? basisFrames : frames;
-    const centerX = centerFrames.reduce((s, f) => s + f.X, 0) / centerFrames.length;
+    const centerX = centerFrames.reduce((s, f) => s + frameCenterX(f), 0) / centerFrames.length;
     const shiftX = anchor.X - centerX;
     frameTransformByGid.set(node.gid, { anchor, shiftX });
 

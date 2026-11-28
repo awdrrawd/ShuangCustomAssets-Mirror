@@ -30,4 +30,9 @@ export function defaultFrame() {
     return { dx: 0, dy: 0, zoom: 1, px: SPRITE_CX, py: SPRITE_CY };
 }
 
+/** 角色画布的视觉中心 X（不是左上角 X） */
+export function frameCenterX(frame) {
+    return frame.X + SPRITE_CX * frame.Zoom;
+}
+
 
