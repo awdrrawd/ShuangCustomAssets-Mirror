@@ -49,10 +49,15 @@ function syncWardrobePreviewVisibility() {
     const ids = ["wardrobe-main-canvas", "wardrobe-side-canvas", "wardrobe-slot-grid"];
     for (const id of ids) {
         const el = document.getElementById(id);
-        if (el) el.style.visibility = want ? "hidden" : "";
-    }
-    for (const el of document.querySelectorAll('[id^="wardrobe-slot-canvas-"], [id^="wardrobe-slot-cell-"]')) {
+        if (!el) continue;
         el.style.visibility = want ? "hidden" : "";
+        el.style.pointerEvents = want ? "none" : "";
+    }
+    // 格子里的按钮/空位/加载位等也要关掉命中区域；visibility 隐藏后部分浏览器仍可能
+    // 让父级/兄弟节点吃到点击，直接 pointer-events:none 更稳。
+    for (const el of document.querySelectorAll('[id^="wardrobe-slot-"]')) {
+        el.style.visibility = want ? "hidden" : "";
+        el.style.pointerEvents = want ? "none" : "";
     }
     if (!want && typeof WardrobeInvalidateCanvasCache === "function") {
         try { WardrobeInvalidateCanvasCache(); } catch { /* ignore */ }
