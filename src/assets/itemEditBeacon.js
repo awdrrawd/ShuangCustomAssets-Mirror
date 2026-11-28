@@ -36,7 +36,12 @@ function nameOf(mn, carried) {
 }
 
 /** 组装展示文本（cn=isChineseLang 决定），source===target 时用「自己」措辞 */
-function buildText(srcName, tgtName, isSelf) {
+function buildText(kind, srcName, tgtName, isSelf) {
+    if (kind === "tietie") {
+        return isSelf
+            ? t("itemEditBeacon.adjusted_their_own_tietie", [srcName])
+            : t("itemEditBeacon.adjusted_s_tietie", [srcName, tgtName]);
+    }
     if (isSelf) {
         return t("itemEditBeacon.edited_their_own_custom_texture", [srcName]);
     }
@@ -47,7 +52,7 @@ function buildText(srcName, tgtName, isSelf) {
  * 发送一条编辑动作信标。任何 添加/编辑/删除 图层的提交点都可调用。
  * @param {Character} targetChar - 被编辑贴图的角色（CharacterGetCurrent()）
  */
-export function sendItemEditBeacon(targetChar) {
+export function sendItemEditBeacon(targetChar, kind = "texture") {
     try {
         if (typeof ServerSend !== "function") return;
         if (typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom()) return;
@@ -58,7 +63,7 @@ export function sendItemEditBeacon(targetChar) {
         const srcName = nameOf(srcMN);
         const tgtName = nameOf(tgtMN);
         // 兜底文本用发送方语言（没装插件的人看到的就是这句）
-        const fallback = buildText(srcName, tgtName, srcMN === tgtMN);
+        const fallback = buildText(kind, srcName, tgtName, srcMN === tgtMN);
 
         ServerSend("ChatRoomChat", {
             Type: "Action",
@@ -66,7 +71,7 @@ export function sendItemEditBeacon(targetChar) {
             Dictionary: [
                 { Tag: MISSING_TAG, Text: fallback },
                 // 供装了插件的接收方本地化用
-                { Type: BEACON_CONTENT, Source: srcMN, Target: tgtMN },
+                { Type: BEACON_CONTENT, Source: srcMN, Target: tgtMN, Kind: kind },
             ],
         });
     } catch (e) {
@@ -91,8 +96,9 @@ export function setupItemEditBeacon(HookManager) {
                 if (payload && missing) {
                     const srcName = nameOf(payload.Source);
                     const tgtName = nameOf(payload.Target);
+                    const kind = payload.Kind === "tietie" ? "tietie" : "texture";
                     // 覆盖兜底 Text -> 接收方语言 + 接收方本地昵称
-                    missing.Text = buildText(srcName, tgtName, payload.Source === payload.Target);
+                    missing.Text = buildText(kind, srcName, tgtName, payload.Source === payload.Target);
                 }
             }
         } catch (e) { Logger.error("[ShuangAssets] 本地化编辑动作信标失败", e); }

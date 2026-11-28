@@ -69,12 +69,12 @@ export function requestGroupSync() {
 }
 
 /** 写自己那份快照并同步外观（Property 随 ChatRoomCharacterItemUpdate 广播） */
-export function writeOwnSnapshot(item, snap, { broadcast = false, owner = null } = {}) {
+export function writeOwnSnapshot(item, snap, { broadcast = false, owner = null, beacon = false } = {}) {
     if (!item) return false;
     item.Property ??= {};
     if (snap) item.Property[TIETIE_PROPERTY_KEY] = serializeSnapshot(snap);
     else delete item.Property[TIETIE_PROPERTY_KEY];
-    try { syncItemToServer(item, owner); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
+    try { syncItemToServer(item, owner, { beacon }); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
     if (broadcast) broadcastSnapshot();
     return true;
 }
@@ -94,7 +94,7 @@ export function writeOwnSnapshotLocal(item, snap) {
 /** 提交本地编辑：同步外观并广播。owner 显式传入，避免退出时取不到当前角色 */
 export function commitOwnSnapshot(item, owner = null) {
     if (!item) return false;
-    try { syncItemToServer(item, owner); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
+    try { syncItemToServer(item, owner, { beacon: true }); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
     broadcastSnapshot(undefined, item);
     return true;
 }

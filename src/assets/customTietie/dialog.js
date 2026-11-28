@@ -8,7 +8,7 @@
  */
 import { t } from "../../i18n/index.js";
 import { Logger } from "../../lib/utils.js";
-import { TIETIE_PANEL, TIETIE_MAX_MEMBERS, TIETIE_ASSET_NAME } from "./constants.js";
+import { TIETIE_PANEL, TIETIE_MAX_MEMBERS, TIETIE_ASSET_NAME, TIETIE_DEFAULT_PIVOT } from "./constants.js";
 import {
     createSnapshot, readOwnSnapshot, writeOwnSnapshot, writeOwnSnapshotLocal, commitOwnSnapshot,
     scanRoomGroups, snapshotOfCharacter, findMember, withMember, withoutMember, latestSnapshot,
@@ -387,7 +387,8 @@ function drawEditView(own) {
     drawOrderRow(3, own, m);
     drawPivotRow(4, m);
     drawMirrorRow(5, m);
-    drawPillButton(CX - 110, FOOTER_Y, 220, 56, t("customTietie.back_list"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
+    drawPillButton(CX - 220, FOOTER_Y, 200, 56, t("customTietie.reset_position"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
+    drawPillButton(CX, FOOTER_Y, 220, 56, t("customTietie.back_list"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
 }
 
 function drawRowHover(row) {
@@ -514,7 +515,8 @@ function clickEditView(item) {
     const own = readOwnSnapshot(ownItem() ?? item);
     const m = own && findMember(own, ui.selected);
     if (!m) { ui.view = "group"; return; }
-    if (clickButton(CX - 110, FOOTER_Y, 220, 56)) { commitPendingEdit(); ui.view = "group"; return; }
+    if (clickButton(CX - 220, FOOTER_Y, 200, 56)) { resetSelectedFrame(item); return; }
+    if (clickButton(CX, FOOTER_Y, 220, 56)) { commitPendingEdit(); ui.view = "group"; return; }
 
     if (clickButton(MINUS_X, rowY(0) - 20, STEP_W, 40)) patchSelected(item, { dx: m.dx - 10 });
     if (clickButton(PLUS_X, rowY(0) - 20, STEP_W, 40)) patchSelected(item, { dx: m.dx + 10 });
@@ -570,6 +572,26 @@ function leaveGroup(item) {
     announce(t("customTietie.announce_leave", [memberName(myId())]));
     ui.view = "root";
     ui.message = "";
+}
+
+function resetSelectedFrame(item) {
+    const mine = ownItem() ?? item;
+    const own = readOwnSnapshot(mine);
+    const m = own && findMember(own, ui.selected);
+    if (!m) return false;
+    const next = updateMember(own, ui.selected, {
+        dx: 0,
+        dy: 0,
+        zoom: 1,
+        px: TIETIE_DEFAULT_PIVOT.px,
+        py: TIETIE_DEFAULT_PIVOT.py,
+        mirror: false,
+        invert: false,
+    }, playerId());
+    if (!next) return false;
+    writeOwnSnapshotLocal(mine, next);
+    markPendingEdit(mine);
+    return true;
 }
 
 function patchSelected(item, patch) {
