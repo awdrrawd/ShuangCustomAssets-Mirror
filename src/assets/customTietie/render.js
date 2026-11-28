@@ -168,9 +168,6 @@ function applyFrame(C, args) {
     const recent = [...naturals.entries()].filter(([, p]) => now - p.at <= ANCHOR_TTL_MS);
     if (!recent.length) return;
     const firstY = Math.min(...recent.map(([, p]) => p.Y));
-    // 跨行时组中心只按第一排计算；第二排成员不参与 X/Y/Zoom 的锚点
-    const firstRow = recent.filter(([, p]) => Math.abs(p.Y - firstY) <= 1);
-    const basis = firstRow.length ? firstRow : recent;
     const slotCount = typeof ChatRoomCharacterViewCharacterCount === "number"
         ? ChatRoomCharacterViewCharacterCount
         : 1;
@@ -178,17 +175,14 @@ function applyFrame(C, args) {
         ? ChatRoomCharacterViewWidth
         : 1000;
     const anchor = {
-        // 中线是格子中心，不是画布左上角/画布中心
-        X: basis.reduce((s, [, p]) => s + slotCenterX(p.X, slotCount, viewWidth), 0) / basis.length,
+        // X 取当前页所有组员格子中心平均；只按第一排会把另一排拖出屏幕
+        X: recent.reduce((s, [, p]) => s + slotCenterX(p.X, slotCount, viewWidth), 0) / recent.length,
         Y: firstY,
-        Zoom: basis.reduce((s, [, p]) => s + p.Zoom, 0) / basis.length,
+        Zoom: recent.reduce((s, [, p]) => s + p.Zoom, 0) / recent.length,
     };
-    // 视觉中心也只对齐第一排；第二排只作为相对摆放
-    const firstRowIds = new Set(basis.map(([id]) => id));
+    // 整组按所有可见组员的身体中心居中；Y 仍由最上排决定
     const frames = group.members.map(member => frameOf(anchor, member));
-    const basisFrames = frames.filter((_, i) => firstRowIds.has(group.members[i].id));
-    const centerFrames = basisFrames.length ? basisFrames : frames;
-    const centerX = centerFrames.reduce((s, f) => s + frameCenterX(f), 0) / centerFrames.length;
+    const centerX = frames.reduce((s, f) => s + frameCenterX(f), 0) / frames.length;
     const shiftX = anchor.X - centerX;
     frameTransformByGid.set(node.gid, { anchor, shiftX });
 
