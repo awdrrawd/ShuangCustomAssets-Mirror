@@ -1,9 +1,9 @@
 /**
  * 《自定义贴贴》渲染几何（纯函数，供单测）
  *
- * BC 的 DrawCharacter(C, X, Y, Zoom) 以「底部中心」为锚点：
- *   角色画布点 (px, py) 会落在屏幕 (X + (px-250)*Zoom, Y + (py-1000)*Zoom)
- * 因此要让成员的「对齐点」(px, py) 落在 frame 位置，需要反解出 X/Y。
+ * BC 的 DrawCharacter(C, X, Y, Zoom) 把 X/Y 当角色画布左上角：
+ *   角色画布点 (px, py) 会落在屏幕 (X + px*Zoom, Y + py*Zoom)
+ * 组锚点使用的是「组长自然绘制坐标（左上角）」，默认对齐点 (250,1000) = 脚底中心。
  */
 const SPRITE_W = 500;
 const SPRITE_H = 1000;
@@ -11,7 +11,7 @@ const SPRITE_CX = SPRITE_W / 2;
 const SPRITE_CY = SPRITE_H;
 
 /**
- * @param {{X:number,Y:number,Zoom:number}} anchor 组长的自然绘制坐标（即组长底部中心）
+ * @param {{X:number,Y:number,Zoom:number}} anchor 组长的自然绘制坐标（角色画布左上角）
  * @param {{dx:number,dy:number,zoom:number,px:number,py:number}} member 成员帧参数
  */
 export function frameOf(anchor, member) {
