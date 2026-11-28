@@ -11,7 +11,7 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
-import { frameOf } from "./layout.mjs";
+import { frameOf, blockInsertIndex } from "./layout.mjs";
 import { scanRoomGroups, leaderOf, characterWearsTietie, readOwnSnapshot } from "./group.js";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
@@ -57,7 +57,10 @@ function buildFrameModel() {
     return { groups, byMember };
 }
 
-/** 组块对齐页边界：块插到组长所在的页首，保证整组同页 */
+/**
+ * 组块对齐页边界：整组必须落在同一页，但不强制塞到页首。
+ * 在组长原位置所在页内选离原位最近的槽位，避免“加入贴贴就被排到 1/2 号”。
+ */
 function reorder(list, model) {
     let out = [...list];
     for (const gid of [...model.groups.keys()].sort()) {
@@ -67,11 +70,12 @@ function reorder(list, model) {
         const rest = out.filter(c => !block.includes(c));
         const leaderIdx = out.findIndex(c => Number(c.MemberNumber) === leaderId);
         if (leaderIdx < 0) continue;
-        const insertAt = Math.min(Math.floor(leaderIdx / PAGE_SIZE) * PAGE_SIZE, rest.length);
         block.sort((a, b) => sameOrder(
             model.byMember.get(Number(a.MemberNumber)).member,
             model.byMember.get(Number(b.MemberNumber)).member
         ));
+        const blockLeaderIdx = block.findIndex(c => Number(c.MemberNumber) === leaderId);
+        const insertAt = blockInsertIndex(leaderIdx, blockLeaderIdx, block.length, rest.length, PAGE_SIZE);
         out = [...rest.slice(0, insertAt), ...block, ...rest.slice(insertAt)];
     }
     return out;

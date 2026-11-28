@@ -23,6 +23,20 @@ test("dx/dy 按房间缩放换算，zoom 叠加尺寸", () => {
     assert.equal(frame.Zoom, 1, "最终缩放 = 房间缩放 × 成员缩放");
 });
 
+test("组块插入位置：留在组长原页，不强制页首", () => {
+    // 组长在第 1 页最后一个（0-based 9），两人组跨页 → 放到 8,9
+    assert.equal(layout.blockInsertIndex(9, 0, 2, 8, 10), 8);
+    // 组长是块内第二个 → 插入 8 后组长仍在 9
+    assert.equal(layout.blockInsertIndex(9, 1, 2, 8, 10), 8);
+    // 组长在第 2 页第一个 → 留在 10,11
+    assert.equal(layout.blockInsertIndex(10, 0, 2, 18, 10), 10);
+    assert.equal(layout.blockInsertIndex(10, 1, 2, 18, 10), 10);
+    // 满员 10 人：只能占满整页
+    assert.equal(layout.blockInsertIndex(10, 0, 10, 10, 10), 10);
+    // 列表不足一页：贴到末尾
+    assert.equal(layout.blockInsertIndex(9, 0, 2, 5, 10), 5);
+});
+
 test("对齐点偏离脚底中心时反解位置", () => {
     const anchor = { X: 400, Y: 800, Zoom: 1 };
     const atChest = layout.frameOf(anchor, { dx: 0, dy: 0, zoom: 1, px: 250, py: 400 });
