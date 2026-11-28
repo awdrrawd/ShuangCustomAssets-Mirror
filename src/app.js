@@ -18,7 +18,8 @@ import { ASSET_NAME } from "./assets/constants.js";
 import { setupLoginBadge, setupDialogHooks } from "./assets/customTexture.js";
 import { initSettings, setupSettingsHooks } from "./assets/settings.js";
 import { setupItemEditBeacon } from "./assets/itemEditBeacon.js";
-import { setupPropertyValidationCompat } from "./assets/propertyValidationCompat.js";
+import { setupPropertyValidationCompat, setupCraftingPropertyCompat } from "./assets/propertyValidationCompat.js";
+import { overlayCraftingProperties } from "./assets/serverSync.js";
 import { setupRefreshWidget } from "./assets/refreshWidget.js";
 
 // 暴露给控制台，方便排查时打开过程日志：ShuangAssets.Logger.debugEnabled = true
@@ -92,6 +93,7 @@ export async function start() {
         setupPersistence(HookManager);
         setupSettingsHooks(HookManager);
         setupPropertyValidationCompat(HookManager);
+        setupCraftingPropertyCompat(HookManager);
 
         // Hook CraftingDeserialize：修复空名称的自制道具被丢弃的问题
         // BC 的 CraftingDeserialize 在 Name 为空时返回 null，导致无名称的自制道具在重新登录后丢失
@@ -140,6 +142,15 @@ export async function start() {
                 craft.TypeRecord = null;
             }
             return next(args);
+        });
+
+        // Hook CraftingUpdateFromItem：BC 的 ItemPropertiesGetBundleProperties 白名单只保留
+        // baselineProperty / PropertyData 里有的键，本插件的 Textures / Hide* 在制作页可能被
+        // 过滤，导致退出扩展对话框后槽位里没有贴图配置。这里在 BC 回写之后把本插件字段补回去。
+        HookManager.hookFunction("CraftingUpdateFromItem", 0, (args, next) => {
+            const result = next(args);
+            try { overlayCraftingProperties(args[0]); } catch (_) { /* 属性缺失时忽略 */ }
+            return result;
         });
 
         // Hook GLDraw2DCanvas：修复 BC WebGL 纹理泄漏

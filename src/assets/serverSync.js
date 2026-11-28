@@ -10,13 +10,64 @@ import { backupAppearance } from "../lib/persistence.js";
 
 import { Logger } from "@lib/utils.js";
 import { sendItemEditBeacon } from "./itemEditBeacon.js";
-import { TIETIE_ASSET_NAME } from "./customTietie/constants.js";
+import { ASSET_NAME, DEFAULT_PROPS } from "./constants.js";
+import { TIETIE_ASSET_NAME, TIETIE_PROPERTY_KEY } from "./customTietie/constants.js";
 
 // 配置快照：itemKey -> JSON 字符串（记录上次同步时的配置基线）
 const snapshotStore = new Map();
 // 广播防抖：itemKey -> 上次广播时间戳
 const lastBroadcast = new Map();
 const BEACON_DEBOUNCE_MS = 3000;
+
+/**
+ * 制作页需要回写的字段：BC 的 CraftingUpdateFromItem / CraftingSerialize 用
+ * ItemPropertiesGetBundleProperties 的白名单过滤属性（没有 PropertyData 条目的
+ * 字段只有出现在 baselineProperty 时才会保留）。制作页里直接改配置时槽位里的
+ * 还是旧数据，必须由插件显式把自家字段写回去。
+ */
+const CRAFT_PROPERTY_KEYS = new Map([
+    [ASSET_NAME, Object.freeze(Object.keys(DEFAULT_PROPS))],
+    [TIETIE_ASSET_NAME, Object.freeze([TIETIE_PROPERTY_KEY])],
+]);
+
+/**
+ * 把本插件字段从被编辑的道具复制进制作槽位。
+ * 深拷贝，避免槽位和预览道具共享引用后又被 BC 的压缩包覆盖。
+ * @param {any} item 正在编辑的道具
+ * @returns {boolean} 是否写入了制作槽位
+ */
+export function overlayCraftingProperties(item) {
+    const keys = CRAFT_PROPERTY_KEYS.get(item?.Asset?.Name);
+    if (!keys || typeof CraftingSelectedItem !== "object" || !CraftingSelectedItem) return false;
+    const property = (CraftingSelectedItem.ItemProperty ??= {});
+    for (const key of keys) {
+        const value = item.Property?.[key];
+        if (value !== undefined) property[key] = JSON.parse(JSON.stringify(value));
+    }
+    // TypeRecord 由 BC 自己维护，留在 ItemProperty 里会被当成非法字段
+    delete property.TypeRecord;
+    return true;
+}
+
+/** 道具是否装备在制作预览角色上（只有它由制作槽位保存） */
+function isOnCraftingPreview(item) {
+    try {
+        return typeof CraftingPreview !== "undefined"
+            && Array.isArray(CraftingPreview?.Appearance)
+            && CraftingPreview.Appearance.includes(item);
+    } catch (_) {
+        return false;
+    }
+}
+
+/** 制作页：先让 BC 回写（维护 TypeRecord 等原生字段），再补回本插件字段 */
+function syncCraftingSlot(item) {
+    if (typeof CraftingUpdateFromItem === "function") {
+        try { CraftingUpdateFromItem(item); }
+        catch (error) { Logger.warn("[ShuangAssets] 制作页回写失败", error); }
+    }
+    return overlayCraftingProperties(item);
+}
 
 /** 生成道具唯一标识（不同部位的贴图道具独立快照） */
 function itemKeyOf(item) {
@@ -41,8 +92,11 @@ export function recordItemBaseline(item) {
  * ServerPlayerAppearanceSync: 持久化到 Player 账号数据，确保玩家重新登录时能恢复配置
  */
 export function syncItemToServer(item, owner = null, { beacon = true } = {}) {
-    // 在制作(Crafting)页面中不同步到服务器，制作页面有自己的保存机制
-    if (CurrentScreen === "Crafting") return;
+    // 制作页：预览道具由制作槽位保存。BC 只在退出扩展对话框时回写槽位，
+    // 直接点「接受」或切页时槽位仍是旧配置 —— 每次编辑都主动回写，避免直接修改丢失。
+    // 不在预览角色身上的道具（例如玩家自己的道具）仍走正常同步流程。
+    if (typeof CurrentScreen !== "undefined" && CurrentScreen === "Crafting"
+        && isOnCraftingPreview(item) && syncCraftingSlot(item)) return;
 
     // 默认同步「当前正在编辑的角色」；tietie 采纳自己那份时可能正在编辑别人，
     // 必须显式传 owner=Player，否则会把别人的道具广播出去。

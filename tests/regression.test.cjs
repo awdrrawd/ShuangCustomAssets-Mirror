@@ -15,7 +15,8 @@ before(async () => {
         persistence: 'lib/persistence', list: 'assets/listView', slots: 'assets/textureListCanvas',
         hide: 'assets/hideArray', shared: 'assets/state', constants: 'assets/constants', limits: 'lib/imageLimits',
         tutorial: 'assets/tutorial', tutorialPages: 'i18n/tutorial', images: 'lib/gifPlayer', i18n: 'i18n/index', catalog: 'i18n/messages', animation: 'lib/gifAnimationLoop', modTag: 'lib/modTag',
-        propertyCompat: 'assets/propertyValidationCompat', refreshWidget: 'assets/refreshWidget'
+        propertyCompat: 'assets/propertyValidationCompat', refreshWidget: 'assets/refreshWidget',
+        serverSync: 'assets/serverSync'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -149,6 +150,60 @@ test('refresh widget preference defaults on and follows the saved setting', () =
     assert.equal(api.settings.getRefreshWidgetEnabled(), true);
     api.settings.getSettings().refreshWidgetEnabled = false;
     assert.equal(api.settings.getRefreshWidgetEnabled(), false);
+});
+
+test('crafting page writes plugin properties back into the craft slot', () => {
+    const slot = { ItemProperty: { TypeRecord: {} } };
+    const compressed = [];
+    const { api, context, calls } = session({
+        CurrentScreen: 'Crafting',
+        CraftingSelectedItem: slot,
+        CraftingPreview: { Appearance: [] },
+        // 模拟 BC：白名单压缩后把插件字段丢掉
+        CraftingUpdateFromItem: item => { compressed.push(item); slot.ItemProperty = { TypeRecord: {} }; },
+    });
+    const item = {
+        Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemMisc' } },
+        Property: {
+            Textures: [{ TextureURL: 'https://example.com/a.png' }],
+            HideHead: true,
+            HideOverrides: { Clothes: true },
+        },
+    };
+    context.CraftingPreview.Appearance.push(item);
+
+    api.serverSync.syncItemToServer(item);
+
+    assert.equal(compressed.length, 1, 'BC 的 CraftingUpdateFromItem 被调用');
+    assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.Textures)), item.Property.Textures);
+    assert.equal(slot.ItemProperty.HideHead, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.HideOverrides)), { Clothes: true });
+    assert.equal(slot.ItemProperty.TypeRecord, undefined, 'TypeRecord 不留在 ItemProperty');
+    assert.equal(calls.includes('item'), false, '制作页不走房间同步');
+});
+
+test('crafting bundle whitelist keeps plugin properties and respects omit', () => {
+    const { api, context } = session();
+    let hook = null;
+    context.ItemPropertiesGetBundleProperties = () => ({ properties: new Set(['Opacity']), extendedOptions: [] });
+    api.propertyCompat.setupCraftingPropertyCompat({ hookFunction: (name, priority, callback) => { hook = callback; } });
+
+    const own = hook(
+        [{ Asset: { Name: api.constants.ASSET_NAME } }, {}],
+        () => context.ItemPropertiesGetBundleProperties(),
+    );
+    assert.equal(own.properties.has('Textures'), true);
+    assert.equal(own.properties.has('HideHead'), true);
+    assert.equal(own.properties.has('Opacity'), true, 'BC 原有字段保留');
+
+    const omitted = hook(
+        [{ Asset: { Name: api.constants.ASSET_NAME } }, { omit: ['Textures'] }],
+        () => ({ properties: new Set(), extendedOptions: [] }),
+    );
+    assert.equal(omitted.properties.has('Textures'), false, '调用方 omit 的键不补');
+
+    const other = hook([{ Asset: { Name: 'OtherAsset' } }, {}], () => ({ properties: new Set(), extendedOptions: [] }));
+    assert.equal(other.properties.has('Textures'), false, '其他道具不受影响');
 });
 
 test('capacity estimates only the requested key in UTF-8 bytes', () => {
