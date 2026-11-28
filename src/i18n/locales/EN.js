@@ -361,7 +361,7 @@ export default {
     "customTietie.join_title": "Cuddle groups in this room",
     "customTietie.no_groups": "No joinable cuddle group in this room yet",
     "customTietie.hint_root": "Wear the item, then create or join a group. Removing the item leaves the group.",
-    "customTietie.hint_group": "Everyone in the group is equal: anyone can adjust position and order (P2)",
+    "customTietie.hint_group": "Click a member to adjust their position and order",
     "customTietie.leader": "Leader",
     "customTietie.leader_tag": "(leader)",
     "customTietie.me_tag": "(me)",

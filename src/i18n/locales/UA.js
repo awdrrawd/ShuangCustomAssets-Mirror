@@ -361,7 +361,7 @@ export default {
     "customTietie.join_title": "Групи обіймів у кімнаті",
     "customTietie.no_groups": "Немає груп, до яких можна долучитися",
     "customTietie.hint_root": "Надягніть предмет, потім створіть групу або долучіться. Зняли — вийшли.",
-    "customTietie.hint_group": "Усі рівні: будь-хто може змінювати позицію та порядок (P2)",
+    "customTietie.hint_group": "Натисніть на учасника, щоб змінити позицію та порядок",
     "customTietie.leader": "Лідер",
     "customTietie.leader_tag": "(лідер)",
     "customTietie.me_tag": "(я)",

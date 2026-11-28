@@ -361,7 +361,7 @@ export default {
     "customTietie.join_title": "Группы обнимашек в комнате",
     "customTietie.no_groups": "Нет групп, к которым можно присоединиться",
     "customTietie.hint_root": "Наденьте предмет, затем создайте группу или присоединитесь. Сняли — вышли.",
-    "customTietie.hint_group": "Все равны: любой может менять позицию и порядок (P2)",
+    "customTietie.hint_group": "Нажмите на участника, чтобы изменить позицию и порядок",
     "customTietie.leader": "Лидер",
     "customTietie.leader_tag": "(лидер)",
     "customTietie.me_tag": "(я)",

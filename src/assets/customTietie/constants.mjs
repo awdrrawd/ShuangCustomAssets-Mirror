@@ -15,8 +15,8 @@ export const TIETIE_DEFAULT_PIVOT = Object.freeze({ px: 250, py: 1000 });
 export const TIETIE_MSG_GROUP = "SCT_Group";
 export const TIETIE_MSG_SYNC = "SCT_GroupSync";
 
-/** 道具对话框面板区域（右侧画布，避开原生 UI） */
-export const TIETIE_PANEL = Object.freeze({ x: 1120, y: 430, w: 760, h: 470 });
+/** 道具对话框面板区域（右侧画布，避开原生 UI；纵向与「自定义贴图」一致，360~890） */
+export const TIETIE_PANEL = Object.freeze({ x: 1120, y: 330, w: 760, h: 560 });
 
 /** 数值夹取（快照来自房间其他玩家，必须防脏数据） */
 export function clampNumber(value, min, max, fallback) {

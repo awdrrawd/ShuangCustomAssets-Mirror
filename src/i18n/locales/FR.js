@@ -361,7 +361,7 @@ export default {
     "customTietie.join_title": "Groupes de câlin dans la salle",
     "customTietie.no_groups": "Aucun groupe de câlin à rejoindre",
     "customTietie.hint_root": "Portez l'objet, puis créez ou rejoignez un groupe. Le retirer = quitter.",
-    "customTietie.hint_group": "Tout le monde est égal : chacun peut régler position et ordre (P2)",
+    "customTietie.hint_group": "Cliquez sur un membre pour régler sa position et son ordre",
     "customTietie.leader": "Chef",
     "customTietie.leader_tag": "(chef)",
     "customTietie.me_tag": "(moi)",

@@ -361,7 +361,7 @@ export default {
     "customTietie.join_title": "房間裡的貼貼組",
     "customTietie.no_groups": "房間裡還沒有可加入的貼貼組",
     "customTietie.hint_root": "戴上道具後，建立組或加入已有的組；摘下道具即退出。",
-    "customTietie.hint_group": "組內人人平等：任何人都能調整位置與順序（P2 開放）",
+    "customTietie.hint_group": "點擊成員即可調整其位置與順序",
     "customTietie.leader": "組長",
     "customTietie.leader_tag": "（組長）",
     "customTietie.me_tag": "（我）",

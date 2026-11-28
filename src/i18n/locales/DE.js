@@ -361,7 +361,7 @@ export default {
     "customTietie.join_title": "Kuschel-Gruppen im Raum",
     "customTietie.no_groups": "Noch keine beitretbare Kuschel-Gruppe",
     "customTietie.hint_root": "Item anlegen, dann Gruppe erstellen oder beitreten. Ablegen = verlassen.",
-    "customTietie.hint_group": "Alle in der Gruppe sind gleich: jeder kann Position und Reihenfolge ändern (P2)",
+    "customTietie.hint_group": "Klicke auf ein Mitglied, um Position und Reihenfolge anzupassen",
     "customTietie.leader": "Leiter",
     "customTietie.leader_tag": "(Leiter)",
     "customTietie.me_tag": "(ich)",
