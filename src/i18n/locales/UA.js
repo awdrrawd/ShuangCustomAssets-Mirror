@@ -373,7 +373,7 @@ export default {
     "customTietie.announce_leave": "{0} вийшов(ла) з групи обіймів",
     "customTietie.err_full": "Група заповнена (10)",
     "customTietie.err_gone": "Цієї групи більше немає",
-    "customTietie.hint_edit": "Будь-хто може налаштувати будь-кого; синхронізація після підтвердження",
+    "customTietie.hint_edit": "Тягніть/крутіть колесо; синхронізація після підтвердження",
     "customTietie.scale": "Масштаб",
     "customTietie.order": "Порядок",
     "customTietie.pivot": "Точка прив'язки",

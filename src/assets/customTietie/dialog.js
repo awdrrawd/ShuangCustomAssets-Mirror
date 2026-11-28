@@ -87,6 +87,51 @@ export function openTietieDialog(item) {
     if (own) requestGroupSync();
 }
 
+/** 当前编辑视图选中的成员（给外观预览画选框/交互用） */
+export function tietieFocusMemberId() {
+    return ui.view === "edit" && Number.isInteger(ui.selected) ? ui.selected : 0;
+}
+
+/** 交互层需要的最小状态；不在编辑视图时返回 null */
+export function getTietieEditState() {
+    if (ui.view !== "edit") return null;
+    const item = ownItem();
+    const own = readOwnSnapshot(item);
+    if (!item || !own || !findMember(own, ui.selected)) return null;
+    return { item, selected: ui.selected };
+}
+
+/** 拖动/滚轮等交互统一走这里：只改本地 Property，等确认时再提交 */
+export function applyTietieMemberPatch(patch) {
+    const state = getTietieEditState();
+    if (!state) return false;
+    const own = readOwnSnapshot(state.item);
+    const next = updateMember(own, state.selected, patch, playerId());
+    if (!next) return false;
+    writeOwnSnapshotLocal(state.item, next);
+    markPendingEdit(state.item);
+    return true;
+}
+
+/** 滚轮落在编辑面板的 X/Y/缩放/顺序行上时微调；返回是否消费了事件 */
+export function handleTietieWheelRows(x, y, delta) {
+    if (ui.view !== "edit") return false;
+    if (x < P.x + 16 || x > P.x + P.w - 16) return false;
+    const step = delta < 0 ? 1 : -1;
+    for (let row = 0; row <= 3; row++) {
+        if (Math.abs(y - rowY(row)) > 24) continue;
+        if (row === 3) return moveSelected(ownItem(), step);
+        const state = getTietieEditState();
+        if (!state) return false;
+        const m = findMember(readOwnSnapshot(state.item), state.selected);
+        if (!m) return false;
+        if (row === 0) return applyTietieMemberPatch({ dx: m.dx + step * 10 });
+        if (row === 1) return applyTietieMemberPatch({ dy: m.dy + step * 10 });
+        return applyTietieMemberPatch({ zoom: Math.round((m.zoom + step * 0.1) * 100) / 100 });
+    }
+    return false;
+}
+
 /** 当前道具的归属者（管理员替对方换装时是对方的 MemberNumber） */
 function myId() {
     const C = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
@@ -339,7 +384,15 @@ function drawEditView(own) {
     drawPillButton(CX - 110, FOOTER_Y, 220, 56, t("customTietie.back_list"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
 }
 
+function drawRowHover(row) {
+    const y = rowY(row) - 24;
+    if (MouseIn(P.x + 20, y, P.w - 40, 48)) {
+        fillRoundRect(P.x + 20, y, P.w - 40, 48, 12, "rgba(255, 255, 255, 0.06)");
+    }
+}
+
 function drawNumberRow(row, label, value) {
+    drawRowHover(row);
     DrawTextFit(label, LABEL_X, rowY(row), 140, "White", "Black");
     drawPillButton(MINUS_X, rowY(row) - 20, STEP_W, 40, "−", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
     DrawTextFit(String(value), VALUE_X, rowY(row), VALUE_W, "White", "Black");
@@ -348,6 +401,7 @@ function drawNumberRow(row, label, value) {
 
 function drawOrderRow(row, own, m) {
     const n = own.members.length;
+    drawRowHover(row);
     DrawTextFit(t("customTietie.order"), LABEL_X, rowY(row), 140, "White", "Black");
     drawPillButton(MINUS_X, rowY(row) - 20, STEP_W, 40, "▲", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
     DrawTextFit(`${m.order + 1}/${n}`, VALUE_X, rowY(row), VALUE_W, "White", "Black");
@@ -355,6 +409,7 @@ function drawOrderRow(row, own, m) {
 }
 
 function drawPivotRow(row, m) {
+    drawRowHover(row);
     DrawTextFit(t("customTietie.pivot"), LABEL_X, rowY(row), 140, "White", "Black");
     PIVOTS.forEach((p, i) => {
         const active = m.px === p.px && m.py === p.py;
@@ -364,6 +419,7 @@ function drawPivotRow(row, m) {
 }
 
 function drawMirrorRow(row, m) {
+    drawRowHover(row);
     DrawTextFit(t("customTietie.mirror"), LABEL_X, rowY(row), 140, "White", "Black");
     drawPillButton(MINUS_X, rowY(row) - 20, 104, 40, "⇔", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF", m.mirror);
     drawPillButton(MINUS_X + 128, rowY(row) - 20, 104, 40, "⇕", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF", m.invert);
@@ -518,10 +574,10 @@ function patchSelected(item, patch) {
 function moveSelected(item, delta) {
     const mine = ownItem() ?? item;
     const own = readOwnSnapshot(mine);
-    if (!own) return;
+    if (!own) return false;
     const next = moveMember(own, ui.selected, delta, playerId());
-    if (next) {
-        writeOwnSnapshotLocal(mine, next);
-        markPendingEdit(mine);
-    }
+    if (!next) return false;
+    writeOwnSnapshotLocal(mine, next);
+    markPendingEdit(mine);
+    return true;
 }

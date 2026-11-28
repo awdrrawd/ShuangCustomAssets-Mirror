@@ -6,8 +6,9 @@ import { AssetManager } from "@sugarch/bc-asset-manager";
 import { HookManager } from "@sugarch/bc-mod-hook-manager";
 import { t } from "../../i18n/index.js";
 import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY } from "./constants.js";
-import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi, handleTietieExitButton } from "./dialog.js";
+import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi, handleTietieExitButton, tietieFocusMemberId } from "./dialog.js";
 import { setupTietieRender, drawTietiePreview, refreshTietiePreviewActive, setTietiePreviewActive } from "./render.js";
+import { setupTietieInteraction, consumeTietieDragClick, cancelTietieInteraction } from "./interaction.js";
 import { setupTietieNet } from "./net.js";
 
 /**
@@ -57,11 +58,13 @@ const extended = {
         },
         Draw: (_data, originalFunction) => {
             // 先补画组内其他成员（在原生预览标题/面板之下），再走原生 UI
-            if (isTietieFocus()) drawTietiePreview(DialogFocusItem);
+            if (isTietieFocus()) drawTietiePreview(DialogFocusItem, tietieFocusMemberId());
             originalFunction();
             if (isTietieFocus()) drawTietieDialog(DialogFocusItem);
         },
         Click: (_data, originalFunction) => {
+            // 拖动选框/角点结束后的那次点击不应再命中面板或退出按钮
+            if (isTietieFocus() && consumeTietieDragClick()) return;
             // 子页面先把右上角退出改成「返回上一级」；组页/首页交给 originalFunction()
             // 走 NoArch.Click 的 DialogLeaveFocusItem，否则整个道具对话框关不掉。
             if (isTietieFocus() && handleTietieExitButton()) return;
@@ -69,6 +72,7 @@ const extended = {
             if (isTietieFocus()) clickTietieDialog(DialogFocusItem);
         },
         Exit: () => {
+            cancelTietieInteraction();
             resetTietieUi();
             setTietiePreviewActive(false);
         },
@@ -78,6 +82,7 @@ const extended = {
 export default function register() {
     AssetManager.addAssetWithConfig(TIETIE_GROUP, asset, { translation, extended, noMirror: true });
     setupTietieRender(HookManager);
+    setupTietieInteraction(HookManager);
     setupTietieNet(HookManager);
 
     const preview = `Assets/Female3DCG/${TIETIE_GROUP}/Preview/${TIETIE_ASSET_NAME}.png`;

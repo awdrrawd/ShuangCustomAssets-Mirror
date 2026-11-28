@@ -373,7 +373,7 @@ export default {
     "customTietie.announce_leave": "{0} 退出了貼貼組",
     "customTietie.err_full": "這個組已滿（10 人）",
     "customTietie.err_gone": "這個組已經不存在了",
-    "customTietie.hint_edit": "任何成員都能調整任何人；確認後統一同步",
+    "customTietie.hint_edit": "拖動/滾輪調整；確認後同步",
     "customTietie.scale": "縮放",
     "customTietie.order": "順序",
     "customTietie.pivot": "對齊點",

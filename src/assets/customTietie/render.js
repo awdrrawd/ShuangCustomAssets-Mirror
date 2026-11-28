@@ -31,6 +31,8 @@ let previewCharacters = null;
 /** 预览是否接管「当前外观角色」的绘制（避免原生小人 + 组预览叠在一起） */
 let previewActive = false;
 let previewDrawLock = false;
+/** 拖动/缩放期间冻结整组居中偏移，避免拖一个成员时整组反向补偿 */
+let previewShiftLock = null;
 
 function sameOrder(a, b) {
     return a.order - b.order || a.id - b.id;
@@ -195,45 +197,105 @@ function collectPreviewMembers(snap, selected) {
     return present;
 }
 
-/** 打开道具时先判断是否需要接管外观预览（组内至少 2 人在场且佩戴） */
-export function refreshTietiePreviewActive(item) {
+/**
+ * 计算外观预览的整组布局（纯读本地快照）。
+ * 返回的 frames 已经是「整组视觉中心对齐预览位置」后的最终坐标。
+ */
+function buildPreviewLayout(item) {
     const snap = readOwnSnapshot(item);
     const selected = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
-    previewActive = !!(snap && selected && collectPreviewMembers(snap, selected).length >= 2);
+    if (!snap || !selected) return null;
+    const present = collectPreviewMembers(snap, selected);
+    const anchor = appearanceAnchor(selected);
+    if (present.length < 2) return { snap, selected, present, anchor, anchorZoom: anchor.Zoom, frames: null };
+
+    const ordered = [...present].sort((a, b) => a.member.order - b.member.order || a.member.id - b.member.id);
+    const frames = new Map(ordered.map(p => [p.member.id, frameOf(anchor, p.member)]));
+    const centerX = [...frames.values()].reduce((s, f) => s + f.X, 0) / frames.size;
+    const shiftX = previewShiftLock ?? (anchor.X - centerX);
+    const shifted = new Map([...frames].map(([id, f]) => [id, { X: f.X + shiftX, Y: f.Y, Zoom: f.Zoom }]));
+    return { snap, selected, present, anchor, anchorZoom: anchor.Zoom, shiftX, frames: shifted, ordered };
+}
+
+/** 打开道具时先判断是否需要接管外观预览（组内至少 2 人在场且佩戴） */
+export function refreshTietiePreviewActive(item) {
+    const layout = buildPreviewLayout(item);
+    previewActive = !!layout?.frames;
     return previewActive;
 }
 
 export function setTietiePreviewActive(active) {
     previewActive = !!active;
+    if (!previewActive) previewShiftLock = null;
+}
+
+/** 拖动/缩放期间冻结居中偏移；传 null 恢复自动居中 */
+export function setTietiePreviewShiftLock(shiftX) {
+    previewShiftLock = typeof shiftX === "number" ? shiftX : null;
+}
+
+/** 供交互层取某个成员在预览里的最终坐标/包围盒 */
+export function getTietiePreviewFrame(item, memberId) {
+    const layout = buildPreviewLayout(item);
+    const frame = layout?.frames?.get(memberId);
+    const entry = layout?.present.find(p => p.member.id === memberId);
+    if (!frame || !entry) return null;
+    return {
+        frame, member: entry.member, character: entry.C,
+        anchorZoom: layout.anchorZoom, count: layout.present.length, shiftX: layout.shiftX,
+    };
+}
+
+/** 选框范围：以脚底锚点为基准，覆盖角色身体的主要可视区域 */
+export function previewMemberBox(frame) {
+    const z = frame.Zoom;
+    const w = 360 * z;
+    const h = 900 * z;
+    return { x: frame.X - w / 2, y: frame.Y - h, w, h };
+}
+
+function drawSelectionBox(frame) {
+    const box = previewMemberBox(frame);
+    const ctx = MainCanvas;
+    ctx.save();
+    ctx.fillStyle = "rgba(77, 208, 225, 0.06)";
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.strokeStyle = "#4DD0E1";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 5]);
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#4DD0E1";
+    const s = 12;
+    for (const [hx, hy] of [[box.x, box.y], [box.x + box.w, box.y], [box.x, box.y + box.h], [box.x + box.w, box.y + box.h]]) {
+        ctx.fillRect(hx - s / 2, hy - s / 2, s, s);
+    }
+    ctx.restore();
 }
 
 /**
  * 外观界面预览：接管当前角色，把整组按本地快照摆出来。
  * 只读本地 Property（编辑时每帧变化），不触发任何服务器同步。
  */
-export function drawTietiePreview(item) {
-    const snap = readOwnSnapshot(item);
-    const selected = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
-    if (!snap || !selected) {
-        previewActive = false;
-        return;
-    }
-    const present = collectPreviewMembers(snap, selected);
+export function drawTietiePreview(item, focusId = 0) {
+    const layout = buildPreviewLayout(item);
     const wasActive = previewActive;
-    previewActive = present.length >= 2;
-    const anchor = appearanceAnchor(selected);
+    previewActive = !!layout?.frames;
     if (!previewActive) {
         // 刚有人摘道具/离场：本帧原生小人已被抑制，补画当前角色，避免闪空
         if (wasActive) {
-            const C = present[0]?.C ?? selected;
-            previewDrawLock = true;
-            try { drawPreviewCharacter(C, anchor); }
-            finally { previewDrawLock = false; }
+            const C = layout?.present?.[0]?.C ?? layout?.selected;
+            const anchor = layout?.anchor;
+            if (C && anchor) {
+                previewDrawLock = true;
+                try { drawPreviewCharacter(C, anchor); }
+                finally { previewDrawLock = false; }
+            }
         }
         return;
     }
 
-    const ownerId = Number(selected.MemberNumber);
+    const { snap, present, frames, ordered } = layout;
     const presentIds = new Set(present.map(p => p.member.id));
     const leaderId = leaderOf(snap, presentIds);
     previewNodes = new Map();
@@ -243,20 +305,10 @@ export function drawTietiePreview(item) {
     }
     previewDrawLock = true;
     try {
-        const ordered = [...present].sort((a, b) => a.member.order - b.member.order || a.member.id - b.member.id);
-        const self = ordered.find(p => p.member.id === ownerId);
-        const frames = new Map(ordered.map(p => [p.member.id, frameOf(anchor, p.member)]));
-        const centerX = [...frames.values()].reduce((s, f) => s + f.X, 0) / frames.size;
-        const shiftX = anchor.X - centerX;
-        // 整组视觉中心对齐预览位置，而不是以组长槽位为锚点
-        for (const p of ordered) {
-            if (p === self) continue;
-            const f = frames.get(p.member.id);
-            drawPreviewCharacter(p.C, { X: f.X + shiftX, Y: f.Y, Zoom: f.Zoom });
-        }
-        if (self) {
-            const f = frames.get(self.member.id);
-            drawPreviewCharacter(self.C, { X: f.X + shiftX, Y: f.Y, Zoom: f.Zoom });
+        for (const p of ordered) drawPreviewCharacter(p.C, frames.get(p.member.id));
+        if (focusId) {
+            const focus = frames.get(focusId);
+            if (focus) drawSelectionBox(focus);
         }
     } finally {
         previewDrawLock = false;

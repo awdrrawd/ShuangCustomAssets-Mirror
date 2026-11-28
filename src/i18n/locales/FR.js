@@ -373,7 +373,7 @@ export default {
     "customTietie.announce_leave": "{0} a quitté un groupe de câlin",
     "customTietie.err_full": "Ce groupe est plein (10)",
     "customTietie.err_gone": "Ce groupe n'existe plus",
-    "customTietie.hint_edit": "Chacun peut ajuster tout le monde ; synchronisation après confirmation",
+    "customTietie.hint_edit": "Glisser/molette = ajuster ; sync après confirmation",
     "customTietie.scale": "Échelle",
     "customTietie.order": "Ordre",
     "customTietie.pivot": "Point d'ancrage",

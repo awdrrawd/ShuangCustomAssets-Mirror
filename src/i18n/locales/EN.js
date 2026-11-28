@@ -373,7 +373,7 @@ export default {
     "customTietie.announce_leave": "{0} left a cuddle group",
     "customTietie.err_full": "This group is full (10)",
     "customTietie.err_gone": "This group no longer exists",
-    "customTietie.hint_edit": "Anyone can adjust anyone; changes sync after you confirm",
+    "customTietie.hint_edit": "Drag or scroll to adjust; sync on confirm",
     "customTietie.scale": "Scale",
     "customTietie.order": "Order",
     "customTietie.pivot": "Pivot",
