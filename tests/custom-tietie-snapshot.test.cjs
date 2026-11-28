@@ -1,0 +1,94 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+// 只 import 纯函数模块（不碰 BC 全局），保证可在 Node 里跑
+let snap;
+
+test.before(async () => {
+    snap = await import(pathToFileURL(path.join(__dirname, "../src/assets/customTietie/snapshot.mjs")).href);
+});
+
+test("createSnapshot 以自己为唯一成员与组长", () => {
+    const s = snap.createSnapshot(10001, "贴贴组");
+    assert.equal(s.leader, 10001);
+    assert.equal(s.v, 1);
+    assert.equal(s.members.length, 1);
+    assert.equal(s.members[0].id, 10001);
+    assert.equal(s.members[0].zoom, 1);
+    assert.equal(s.members[0].px, 250);
+    assert.equal(s.members[0].py, 1000);
+    assert.match(s.gid, /^g-10001-/);
+});
+
+test("parseSnapshot 夹取脏数据并丢弃非法成员", () => {
+    const raw = JSON.stringify({
+        gid: "g-1-x", v: "3", by: 7, leader: 999, nextSeq: 9,
+        members: [
+            { id: 1, seq: 0, zoom: 99, px: -5, py: 5000, dx: "abc" },
+            { id: 2, zoom: 0.01 },
+            { id: "bad" },
+            null,
+        ],
+    });
+    const s = snap.parseSnapshot(raw);
+    assert.equal(s.v, 3);
+    assert.equal(s.leader, 1, "leader 不在成员里时回退到第一个成员");
+    assert.equal(s.members.length, 2);
+    assert.equal(s.members[0].zoom, 5, "zoom 上限夹到 5");
+    assert.equal(s.members[0].px, 0);
+    assert.equal(s.members[0].py, 1000);
+    assert.equal(s.members[0].dx, 0);
+    assert.equal(s.members[1].zoom, 0.1, "zoom 下限夹到 0.1");
+});
+
+test("parseSnapshot 拒绝非法输入", () => {
+    for (const raw of ["", "{", "{}", JSON.stringify({ gid: "x", members: [] }), null, 42,
+        JSON.stringify({ gid: "x", members: [{ id: 0 }] })]) {
+        assert.equal(snap.parseSnapshot(raw), null, String(raw));
+    }
+});
+
+test("withMember 递增版本、分配 seq/order，重复与满员返回 null", () => {
+    let s = snap.createSnapshot(1, "g");
+    s = snap.withMember(s, 2, 2);
+    assert.equal(s.v, 2);
+    assert.equal(s.by, 2);
+    assert.deepEqual(s.members.map(m => m.id), [1, 2]);
+    assert.equal(s.members[1].seq, 1);
+    assert.equal(s.members[1].order, 1);
+    assert.equal(snap.withMember(s, 2, 3), null, "已存在");
+    for (let id = 3; id <= 10; id++) s = snap.withMember(s, id, 1);
+    assert.equal(s.members.length, 10);
+    assert.equal(snap.withMember(s, 11, 1), null, "满员");
+});
+
+test("withoutMember 只能删自己，组长退出后顺位，删空返回 null", () => {
+    let s = snap.createSnapshot(1, "g");
+    s = snap.withMember(s, 2, 2);
+    s = snap.withMember(s, 3, 3);
+    assert.equal(snap.withoutMember(s, 99), null, "不能删不在组里的人");
+    const after = snap.withoutMember(s, 1);
+    assert.equal(after.leader, 2, "组长退出后顺位给下一个");
+    assert.equal(after.v, s.v + 1);
+    const solo = snap.createSnapshot(5, "g");
+    assert.equal(snap.withoutMember(solo, 5), null, "删空即解散");
+});
+
+test("latestSnapshot 按 (v, by) 取最大", () => {
+    const a = { gid: "x", v: 2, by: 5 };
+    const b = { gid: "x", v: 2, by: 9 };
+    const c = { gid: "x", v: 1, by: 99 };
+    assert.equal(snap.latestSnapshot([c, a, b]), b);
+    assert.equal(snap.latestSnapshot([]), null);
+});
+
+test("leaderOf 按在场成员顺位", () => {
+    let s = snap.createSnapshot(1, "g");
+    s = snap.withMember(s, 2, 2);
+    s = snap.withMember(s, 3, 3);
+    assert.equal(snap.leaderOf(s, new Set([1, 2, 3])), 1, "组长在场保持");
+    assert.equal(snap.leaderOf(s, new Set([2, 3])), 2, "组长不在场取 seq 最小");
+    assert.equal(snap.leaderOf(s, new Set()), 1, "全不在场保留原组长");
+});

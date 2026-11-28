@@ -1,0 +1,125 @@
+/**
+ * 《自定义贴贴》组快照的纯函数部分（无 BC 全局依赖，便于单测）
+ * 数据契约见 doc/custom-tietie-design.md §2。
+ */
+import {
+    TIETIE_MAX_MEMBERS, TIETIE_DEFAULT_PIVOT, clampNumber
+} from "./constants.mjs";
+
+export function defaultMember(id, seq, order) {
+    return {
+        id, seq, dx: 0, dy: 0, zoom: 1, order,
+        px: TIETIE_DEFAULT_PIVOT.px, py: TIETIE_DEFAULT_PIVOT.py,
+        mirror: false, invert: false,
+    };
+}
+
+export function createSnapshot(myId, name) {
+    return {
+        gid: `g-${myId}-${Math.random().toString(36).slice(2, 8)}`,
+        v: 1,
+        ts: Date.now(),
+        by: myId,
+        name: typeof name === "string" && name ? name.slice(0, 32) : "Cuddle group",
+        leader: myId,
+        nextSeq: 1,
+        members: [defaultMember(myId, 0, 0)],
+        defaults: { dx: 0, dy: 0, zoom: 1 },
+    };
+}
+
+/** 快照来自网络/其他玩家，逐字段夹取，脏数据丢弃该成员 */
+function sanitizeMember(raw, index) {
+    const id = Number(raw?.id);
+    if (!Number.isInteger(id) || id <= 0) return null;
+    return {
+        id,
+        seq: Number.isFinite(Number(raw?.seq)) ? Math.max(0, Math.trunc(Number(raw.seq))) : index,
+        dx: clampNumber(raw?.dx, -5000, 5000, 0),
+        dy: clampNumber(raw?.dy, -5000, 5000, 0),
+        zoom: clampNumber(raw?.zoom, 0.1, 5, 1),
+        order: Number.isFinite(Number(raw?.order)) ? Math.trunc(Number(raw.order)) : index,
+        px: clampNumber(raw?.px, 0, 500, TIETIE_DEFAULT_PIVOT.px),
+        py: clampNumber(raw?.py, 0, 1000, TIETIE_DEFAULT_PIVOT.py),
+        mirror: raw?.mirror === true,
+        invert: raw?.invert === true,
+    };
+}
+
+export function parseSnapshot(raw) {
+    if (typeof raw !== "string" || raw.length === 0 || raw.length > 6000) return null;
+    let data;
+    try { data = JSON.parse(raw); } catch { return null; }
+    if (!data || typeof data !== "object" || typeof data.gid !== "string" || !data.gid) return null;
+    const list = Array.isArray(data.members) ? data.members : [];
+    const members = list.map(sanitizeMember).filter(Boolean).slice(0, TIETIE_MAX_MEMBERS);
+    if (members.length === 0) return null;
+    const ids = new Set(members.map(m => m.id));
+    const leader = Number.isInteger(Number(data.leader)) && ids.has(Number(data.leader))
+        ? Number(data.leader) : members[0].id;
+    return {
+        gid: data.gid,
+        v: Math.max(0, Math.trunc(Number(data.v) || 0)),
+        ts: Math.max(0, Math.trunc(Number(data.ts) || 0)),
+        by: Math.max(0, Math.trunc(Number(data.by) || 0)),
+        name: typeof data.name === "string" ? data.name.slice(0, 32) : "Cuddle group",
+        leader,
+        nextSeq: Math.max(members.length, Math.trunc(Number(data.nextSeq) || members.length)),
+        members,
+        defaults: {
+            dx: clampNumber(data?.defaults?.dx, -5000, 5000, 0),
+            dy: clampNumber(data?.defaults?.dy, -5000, 5000, 0),
+            zoom: clampNumber(data?.defaults?.zoom, 0.1, 5, 1),
+        },
+    };
+}
+
+export function serializeSnapshot(snap) {
+    return JSON.stringify(snap);
+}
+
+export function findMember(snap, id) {
+    return snap?.members?.find(m => m.id === id) ?? null;
+}
+
+/** 取 (v, by) 最大的一份；相同保留先出现的 */
+export function latestSnapshot(list) {
+    let best = null;
+    for (const snap of list) {
+        if (!best) { best = snap; continue; }
+        if (snap.v > best.v || (snap.v === best.v && snap.by > best.by)) best = snap;
+    }
+    return best;
+}
+
+/** 加入成员：v+1，by 为执行者；已存在或满员返回 null */
+export function withMember(snap, id, byId) {
+    if (!snap || findMember(snap, id) || snap.members.length >= TIETIE_MAX_MEMBERS) return null;
+    const seq = snap.nextSeq ?? snap.members.length;
+    const order = Math.max(...snap.members.map(m => m.order), -1) + 1;
+    return {
+        ...snap,
+        v: snap.v + 1,
+        ts: Date.now(),
+        by: byId,
+        nextSeq: seq + 1,
+        members: [...snap.members, defaultMember(id, seq, order)],
+    };
+}
+
+/** 退出：只能删自己；删空返回 null（组解散），组长顺位 */
+export function withoutMember(snap, id) {
+    if (!snap || !findMember(snap, id)) return null;
+    const members = snap.members.filter(m => m.id !== id);
+    if (members.length === 0) return null;
+    const leader = members.some(m => m.id === snap.leader) ? snap.leader : members[0].id;
+    return { ...snap, v: snap.v + 1, ts: Date.now(), by: id, leader, members };
+}
+
+/** 顺位：组长不在场时取在场成员里 seq 最小的 */
+export function leaderOf(snap, presentIds) {
+    const present = snap.members.filter(m => presentIds.has(m.id));
+    if (present.length === 0) return snap.leader;
+    if (present.some(m => m.id === snap.leader)) return snap.leader;
+    return present.reduce((a, b) => (b.seq < a.seq ? b : a)).id;
+}
