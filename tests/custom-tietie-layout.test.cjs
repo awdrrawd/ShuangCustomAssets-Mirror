@@ -28,6 +28,12 @@ test("视觉中心按 X + 250 * Zoom 计算", () => {
     assert.equal(layout.frameCenterX({ X: 100, Y: 0, Zoom: 0.5 }), 225);
 });
 
+test("房间格子中心是 CharX + Space / 2", () => {
+    assert.equal(layout.slotCenterX(0, 5, 1000), 100);
+    assert.equal(layout.slotCenterX(0, 1, 1000), 250);
+    assert.equal(layout.slotCenterX(100, 3, 1000), 100 + 1000 / 6);
+});
+
 test("对齐点偏离脚底中心时反解位置", () => {
     const anchor = { X: 400, Y: 800, Zoom: 1 };
     const atChest = layout.frameOf(anchor, { dx: 0, dy: 0, zoom: 1, px: 250, py: 400 });

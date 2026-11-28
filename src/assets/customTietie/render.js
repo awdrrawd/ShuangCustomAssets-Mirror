@@ -12,7 +12,7 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
-import { frameOf, frameCenterX } from "./layout.mjs";
+import { frameOf, frameCenterX, slotCenterX } from "./layout.mjs";
 import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
@@ -171,9 +171,15 @@ function applyFrame(C, args) {
     // 跨行时组中心只按第一排计算；第二排成员不参与 X/Y/Zoom 的锚点
     const firstRow = recent.filter(([, p]) => Math.abs(p.Y - firstY) <= 1);
     const basis = firstRow.length ? firstRow : recent;
+    const slotCount = typeof ChatRoomCharacterViewCharacterCount === "number"
+        ? ChatRoomCharacterViewCharacterCount
+        : 1;
+    const viewWidth = typeof ChatRoomCharacterViewWidth === "number"
+        ? ChatRoomCharacterViewWidth
+        : 1000;
     const anchor = {
-        // 中线是视觉中心，不是画布左上角；单人行差 250 * Zoom
-        X: basis.reduce((s, [, p]) => s + frameCenterX(p), 0) / basis.length,
+        // 中线是格子中心，不是画布左上角/画布中心
+        X: basis.reduce((s, [, p]) => s + slotCenterX(p.X, slotCount, viewWidth), 0) / basis.length,
         Y: firstY,
         Zoom: basis.reduce((s, [, p]) => s + p.Zoom, 0) / basis.length,
     };

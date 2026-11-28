@@ -35,4 +35,10 @@ export function frameCenterX(frame) {
     return frame.X + SPRITE_CX * frame.Zoom;
 }
 
+/** BC 房间格子的中心 X：CharX + Space / 2（不是角色画布中心） */
+export function slotCenterX(charX, charCount, viewWidth = 1000) {
+    const space = charCount >= 2 ? viewWidth / Math.min(charCount, 5) : viewWidth / 2;
+    return charX + space / 2;
+}
+
 
