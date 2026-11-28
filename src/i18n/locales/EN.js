@@ -373,7 +373,7 @@ export default {
     "customTietie.announce_create": "{0} created a cuddle group",
     "customTietie.announce_join": "{0} joined a cuddle group",
     "customTietie.announce_leave": "{0} left a cuddle group",
-    "customTietie.err_full": "This group is full (10)",
+    "customTietie.err_full": "This group is full ({0})",
     "customTietie.err_gone": "This group no longer exists",
     "customTietie.hint_edit": "Drag or scroll to adjust; sync on confirm",
     "customTietie.scale": "Scale",

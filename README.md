@@ -190,7 +190,12 @@ npm run serve
 
 ### 部署到 Cloudflare Pages
 
-使用 wrangler 部署到 CF Pages：
+同一个 `dist` 有两个通道，可按需分别发布：
+
+| 通道 | `--branch` | 访问地址 | 对应 loader |
+| --- | --- | --- | --- |
+| Beta | `test` | `https://test.shuang-custom-assets.pages.dev` | `loader.beta.user.js` |
+| 正式服 | `master`（项目生产分支） | `https://shuang-custom-assets.pages.dev` | `loader.user.js` |
 
 ```bash
 # 安装 wrangler（如果还没安装）
@@ -199,19 +204,22 @@ npm install -g wrangler
 # 登录 Cloudflare
 wrangler login
 
-# 部署到 Cloudflare Pages（项目名：shuang-custom-assets）
-wrangler pages deploy dist --project-name=shuang-custom-assets
+# 只更新 Beta：正式服完全不动
+wrangler pages deploy dist --project-name=shuang-custom-assets --branch=test
+
+# 正式服 + Beta 一起更新（先 Beta 后正式服，正式服失败时 Beta 不会落后）
+wrangler pages deploy dist --project-name=shuang-custom-assets --branch=test
+wrangler pages deploy dist --project-name=shuang-custom-assets --branch=master
 ```
 
-部署后会得到类似这样的 URL：
-- `https://shuang-custom-assets.pages.dev/shuang-assets.js`
-
-更新 `loader.user.js` 中的 `SCRIPT_URL` 指向新地址即可。
+两次部署互不影响：`--branch=test` 只移动 `test.shuang-custom-assets.pages.dev` 别名，`--branch=master` 只更新生产域名。本地 `deploy.sh`（已 gitignore）封装了上面的组合：`bash deploy.sh` 两通道全发、`bash deploy.sh beta` 只发 Beta、`bash deploy.sh prod` 只发正式服。
 
 > 代码快速更新
-npm run build
-wrangler pages deploy dist --project-name=shuang-custom-assets
-netlify deploy --prod
+> ```bash
+> npm run build
+> bash deploy.sh        # Beta + 正式服；只发 Beta 用 bash deploy.sh beta
+> netlify deploy --prod
+> ```
 
 ### 添加新道具
 

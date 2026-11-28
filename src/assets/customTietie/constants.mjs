@@ -1,12 +1,12 @@
 /**
  * 《自定义贴贴》常量（纯常量源，供打包与 Node 单测共用）
- * 与设计文档 doc/custom-tietie-design.md 对齐：一个道具只属于一个组，最多 10 人。
+ * 一个道具只属于一个组，最多 20 人。
  */
 
 export const TIETIE_ASSET_NAME = "自定义贴贴";
 export const TIETIE_GROUP = "ItemMisc";
 export const TIETIE_PROPERTY_KEY = "SCTGroup";
-export const TIETIE_MAX_MEMBERS = 10;
+export const TIETIE_MAX_MEMBERS = 20;
 
 /** 对齐点默认值：角色画布 (250, 1000) = 底部中心，与 BC 原生 DrawCharacter 锚点一致 */
 export const TIETIE_DEFAULT_PIVOT = Object.freeze({ px: 250, py: 1000 });

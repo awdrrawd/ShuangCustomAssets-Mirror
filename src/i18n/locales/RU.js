@@ -373,7 +373,7 @@ export default {
     "customTietie.announce_create": "{0} создал(а) группу обнимашек",
     "customTietie.announce_join": "{0} присоединился(ась) к группе обнимашек",
     "customTietie.announce_leave": "{0} вышел(ла) из группы обнимашек",
-    "customTietie.err_full": "Группа заполнена (10)",
+    "customTietie.err_full": "Группа заполнена ({0})",
     "customTietie.err_gone": "Этой группы больше нет",
     "customTietie.hint_edit": "Тяните/крутите колесо; синхронизация после подтверждения",
     "customTietie.scale": "Масштаб",
