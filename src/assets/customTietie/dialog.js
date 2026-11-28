@@ -19,6 +19,8 @@ import {
 
 const P = TIETIE_PANEL;
 const ROWS_PER_PAGE = 5;
+/** 成员列表每页 10 行：10 × 36px = 360，正好放进内容区（CONTENT_Y 450 ~ 页脚 820） */
+const MEMBER_ROWS_PER_PAGE = 10;
 
 /**
  * BC 的 MainCanvas 是 textAlign="center"，DrawTextFit 的 X 是文字中心而不是左边界。
@@ -38,7 +40,8 @@ const PIVOTS = [
     { key: "pivot_head", px: 250, py: 260 },
 ];
 
-const ui = { view: "root", groups: [], candidates: [], message: "", page: 0, selected: null };
+/** page 用于加入/拉人/管理列表；groupPage 独立，返回编辑页后仍停在第 2 页成员上 */
+const ui = { view: "root", groups: [], candidates: [], message: "", page: 0, groupPage: 0, selected: null };
 
 /** 待提交的编辑：{ item, owner }，owner 在退出时可能已取不到，先缓存 */
 let pendingEdit = null;
@@ -65,6 +68,7 @@ export function resetTietieUi() {
     ui.candidates = [];
     ui.message = "";
     ui.page = 0;
+    ui.groupPage = 0;
     ui.selected = null;
 }
 
@@ -83,6 +87,7 @@ export function openTietieDialog(item) {
     ui.candidates = [];
     ui.message = "";
     ui.page = 0;
+    ui.groupPage = 0;
     ui.selected = null;
     // 重登/换房后自己那份可能落后：向同组问一次最新快照
     if (own) requestGroupSync();
@@ -170,6 +175,11 @@ function absentMembers(own) {
     return own.members
         .filter(m => !present.has(Number(m.id)))
         .sort((a, b) => a.order - b.order || a.id - b.id);
+}
+
+/** 组员按绘制顺序排列（成员列表与点击命中共用同一顺序） */
+function orderedMembers(own) {
+    return [...own.members].sort((a, b) => a.order - b.order || a.id - b.id);
 }
 
 // ============================== 卡片外观 ==============================
@@ -277,7 +287,7 @@ const PLUS_X = P.x + 570;
 const STEP_W = 80;
 const VALUE_W = 160;
 const rowY = (i) => CONTENT_Y + i * 54;
-/** 成员列表行：10 人也必须塞进页脚以上 */
+/** 成员列表行：10 行/页，正好塞进页脚以上 */
 const groupRowY = (i) => CONTENT_Y + i * 36;
 
 // ============================== 绘制 ==============================
@@ -317,9 +327,9 @@ function drawJoinView() {
     if (ui.groups.length === 0) {
         DrawTextFit(t("customTietie.no_groups"), CX, CONTENT_Y + 30, P.w - 80, "Gray", "Black");
     }
-    const start = ui.page * ROWS_PER_PAGE;
-    ui.groups.slice(start, start + ROWS_PER_PAGE).forEach(drawJoinRow);
-    drawPager();
+    const view = paginate(ui.groups, ui.page, ROWS_PER_PAGE);
+    view.items.forEach(drawJoinRow);
+    drawPager(view.pages, view.page);
     drawPillButton(P.x + 40, FOOTER_Y, 180, 56, t("customTietie.back"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
 }
 
@@ -335,11 +345,30 @@ function drawJoinRow(g, i) {
     drawTextAt(`${m.members.length}/${TIETIE_MAX_MEMBERS}`, x + w - 16, y + 24, ACCENT, 24, "right");
 }
 
-function drawPager() {
-    const pages = Math.max(1, Math.ceil(ui.groups.length / ROWS_PER_PAGE));
-    DrawTextFit(`${ui.page + 1}/${pages}`, CX, FOOTER_Y + 28, 120, "rgba(205, 215, 225, 0.9)", "Black");
-    if (ui.page > 0) drawPillButton(P.x + P.w - 180, FOOTER_Y, 56, 56, "◀", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
-    if (ui.page < pages - 1) drawPillButton(P.x + P.w - 100, FOOTER_Y, 56, 56, "▶", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
+/** 页码越界（成员被踢/组解散）时夹回最后一页，避免进入空白页 */
+function paginate(list, page, perPage) {
+    const pages = Math.max(1, Math.ceil(list.length / perPage));
+    const current = Math.min(Math.max(0, page), pages - 1);
+    return { pages, page: current, items: list.slice(current * perPage, current * perPage + perPage) };
+}
+
+/** 右下角 ◀ ▶ 翻页（加入/拉人/管理/成员列表共用位置） */
+function drawPagerArrows(pages, page) {
+    if (page > 0) drawPillButton(P.x + P.w - 180, FOOTER_Y, 56, 56, "◀", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
+    if (page < pages - 1) drawPillButton(P.x + P.w - 100, FOOTER_Y, 56, 56, "▶", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
+}
+
+function drawPager(pages, page) {
+    if (pages <= 1) return;
+    DrawTextFit(`${page + 1}/${pages}`, CX, FOOTER_Y + 28, 120, "rgba(205, 215, 225, 0.9)", "Black");
+    drawPagerArrows(pages, page);
+}
+
+/** 返回点击后的页码；没点翻页返回 null */
+function clickPager(pages, page) {
+    if (page > 0 && clickButton(P.x + P.w - 180, FOOTER_Y, 56, 56)) return page - 1;
+    if (page < pages - 1 && clickButton(P.x + P.w - 100, FOOTER_Y, 56, 56)) return page + 1;
+    return null;
 }
 
 function drawGroupView(own) {
@@ -347,21 +376,27 @@ function drawGroupView(own) {
     DrawTextFit(own.name, CX, TITLE_Y, P.w - 300, "White", "Black");
     drawCountBadge(`${own.members.length}/${TIETIE_MAX_MEMBERS}`);
     DrawTextFit(t("customTietie.hint_group"), CX, SUB_Y, P.w - 120, "rgba(205, 215, 225, 0.9)", "Black");
-    const members = [...own.members].sort((a, b) => a.order - b.order || a.id - b.id);
-    members.slice(0, TIETIE_MAX_MEMBERS).forEach((m, i) => drawMemberRow(m, i, own));
+    const view = paginate(orderedMembers(own), ui.groupPage, MEMBER_ROWS_PER_PAGE);
+    view.items.forEach((m, i) => drawMemberRow(m, i, view.page * MEMBER_ROWS_PER_PAGE + i + 1, own));
     drawPillButton(P.x + 30, FOOTER_Y, 140, 56, t("customTietie.manage"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
-    drawPillButton(CX - 202, FOOTER_Y, 200, 56, t("customTietie.leave"), PINK, PINK_HOVER, "#2A0713");
-    drawPillButton(CX + 22, FOOTER_Y, 180, 56, t("customTietie.pull"), ACCENT, ACCENT_HOVER, DARK_TEXT);
+    drawPillButton(CX - 202, FOOTER_Y, 180, 56, t("customTietie.leave"), PINK, PINK_HOVER, "#2A0713");
+    // 拉人按钮收窄，给右下角的页码/翻页箭头让位（页码画在拉人与箭头之间）
+    drawPillButton(CX + 22, FOOTER_Y, 130, 56, t("customTietie.pull"), ACCENT, ACCENT_HOVER, DARK_TEXT);
+    if (view.pages > 1) {
+        // 页码夹在「拉人」按钮与 ◀ ▶ 箭头之间，宽度只够 "1/2"
+        DrawTextFit(`${view.page + 1}/${view.pages}`, P.x + P.w - 204, FOOTER_Y + 29, 38, "rgba(205, 215, 225, 0.9)", "Black");
+        drawPagerArrows(view.pages, view.page);
+    }
 }
 
-function drawMemberRow(m, i, own) {
+function drawMemberRow(m, row, number, own) {
     const x = P.x + 30;
-    const y = groupRowY(i);
+    const y = groupRowY(row);
     const w = P.w - 60;
     const leader = m.id === own.leader;
     drawCard(x, y, w, 32);
     fillRoundRect(x + 6, y + 5, 22, 22, 11, leader ? GOLD : "rgba(255, 255, 255, 0.14)");
-    DrawTextFit(String(i + 1), x + 17, y + 17, 18, leader ? "#231800" : "#FFFFFF");
+    DrawTextFit(String(number), x + 17, y + 17, 18, leader ? "#231800" : "#FFFFFF");
     drawTextAt(memberName(m.id), x + 38, y + 17, "#FFFFFF", 24, "left", 240);
     drawTextAt(`#${m.id}`, x + 286, y + 17, "rgba(205, 215, 225, 0.70)", 19, "left", 100);
     let tagX = x + 400;
@@ -373,11 +408,12 @@ function drawManageView(own) {
     if (!own) { drawRootView(); return; }
     DrawTextFit(t("customTietie.manage_title"), CX, TITLE_Y, P.w - 40, "White", "Black");
     DrawTextFit(t("customTietie.manage_hint"), CX, SUB_Y, P.w - 80, "rgba(205, 215, 225, 0.9)", "Black");
-    const absent = absentMembers(own);
-    if (absent.length === 0) {
+    const absent = paginate(absentMembers(own), ui.page, MEMBER_ROWS_PER_PAGE);
+    if (absent.items.length === 0) {
         DrawTextFit(t("customTietie.manage_empty"), CX, CONTENT_Y + 30, P.w - 80, "Gray", "Black");
     }
-    absent.forEach(drawAbsentRow);
+    absent.items.forEach(drawAbsentRow);
+    drawPager(absent.pages, absent.page);
     drawPillButton(P.x + 40, FOOTER_Y, 180, 56, t("customTietie.back"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
 }
 
@@ -408,7 +444,9 @@ function drawPullView() {
     if (ui.candidates.length === 0) {
         DrawTextFit(t("customTietie.pull_empty"), CX, CONTENT_Y + 30, P.w - 80, "Gray", "Black");
     }
-    ui.candidates.slice(0, ROWS_PER_PAGE).forEach(drawCandidateRow);
+    const view = paginate(ui.candidates, ui.page, ROWS_PER_PAGE);
+    view.items.forEach(drawCandidateRow);
+    drawPager(view.pages, view.page);
     drawPillButton(P.x + 40, FOOTER_Y, 180, 56, t("customTietie.back"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
 }
 
@@ -515,38 +553,47 @@ function clickRootView(item) {
 }
 
 function clickJoinView(item) {
-    const start = ui.page * ROWS_PER_PAGE;
-    ui.groups.slice(start, start + ROWS_PER_PAGE).forEach((g, i) => {
+    const view = paginate(ui.groups, ui.page, ROWS_PER_PAGE);
+    view.items.forEach((g, i) => {
         if (clickButton(P.x + 30, CONTENT_Y + i * 54, P.w - 60, 48)) joinGroup(item, g.snap.gid);
     });
-    const pages = Math.max(1, Math.ceil(ui.groups.length / ROWS_PER_PAGE));
-    if (ui.page > 0 && clickButton(P.x + P.w - 180, FOOTER_Y, 56, 56)) ui.page -= 1;
-    if (ui.page < pages - 1 && clickButton(P.x + P.w - 100, FOOTER_Y, 56, 56)) ui.page += 1;
+    const nextPage = clickPager(view.pages, view.page);
+    if (nextPage !== null) { ui.page = nextPage; return; }
     if (clickButton(P.x + 40, FOOTER_Y, 180, 56)) { ui.view = "root"; ui.message = ""; }
 }
 
 function clickGroupView(item) {
     const own = readOwnSnapshot(ownItem() ?? item);
     if (!own) return;
-    const members = [...own.members].sort((a, b) => a.order - b.order || a.id - b.id);
-    members.slice(0, TIETIE_MAX_MEMBERS).forEach((m, i) => {
+    const view = paginate(orderedMembers(own), ui.groupPage, MEMBER_ROWS_PER_PAGE);
+    view.items.forEach((m, i) => {
         if (clickButton(P.x + 30, groupRowY(i), P.w - 60, 32)) {
             ui.selected = m.id;
             ui.view = "edit";
         }
     });
-    if (clickButton(P.x + 30, FOOTER_Y, 140, 56)) { ui.view = "manage"; ui.message = ""; return; }
-    if (clickButton(CX - 202, FOOTER_Y, 200, 56)) leaveGroup(item);
-    if (clickButton(CX + 22, FOOTER_Y, 180, 56)) { refreshCandidates(); ui.view = "pull"; ui.message = ""; }
+    if (clickButton(P.x + 30, FOOTER_Y, 140, 56)) { ui.page = 0; ui.view = "manage"; ui.message = ""; return; }
+    if (clickButton(CX - 202, FOOTER_Y, 180, 56)) { leaveGroup(item); return; }
+    if (clickButton(CX + 22, FOOTER_Y, 130, 56)) {
+        ui.page = 0;
+        refreshCandidates();
+        ui.view = "pull";
+        ui.message = "";
+        return;
+    }
+    const nextPage = clickPager(view.pages, view.page);
+    if (nextPage !== null) ui.groupPage = nextPage;
 }
 
 function clickManageView(item) {
     const own = readOwnSnapshot(ownItem() ?? item);
     if (!own) { ui.view = "root"; return; }
-    const absent = absentMembers(own);
-    absent.forEach((m, i) => {
+    const view = paginate(absentMembers(own), ui.page, MEMBER_ROWS_PER_PAGE);
+    view.items.forEach((m, i) => {
         if (clickButton(P.x + P.w - 160, groupRowY(i), 140, 32)) kickAbsentMember(item, m.id);
     });
+    const nextPage = clickPager(view.pages, view.page);
+    if (nextPage !== null) { ui.page = nextPage; return; }
     if (clickButton(P.x + 40, FOOTER_Y, 180, 56)) { ui.view = "group"; ui.message = ""; }
 }
 
@@ -567,9 +614,12 @@ function kickAbsentMember(item, targetId) {
 }
 
 function clickPullView(item) {
-    ui.candidates.slice(0, ROWS_PER_PAGE).forEach((C, i) => {
+    const view = paginate(ui.candidates, ui.page, ROWS_PER_PAGE);
+    view.items.forEach((C, i) => {
         if (clickButton(P.x + 30, CONTENT_Y + i * 54, P.w - 60, 48)) pullMember(item, Number(C.MemberNumber));
     });
+    const nextPage = clickPager(view.pages, view.page);
+    if (nextPage !== null) { ui.page = nextPage; return; }
     if (clickButton(P.x + 40, FOOTER_Y, 180, 56)) { ui.view = "group"; ui.message = ""; }
 }
 
@@ -578,7 +628,7 @@ function pullMember(item, targetId) {
     const own = readOwnSnapshot(mine);
     if (!own || !Number.isInteger(targetId)) return;
     const next = withMember(own, targetId, playerId());
-    if (!next) { ui.message = t("customTietie.err_full"); return; }
+    if (!next) { ui.message = t("customTietie.err_full", [TIETIE_MAX_MEMBERS]); return; }
     writeOwnSnapshot(mine, next, { broadcast: true });
     announce(t("customTietie.announce_pull", [memberName(myId()), memberName(targetId)]));
     refreshCandidates();
@@ -616,6 +666,7 @@ function createGroup(item) {
     clearTietieLeftMarker();
     writeOwnSnapshot(mine, createSnapshot(myId(), t("customTietie.default_group_name")), { broadcast: true });
     announce(t("customTietie.announce_create", [memberName(myId())]));
+    ui.groupPage = 0;
     ui.view = "group";
     ui.message = "";
 }
@@ -629,10 +680,11 @@ function joinGroup(item, gid) {
     const next = existing
         ? { ...target, v: target.v + 1, ts: Date.now(), by: playerId() }
         : withMember(target, myId(), playerId());
-    if (!next) { ui.message = t("customTietie.err_full"); return; }
+    if (!next) { ui.message = t("customTietie.err_full", [TIETIE_MAX_MEMBERS]); return; }
     clearTietieLeftMarker();
     writeOwnSnapshot(mine, next, { broadcast: true });
     announce(t("customTietie.announce_join", [memberName(myId())]));
+    ui.groupPage = 0;
     ui.view = "group";
     ui.message = "";
 }

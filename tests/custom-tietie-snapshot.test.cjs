@@ -72,9 +72,12 @@ test("withMember 递增版本、分配 seq/order，重复与满员返回 null", 
     assert.equal(s.members[1].seq, 1);
     assert.equal(s.members[1].order, 1);
     assert.equal(snap.withMember(s, 2, 3), null, "已存在");
-    for (let id = 3; id <= 10; id++) s = snap.withMember(s, id, 1);
-    assert.equal(s.members.length, 10);
-    assert.equal(snap.withMember(s, 11, 1), null, "满员");
+    for (let id = 3; id <= 20; id++) s = snap.withMember(s, id, 1);
+    assert.equal(s.members.length, 20);
+    assert.equal(snap.withMember(s, 21, 1), null, "满员");
+    // 20 人的快照必须还在 parseSnapshot 的 6000 字符上限内，且能完整还原
+    const roundTrip = snap.parseSnapshot(snap.serializeSnapshot(s));
+    assert.equal(roundTrip.members.length, 20, "20 人快照序列化后仍可解析");
 });
 
 test("withoutMember 只能删自己，组长退出后顺位，删空返回 null", () => {

@@ -373,7 +373,7 @@ export default {
     "customTietie.announce_create": "{0} hat eine Kuschel-Gruppe erstellt",
     "customTietie.announce_join": "{0} ist einer Kuschel-Gruppe beigetreten",
     "customTietie.announce_leave": "{0} hat eine Kuschel-Gruppe verlassen",
-    "customTietie.err_full": "Diese Gruppe ist voll (10)",
+    "customTietie.err_full": "Diese Gruppe ist voll ({0})",
     "customTietie.err_gone": "Diese Gruppe existiert nicht mehr",
     "customTietie.hint_edit": "Ziehen/Scrollen = anpassen; Sync nach Bestätigung",
     "customTietie.scale": "Skalierung",

@@ -373,7 +373,7 @@ export default {
     "customTietie.announce_create": "{0} 创建了贴贴组",
     "customTietie.announce_join": "{0} 加入了贴贴组",
     "customTietie.announce_leave": "{0} 退出了贴贴组",
-    "customTietie.err_full": "这个组已满（10 人）",
+    "customTietie.err_full": "这个组已满（{0} 人）",
     "customTietie.err_gone": "这个组已经不存在了",
     "customTietie.hint_edit": "拖动/滚轮调整；确认后同步",
     "customTietie.scale": "缩放",
