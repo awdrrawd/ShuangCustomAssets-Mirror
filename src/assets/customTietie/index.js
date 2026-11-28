@@ -3,10 +3,12 @@
  * 渲染（画框重叠/顺序）在 P2 接入，见 doc/custom-tietie-design.md。
  */
 import { AssetManager } from "@sugarch/bc-asset-manager";
+import { HookManager } from "@sugarch/bc-mod-hook-manager";
 import { t } from "../../i18n/index.js";
 import { BADGE_IMAGE_URL } from "../constants.js";
 import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY } from "./constants.js";
 import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi } from "./dialog.js";
+import { setupTietieRender } from "./render.js";
 
 const asset = {
     Name: TIETIE_ASSET_NAME,
@@ -57,6 +59,7 @@ const extended = {
 
 export default function register() {
     AssetManager.addAssetWithConfig(TIETIE_GROUP, asset, { translation, extended, noMirror: true });
+    setupTietieRender(HookManager);
 
     const preview = `Assets/Female3DCG/${TIETIE_GROUP}/Preview/${TIETIE_ASSET_NAME}.png`;
     AssetManager.addImageMapping({ [preview]: BADGE_IMAGE_URL });
