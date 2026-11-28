@@ -174,9 +174,23 @@ function applyFrame(C, args) {
     const viewWidth = typeof ChatRoomCharacterViewWidth === "number"
         ? ChatRoomCharacterViewWidth
         : 1000;
+    // 按 Y 分行，X 取组员最多的一排。只按第一排会被远端单人拖到屏幕外，
+    // 全员平均又会被拉到画面中央；多数排更接近组员实际聚集的位置。
+    const rows = [];
+    for (const entry of recent) {
+        const y = entry[1].Y;
+        let row = rows.find(r => Math.abs(r.Y - y) <= 1);
+        if (!row) {
+            row = { Y: y, entries: [] };
+            rows.push(row);
+        }
+        row.entries.push(entry);
+    }
+    rows.sort((a, b) => a.Y - b.Y);
+    const anchorRow = rows.reduce((best, row) => (row.entries.length > best.entries.length ? row : best), rows[0]);
     const anchor = {
-        // X 取当前页所有组员格子中心平均；只按第一排会把另一排拖出屏幕
-        X: recent.reduce((s, [, p]) => s + slotCenterX(p.X, slotCount, viewWidth), 0) / recent.length,
+        X: anchorRow.entries.reduce((s, [, p]) => s + slotCenterX(p.X, slotCount, viewWidth), 0)
+            / anchorRow.entries.length,
         Y: firstY,
         Zoom: recent.reduce((s, [, p]) => s + p.Zoom, 0) / recent.length,
     };
