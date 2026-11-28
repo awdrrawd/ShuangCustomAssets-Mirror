@@ -37,6 +37,8 @@ let previewShiftLock = null;
 let previewIds = new Set();
 let previewNames = new Set();
 let wardrobeHidden = false;
+/** 房间绘制时暂存的原生角色名（用于把它钉回槽位而不是跟着贴贴位移） */
+let nameCapture = null;
 
 /** 衣柜屏幕的角色预览画在独立 DOM canvas 上，直接隐藏这些 canvas，避免和主画布预览叠加 */
 function syncWardrobePreviewVisibility() {
@@ -201,13 +203,34 @@ export function setupTietieRender(hooks) {
     // 组预览再画一份，调整 dx 时会看到两个重叠/错位的自己。
     // 高优先级：必须比其他 mod 的 DrawCharacter 钩子先执行，否则它们会先把原生小人画出来
     hooks.hookFunction("DrawCharacter", 1000, (args, next) => {
-        if (!previewActive || previewDrawLock) return next(args);
-        if (typeof CurrentScreen === "undefined" || CurrentScreen !== "Appearance") return next(args);
-        if (typeof DialogFocusItem === "undefined" || DialogFocusItem?.Asset?.Name !== TIETIE_ASSET_NAME) return next(args);
-        // 不只是原生选中角色：任何 mod 在预览里重复画组员也压掉，只保留我们这一份
-        if (typeof CharacterAppearanceSelection !== "undefined" && args[0] === CharacterAppearanceSelection) return;
-        const id = Number(args[0]?.MemberNumber);
-        if (Number.isInteger(id) && previewIds.has(id)) return;
+        // 外观/衣柜预览：压掉原生/其他 mod 对组员的重复绘制
+        if (previewActive && !previewDrawLock
+            && CurrentScreen === "Appearance"
+            && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME) {
+            if (typeof CharacterAppearanceSelection !== "undefined" && args[0] === CharacterAppearanceSelection) return;
+            const id = Number(args[0]?.MemberNumber);
+            if (Number.isInteger(id) && previewIds.has(id)) return;
+        }
+
+        // 房间：贴贴组员的 name 标签不能跟着 dx/dy/zoom 走。
+        // 原生 DrawCharacter 会用改写后的坐标画名字；这里拦截名字文本，
+        // 等角色画完后用「改写前的槽位坐标」补画。
+        const C = args[0];
+        const node = frameModel?.byMember.get(Number(C?.MemberNumber));
+        if (!previewDrawLock && CurrentScreen === "ChatRoom" && node) {
+            const natural = { X: args[1], Y: args[2], Zoom: args[3] };
+            const capture = { C, drawArgs: args, name: null };
+            nameCapture = capture;
+            let ret;
+            try { ret = next(args); }
+            finally { nameCapture = null; }
+            if (capture.name) {
+                const { text, color, offsetY } = capture.name;
+                DrawText(text, natural.X + 255 * natural.Zoom,
+                    natural.Y + 980 * natural.Zoom + offsetY, color, "Black");
+            }
+            return ret;
+        }
         return next(args);
     });
 
@@ -244,6 +267,20 @@ export function setupTietieRender(hooks) {
     }
     if (typeof globalThis.DrawText === "function") {
         hooks.hookFunction("DrawText", 1000, (args, next) => {
+            if (nameCapture?.C) {
+                const nickname = typeof CharacterNickname === "function"
+                    ? CharacterNickname(nameCapture.C)
+                    : (nameCapture.C.Nickname || nameCapture.C.Name);
+                if (nickname && String(args[0]) === nickname) {
+                    const shifted = nameCapture.drawArgs;
+                    nameCapture.name = {
+                        text: String(args[0]),
+                        color: args[3],
+                        offsetY: args[2] - shifted[2] - 980 * shifted[3],
+                    };
+                    return;
+                }
+            }
             if (previewActive && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME
                 && previewNames.has(String(args[0]))) return;
             return next(args);
