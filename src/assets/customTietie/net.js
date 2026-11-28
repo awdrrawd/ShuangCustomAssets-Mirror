@@ -12,7 +12,7 @@ import { TIETIE_MSG_GROUP, TIETIE_MSG_SYNC } from "./constants.js";
 import { parseSnapshot, findMember } from "./snapshot.mjs";
 import {
     readOwnSnapshot, writeOwnSnapshot, broadcastSnapshot, requestGroupSync, ownItem,
-    playerItem, adoptLatestRoomSnapshot
+    playerItem, adoptLatestRoomSnapshot, pruneLostMembers, prunePlayerSnapshot
 } from "./group.js";
 
 function isNewer(a, b) {
@@ -26,7 +26,7 @@ function onSnapshotMessage(data) {
     const me = Number(Player?.MemberNumber);
     if (!Number.isInteger(sender) || !me) return;
     const payload = Array.isArray(data?.Dictionary) ? data.Dictionary[0] : null;
-    const snap = parseSnapshot(payload);
+    const snap = pruneLostMembers(parseSnapshot(payload));
     if (!snap || !findMember(snap, me)) return;
     // 只写「玩家自己身上」的道具。对话框可能在编辑别人的贴贴，
     // 不能把快照写进对方的道具里（那会变成替对方改数据）。
@@ -69,8 +69,8 @@ function scheduleRoomAdopt() {
     if (now - lastAdoptAt < 800) return;
     lastAdoptAt = now;
     setTimeout(() => {
-        try { adoptLatestRoomSnapshot(playerItem()); }
-        catch (e) { Logger.warn("[Tietie] 采纳房间快照失败:", e); }
+        try { adoptLatestRoomSnapshot(playerItem()); } catch (e) { Logger.warn("[Tietie] 采纳房间快照失败:", e); }
+        try { prunePlayerSnapshot(); } catch (e) { Logger.warn("[Tietie] 清理失联成员失败:", e); }
     }, 80);
 }
 
@@ -89,6 +89,7 @@ export function setupTietieNet(hooks) {
         const ret = next(args);
         setTimeout(() => {
             try { adoptLatestRoomSnapshot(playerItem()); } catch (e) { Logger.warn("[Tietie] 采纳房间快照失败:", e); }
+            try { prunePlayerSnapshot(); } catch (e) { Logger.warn("[Tietie] 清理失联成员失败:", e); }
             try { requestGroupSync(); } catch (e) { Logger.warn("[Tietie] 同步请求失败:", e); }
         }, 800);
         return ret;

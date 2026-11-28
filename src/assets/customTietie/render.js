@@ -12,7 +12,7 @@
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
 import { frameOf } from "./layout.mjs";
-import { scanRoomGroups, leaderOf } from "./group.js";
+import { scanRoomGroups, leaderOf, characterWearsTietie } from "./group.js";
 
 const PAGE_SIZE = 10;
 const ANCHOR_TTL_MS = 400;
@@ -33,6 +33,8 @@ function buildFrameModel() {
     for (const { snap } of scanRoomGroups()) {
         const nodes = [];
         for (const C of roomCharacters) {
+            // 快照里可能还留着已经摘掉道具的人：未佩戴就不能参与定位/重叠
+            if (!characterWearsTietie(C)) continue;
             const id = Number(C.MemberNumber);
             const member = findMember(snap, id);
             if (member) nodes.push(member);

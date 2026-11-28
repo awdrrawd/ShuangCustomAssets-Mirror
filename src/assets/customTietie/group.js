@@ -40,10 +40,10 @@ export function readOwnSnapshot(item) {
     return parseSnapshot(item?.Property?.[TIETIE_PROPERTY_KEY]);
 }
 
-/** 广播自己那份快照（Hidden，即时通道；target 为定向发送对象） */
-export function broadcastSnapshot(target) {
+/** 广播自己那份快照（Hidden，即时通道；target 为定向发送对象，source 可指定道具） */
+export function broadcastSnapshot(target, source = null) {
     if (typeof ServerSend !== "function") return;
-    const snap = readOwnSnapshot(ownItem());
+    const snap = readOwnSnapshot(source ?? ownItem());
     if (!snap) return;
     const msg = {
         Content: TIETIE_MSG_GROUP,
@@ -129,6 +129,52 @@ export function playerItem() {
     const C = typeof Player !== "undefined" ? Player : null;
     return C?.Appearance?.find(i => i?.Asset?.Name === TIETIE_ASSET_NAME
         && i.Asset?.Group?.Name === TIETIE_GROUP) ?? null;
+}
+
+/** 角色当前是否真的戴着本道具（渲染/成员有效性判断都用它） */
+export function characterWearsTietie(C) {
+    return !!C?.Appearance?.some(i => i?.Asset?.Name === TIETIE_ASSET_NAME
+        && i.Asset?.Group?.Name === TIETIE_GROUP);
+}
+
+/**
+ * 把「人在房间里、但已经把道具摘了」的成员从快照里剔除。
+ * 不在房间的成员保留（可能只是离线/换房）；返回同一对象表示没有变化。
+ */
+export function pruneLostMembers(snap) {
+    if (!snap) return null;
+    if (typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom()) return snap;
+    const list = typeof ChatRoomCharacter === "undefined" ? null : ChatRoomCharacter;
+    if (!Array.isArray(list)) return snap;
+    const members = snap.members.filter((m) => {
+        const C = list.find(c => Number(c.MemberNumber) === m.id);
+        return !C || characterWearsTietie(C); // 不在场保留；在场必须还戴着
+    });
+    if (members.length === snap.members.length) return snap;
+    if (members.length === 0) return null;
+    const leader = members.some(m => m.id === snap.leader) ? snap.leader : members[0].id;
+    return {
+        ...snap,
+        v: snap.v + 1,
+        ts: Date.now(),
+        by: Number(typeof Player !== "undefined" ? Player?.MemberNumber : 0) || snap.by,
+        leader,
+        members,
+    };
+}
+
+/** 剔除自己道具里已经摘掉道具的成员；有变化时写回并广播 */
+export function prunePlayerSnapshot() {
+    const item = playerItem();
+    if (!item) return false;
+    const mine = readOwnSnapshot(item);
+    const pruned = pruneLostMembers(mine);
+    if (pruned === mine) return false;
+    writeOwnSnapshot(item, pruned, { owner: typeof Player !== "undefined" ? Player : null });
+    if (pruned) broadcastSnapshot(undefined, item);
+    const removed = pruned ? mine.members.length - pruned.members.length : mine.members.length;
+    Logger.info(`[Tietie] 已移除 ${removed} 名已摘道具的成员`);
+    return true;
 }
 
 /**

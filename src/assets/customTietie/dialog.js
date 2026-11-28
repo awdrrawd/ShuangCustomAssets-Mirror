@@ -11,7 +11,7 @@ import {
     createSnapshot, readOwnSnapshot, writeOwnSnapshot, writeOwnSnapshotDebounced,
     scanRoomGroups, snapshotOfCharacter, findMember, withMember, withoutMember, latestSnapshot,
     updateMember, moveMember, announce, ownItem, requestGroupSync,
-    playerItem, adoptLatestRoomSnapshot
+    playerItem, adoptLatestRoomSnapshot, pruneLostMembers, prunePlayerSnapshot
 } from "./group.js";
 
 const P = TIETIE_PANEL;
@@ -49,6 +49,11 @@ export function resetTietieUi() {
 export function openTietieDialog(item) {
     // 先把自己这份补齐：对方可能是不会回 Hidden 广播的客户端，或自己之前落后了
     adoptLatestRoomSnapshot(playerItem());
+    prunePlayerSnapshot();
+    // 当前对话框如果是别人的道具，也把它里面已经摘掉道具的成员剔掉
+    const beforePrune = readOwnSnapshot(item);
+    const afterPrune = pruneLostMembers(beforePrune);
+    if (afterPrune !== beforePrune) writeOwnSnapshot(item, afterPrune, { broadcast: true });
     const own = readOwnSnapshot(item);
     ui.view = own && findMember(own, myId()) ? "group" : "root";
     ui.groups = [];
