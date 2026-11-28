@@ -39,6 +39,9 @@ let previewNames = new Set();
 let wardrobeHidden = false;
 /** 房间绘制时暂存的原生角色名（用于把它钉回槽位而不是跟着贴贴位移） */
 let nameCapture = null;
+/** 整帧绘制完再统一补名字，避免第一排名字被第二排背景/家具盖住 */
+let nameQueue = null;
+let nameQueueActive = false;
 
 /** 衣柜屏幕的角色预览画在独立 DOM canvas 上，直接隐藏这些 canvas，避免和主画布预览叠加 */
 function syncWardrobePreviewVisibility() {
@@ -227,13 +230,38 @@ export function setupTietieRender(hooks) {
             finally { nameCapture = null; }
             if (capture.name) {
                 const { text, color, offsetY } = capture.name;
-                DrawText(text, natural.X + 255 * natural.Zoom,
-                    natural.Y + 980 * natural.Zoom + offsetY, color, "Black");
+                const draw = {
+                    text,
+                    x: natural.X + 255 * natural.Zoom,
+                    y: natural.Y + 980 * natural.Zoom + offsetY,
+                    color,
+                };
+                if (nameQueueActive && nameQueue) nameQueue.push(draw);
+                else DrawText(draw.text, draw.x, draw.y, draw.color, "Black");
             }
             return ret;
         }
         return next(args);
     });
+
+    // 名字必须在整帧角色视图（含第二排背景/家具）画完之后再补，否则第一排名字会被盖住
+    if (typeof globalThis.ChatRoomCharacterViewDraw === "function") {
+        hooks.hookFunction("ChatRoomCharacterViewDraw", 1000, (args, next) => {
+            const prevQueue = nameQueue;
+            const prevActive = nameQueueActive;
+            nameQueue = [];
+            nameQueueActive = true;
+            let ret;
+            try { ret = next(args); }
+            finally {
+                nameQueueActive = prevActive;
+                const pending = nameQueue;
+                nameQueue = prevQueue;
+                for (const item of pending) DrawText(item.text, item.x, item.y, item.color, "Black");
+            }
+            return ret;
+        });
+    }
 
     hooks.hookFunction("DrawImageEx", 1000, (args, next) => {
         const [source, destCanvas] = args;
