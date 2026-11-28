@@ -115,7 +115,7 @@ function reorder(list, model) {
             model.byMember.get(Number(a.MemberNumber)).member,
             model.byMember.get(Number(b.MemberNumber)).member
         ));
-        const insertAt = blockInsertIndex(leaderIdx, block.length, rest.length, PAGE_SIZE, ROW_SIZE);
+        const insertAt = blockInsertIndex(leaderIdx, block.length, rest.length + block.length, PAGE_SIZE, ROW_SIZE);
         out = [...rest.slice(0, insertAt), ...block, ...rest.slice(insertAt)];
     }
     return out;
@@ -161,7 +161,8 @@ function applyFrame(C, args) {
     if (!recent.length) return;
     const anchor = {
         X: recent.reduce((s, p) => s + p.X, 0) / recent.length,
-        Y: recent.reduce((s, p) => s + p.Y, 0) / recent.length,
+        // 人多了会跨两排：锚点固定在「第一排」的 Y，避免落到两排之间的屏幕中心
+        Y: Math.min(...recent.map(p => p.Y)),
         Zoom: recent.reduce((s, p) => s + p.Zoom, 0) / recent.length,
     };
     // 组内成员的视觉中心对齐「第一排中心」，不再以组长槽位为锚点
