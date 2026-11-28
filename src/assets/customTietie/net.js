@@ -8,11 +8,11 @@
  * 收到较新快照且自己也在成员里 → 采纳并写回自己那份（不转发，避免广播风暴）。
  */
 import { Logger } from "../../lib/utils.js";
-import { TIETIE_MSG_GROUP, TIETIE_MSG_SYNC } from "./constants.js";
+import { TIETIE_MSG_GROUP, TIETIE_MSG_SYNC, TIETIE_MSG_LEAVE } from "./constants.js";
 import { parseSnapshot, findMember } from "./snapshot.mjs";
 import {
     readOwnSnapshot, writeOwnSnapshot, broadcastSnapshot, requestGroupSync, ownItem,
-    playerItem, adoptLatestRoomSnapshot, prunePlayerSnapshot, beginTietieRoomGrace
+    playerItem, adoptLatestRoomSnapshot, prunePlayerSnapshot, beginTietieRoomGrace, withoutMember
 } from "./group.js";
 
 function isNewer(a, b) {
@@ -77,15 +77,41 @@ function scheduleRoomAdopt() {
     }, 80);
 }
 
+/** 主动摘除道具的即时退出通知：直接在本地道具上移除并顺位，立刻更新面板 */
+function onLeaveMessage(data) {
+    const payload = Array.isArray(data?.Dictionary) ? data.Dictionary[0] : null;
+    const gid = typeof payload?.gid === "string" ? payload.gid : null;
+    const leaver = Number(payload?.id);
+    const sender = Number(data?.Sender);
+    const me = Number(Player?.MemberNumber);
+    if (!gid || !Number.isInteger(leaver) || leaver !== sender || !me || leaver === me) return;
+    const mineItem = playerItem();
+    const mine = readOwnSnapshot(mineItem);
+    if (!mine || mine.gid !== gid || !findMember(mine, leaver)) return;
+    const next = withoutMember(mine, leaver);
+    if (!next) return;
+    writeOwnSnapshot(mineItem, next, { owner: Player });
+    broadcastSnapshot(undefined, mineItem);
+    Logger.info(`[Tietie] 成员 #${leaver} 已摘道具，立即更新组`);
+}
+
 export function setupTietieNet(hooks) {
     hooks.hookFunction("ChatRoomMessage", 0, (args, next) => {
         const data = args[0];
         try {
             if (data?.Type === "Hidden" && data.Content === TIETIE_MSG_GROUP) onSnapshotMessage(data);
             else if (data?.Type === "Hidden" && data.Content === TIETIE_MSG_SYNC) onSyncMessage(data);
+            else if (data?.Type === "Hidden" && data.Content === TIETIE_MSG_LEAVE) onLeaveMessage(data);
         } catch (e) { Logger.warn("[Tietie] 处理即时消息失败:", e); }
         return next(args);
     });
+
+    // 兜底轮询：即使对方客户端没广播外观更新，也能在约 1 秒内发现摘除/换组并顺位
+    setInterval(() => {
+        try {
+            if (Number(Player?.MemberNumber) > 0) prunePlayerSnapshot();
+        } catch (e) { Logger.warn("[Tietie] 定时清理失败:", e); }
+    }, 1000);
 
     // 进房/重连后向同组询问一次最新快照（延迟一点，等 ChatRoomCharacter 就绪）
     hooks.hookFunction("ChatRoomSync", 10, (args, next) => {

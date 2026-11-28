@@ -14,6 +14,8 @@ export const TIETIE_DEFAULT_PIVOT = Object.freeze({ px: 250, py: 1000 });
 /** 组快照消息（P2 即时通道用） */
 export const TIETIE_MSG_GROUP = "SCT_Group";
 export const TIETIE_MSG_SYNC = "SCT_GroupSync";
+/** 主动摘掉道具时的即时退出通知（只含 gid + 退出者） */
+export const TIETIE_MSG_LEAVE = "SCT_Leave";
 
 /** 道具对话框面板区域（右侧画布，避开原生 UI；纵向与「自定义贴图」一致，360~890） */
 export const TIETIE_PANEL = Object.freeze({ x: 1120, y: 330, w: 760, h: 560 });

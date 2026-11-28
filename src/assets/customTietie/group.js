@@ -4,7 +4,7 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { syncItemToServer } from "../serverSync.js";
-import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY, TIETIE_MSG_GROUP, TIETIE_MSG_SYNC } from "./constants.js";
+import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY, TIETIE_MSG_GROUP, TIETIE_MSG_SYNC, TIETIE_MSG_LEAVE } from "./constants.js";
 import { parseSnapshot, serializeSnapshot, findMember, latestSnapshot } from "./snapshot.mjs";
 
 export {
@@ -159,6 +159,16 @@ export function noteTietieRemoved(C, item) {
     try {
         localStorage.setItem(LEFT_KEY, JSON.stringify({ member: me, gid: snap.gid, at: Date.now() }));
     } catch { /* localStorage 不可用时只影响自动恢复 */ }
+    // 即时通知同组：先尽量减少“摘了但面板还要等宽限”的延迟
+    if (typeof ServerSend === "function") {
+        try {
+            ServerSend("ChatRoomChat", {
+                Content: TIETIE_MSG_LEAVE,
+                Type: "Hidden",
+                Dictionary: [{ gid: snap.gid, id: me }],
+            });
+        } catch { /* 不在房间/未连接时忽略 */ }
+    }
 }
 
 export function clearTietieLeftMarker() {
@@ -189,6 +199,7 @@ export function pruneLostMembers(snap) {
         if (!C) { invalidSince.delete(m.id); return true; } // 不在场：保留
         if (characterInGroup(C, snap.gid)) { invalidSince.delete(m.id); return true; }
         if (roomGrace) return true; // 登录/进房窗口内先保留
+        if (m.id === snap.leader) return false; // 组长摘掉/换组：立即顺位，不再等
         const since = invalidSince.get(m.id) ?? now;
         invalidSince.set(m.id, since);
         return now - since < INVALID_GRACE_MS; // 给拉人/同步留出传播时间
