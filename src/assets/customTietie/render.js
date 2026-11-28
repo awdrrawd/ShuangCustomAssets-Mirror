@@ -243,11 +243,27 @@ function drawCrossPageMembers(gid, members) {
 }
 
 /**
+ * R134 的 ChatRoomViews 在脚本加载时把 ChatRoomCharacterViewDraw 的原始函数
+ * 存进对象属性；只 hook 全局函数不会影响 ChatRoomActiveView.Draw()。这里在
+ * 每帧 UpdateDisplay（视图 Draw 之前）把对象属性重新指向 hook 后的全局函数。
+ */
+function bindCharacterViewDraw() {
+    const views = globalThis.ChatRoomViews;
+    const view = views?.Character;
+    const draw = globalThis.ChatRoomCharacterViewDraw;
+    if (!view || typeof draw !== "function") return;
+    if (view.Draw !== draw) view.Draw = draw;
+    const active = globalThis.ChatRoomActiveView;
+    if (active && active === view && active.Draw !== draw) active.Draw = draw;
+}
+
+/**
  * 安装渲染 hook（由 index.js 的 register 调用一次）
  * @param {any} hooks HookManager
  */
 export function setupTietieRender(hooks) {
     hooks.hookFunction("ChatRoomUpdateDisplay", 10, (args, next) => {
+        bindCharacterViewDraw();
         if (typeof ChatRoomCharacterViewIsActive !== "function" || !ChatRoomCharacterViewIsActive()) {
             return next(args);
         }
