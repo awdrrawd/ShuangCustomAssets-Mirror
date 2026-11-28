@@ -35,6 +35,7 @@ let previewDrawLock = false;
 let previewShiftLock = null;
 /** 预览中的成员 id：外观界面里这些角色的其他绘制来源统一压掉，避免重影 */
 let previewIds = new Set();
+let previewNames = new Set();
 let wardrobeHidden = false;
 
 /** 衣柜屏幕的角色预览画在独立 DOM canvas 上，直接隐藏这些 canvas，避免和主画布预览叠加 */
@@ -45,12 +46,12 @@ function syncWardrobePreviewVisibility() {
         && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME;
     if (want === wardrobeHidden) return;
     wardrobeHidden = want;
-    const ids = ["wardrobe-main-canvas", "wardrobe-side-canvas"];
+    const ids = ["wardrobe-main-canvas", "wardrobe-side-canvas", "wardrobe-slot-grid"];
     for (const id of ids) {
         const el = document.getElementById(id);
         if (el) el.style.visibility = want ? "hidden" : "";
     }
-    for (const el of document.querySelectorAll('[id^="wardrobe-slot-canvas-"]')) {
+    for (const el of document.querySelectorAll('[id^="wardrobe-slot-canvas-"], [id^="wardrobe-slot-cell-"]')) {
         el.style.visibility = want ? "hidden" : "";
     }
     if (!want && typeof WardrobeInvalidateCanvasCache === "function") {
@@ -226,6 +227,23 @@ export function setupTietieRender(hooks) {
         args[4] = opts;
         return next(args);
     });
+
+    // 预览里不需要原生的身体区域网格、性奋条和角色名下标签；它们不在角色 canvas 里，
+    // DrawImageEx 拦不到，单独在绘制函数层跳过。
+    for (const name of ["DrawArousalMeter", "DrawAssetGroupZone"]) {
+        if (typeof globalThis[name] !== "function") continue;
+        hooks.hookFunction(name, 1000, (args, next) => {
+            if (previewActive && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME) return;
+            return next(args);
+        });
+    }
+    if (typeof globalThis.DrawText === "function") {
+        hooks.hookFunction("DrawText", 1000, (args, next) => {
+            if (previewActive && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME
+                && previewNames.has(String(args[0]))) return;
+            return next(args);
+        });
+    }
 }
 
 function appearanceAnchor(selected) {
@@ -268,10 +286,16 @@ function buildPreviewLayout(item) {
 }
 
 /** 打开道具时先判断是否需要接管外观预览（组内至少 2 人在场且佩戴） */
+function updatePreviewSets(layout) {
+    const present = previewActive ? layout?.present ?? [] : [];
+    previewIds = new Set(present.map(p => Number(p.C.MemberNumber)));
+    previewNames = new Set(present.map(p => p.C.Nickname || p.C.Name).filter(Boolean));
+}
+
 export function refreshTietiePreviewActive(item) {
     const layout = buildPreviewLayout(item);
     previewActive = !!layout?.frames;
-    previewIds = new Set(previewActive ? layout.present.map(p => Number(p.C.MemberNumber)) : []);
+    updatePreviewSets(layout);
     syncWardrobePreviewVisibility();
     return previewActive;
 }
@@ -281,6 +305,7 @@ export function setTietiePreviewActive(active) {
     if (!previewActive) {
         previewShiftLock = null;
         previewIds = new Set();
+        previewNames = new Set();
     }
     syncWardrobePreviewVisibility();
 }
@@ -338,7 +363,7 @@ export function drawTietiePreview(item, focusId = 0) {
     const layout = buildPreviewLayout(item);
     const wasActive = previewActive;
     previewActive = !!layout?.frames;
-    previewIds = new Set(previewActive ? layout.present.map(p => Number(p.C.MemberNumber)) : []);
+    updatePreviewSets(layout);
     syncWardrobePreviewVisibility();
     if (!previewActive) {
         // 刚有人摘道具/离场：本帧原生小人已被抑制，补画当前角色，避免闪空
