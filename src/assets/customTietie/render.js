@@ -4,7 +4,7 @@
  * 三件事：
  *  1. ChatRoomUpdateDisplay：组员连续成块，块内按 order 排；新成员追加在块尾
  *  2. DrawCharacter（房间绘制循环内）：按「组锚点 + 成员帧参数」改写 X/Y/Zoom
- *  3. ChatRoomCharacterViewDraw：当前页已有组员时，把另一页的组员补画过来
+ *  3. ChatRoomCharacterViewDraw：当前页已有组员时，按组序补画另一页缺员（不带名字）
  *  4. DrawImageEx：成员开了 mirror/invert 时翻转角色贴图
  *
  * 锚点取组内当前页成员当帧的自然绘制坐标；成员可能在本帧更晚才画到，所以锚点
@@ -22,6 +22,10 @@ const ANCHOR_TTL_MS = 400;
 const naturalByGid = new Map();
 /** gid -> {anchor, shiftX}：本帧组锚点与整组居中偏移，供跨页补画复用 */
 const frameTransformByGid = new Map();
+/** gid -> {before, after, firstId, lastId}：本页缺员在原生组员之前/之后补画 */
+let crossPagePlans = new Map();
+/** 补画缺失组员时暂时压掉名字，且不让 applyFrame 再改写补画坐标 */
+let suppressRoomNames = false;
 /** 本帧模型：{groups: Map<gid,{leaderId}>, byMember: Map<id,{gid,member,leaderId}>} */
 let frameModel = null;
 let roomCharacters = [];
@@ -188,25 +192,40 @@ function applyFrame(C, args) {
 }
 
 /**
- * 把不在当前页的组员补画到当前页；只有当前页本来就有组员时才补，
- * 整组都在另一页就保持原样。原生成员已由 applyFrame 摆好，不重复画。
+ * 本页缺员计划：只有当前页已有组员时才补画。组块连续，所以缺员要么全在
+ * 可见组员之前（当前页是后 10 人），要么全在之后（当前页是前 10 人）。
  */
-function drawMissingGroupMembers() {
-    if (!frameModel?.groups.size || typeof DrawCharacter !== "function") return;
-    if (!Array.isArray(ChatRoomCharacterDrawlist)) return;
+function buildCrossPagePlans() {
+    crossPagePlans = new Map();
+    if (!frameModel?.groups.size || !Array.isArray(ChatRoomCharacterDrawlist)) return;
     // /focus 或单人渲染有意的过滤不该被补画绕过
     if (typeof ChatRoomPlayerIsInDrawFocus === "function" && ChatRoomPlayerIsInDrawFocus()) return;
     if (typeof ChatRoomCharacterViewCharacterCountTotal === "number"
         && ChatRoomCharacterViewCharacterCountTotal <= 1) return;
     const visible = new Set(ChatRoomCharacterDrawlist.map(C => Number(C.MemberNumber)));
     for (const [gid, group] of frameModel.groups) {
-        const hasVisible = group.members.some(m => visible.has(m.id));
-        if (!hasVisible) continue;
+        const visibleMembers = group.members.filter(m => visible.has(m.id)).sort(sameOrder);
+        if (!visibleMembers.length) continue;
         const missing = group.members.filter(m => !visible.has(m.id)).sort(sameOrder);
         if (!missing.length) continue;
-        const transform = frameTransformByGid.get(gid);
-        if (!transform) continue;
-        for (const member of missing) {
+        const first = visibleMembers[0];
+        const last = visibleMembers[visibleMembers.length - 1];
+        const before = missing.filter(m => sameOrder(m, first) < 0);
+        const after = missing.filter(m => sameOrder(m, last) > 0);
+        if (!before.length && !after.length) continue;
+        crossPagePlans.set(gid, { before, after, firstId: first.id, lastId: last.id });
+    }
+}
+
+/** 按组锚点补画缺失成员；不画名字，也不让 applyFrame 再次改写坐标 */
+function drawCrossPageMembers(gid, members) {
+    if (!members?.length || typeof DrawCharacter !== "function") return;
+    const transform = frameTransformByGid.get(gid);
+    if (!transform) return;
+    const prevSuppress = suppressRoomNames;
+    suppressRoomNames = true;
+    try {
+        for (const member of members) {
             const C = roomCharacters.find(c => Number(c.MemberNumber) === member.id);
             if (!C) continue;
             try {
@@ -218,6 +237,8 @@ function drawMissingGroupMembers() {
                 Logger.warn("[Tietie] 跨页补画失败:", e);
             }
         }
+    } finally {
+        suppressRoomNames = prevSuppress;
     }
 }
 
@@ -255,8 +276,17 @@ export function setupTietieRender(hooks) {
 
     hooks.progressiveHook("DrawCharacter", 1).inside("ChatRoomCharacterViewLoopCharacters")
         .inject((args) => {
-            try { applyFrame(args[0], args); }
-            catch (e) { Logger.warn("[Tietie] 定位失败:", e); }
+            if (suppressRoomNames) return; // 跨页补画自己：不再应用组锚点
+            try {
+                applyFrame(args[0], args);
+                // 缺员在组内 order 更靠前：画在本页第一个组员之下
+                const C = args[0];
+                const node = frameModel?.byMember.get(Number(C?.MemberNumber));
+                const plan = node ? crossPagePlans.get(node.gid) : null;
+                if (plan && Number(C.MemberNumber) === plan.firstId && plan.before.length) {
+                    drawCrossPageMembers(node.gid, plan.before);
+                }
+            } catch (e) { Logger.warn("[Tietie] 定位失败:", e); }
         });
 
     // 外观预览：接管当前选中角色的原生绘制。否则原生小人会留在 (660,90)，
@@ -278,6 +308,11 @@ export function setupTietieRender(hooks) {
         const C = args[0];
         const node = frameModel?.byMember.get(Number(C?.MemberNumber));
         if (!previewDrawLock && CurrentScreen === "ChatRoom" && node) {
+            // 跨页补画：只走原生身体，DrawText 会统一丢掉补画中的文字
+            if (suppressRoomNames) return next(args);
+
+            const plan = crossPagePlans.get(node.gid);
+            const memberId = Number(C.MemberNumber);
             const natural = { X: args[1], Y: args[2], Zoom: args[3] };
             const capture = { C, drawArgs: args, name: null };
             nameCapture = capture;
@@ -295,6 +330,9 @@ export function setupTietieRender(hooks) {
                 if (nameQueueActive && nameQueue) nameQueue.push(draw);
                 else DrawText(draw.text, draw.x, draw.y, draw.color, "Black");
             }
+            if (plan && memberId === plan.lastId && plan.after.length) {
+                drawCrossPageMembers(node.gid, plan.after);
+            }
             return ret;
         }
         return next(args);
@@ -309,8 +347,8 @@ export function setupTietieRender(hooks) {
             nameQueueActive = true;
             let ret;
             try {
+                buildCrossPagePlans();
                 ret = next(args);
-                drawMissingGroupMembers();
             } finally {
                 nameQueueActive = prevActive;
                 const pending = nameQueue;
@@ -354,6 +392,8 @@ export function setupTietieRender(hooks) {
     }
     if (typeof globalThis.DrawText === "function") {
         hooks.hookFunction("DrawText", 1000, (args, next) => {
+            // 跨页补画只画身体，名字/其他文字都不画
+            if (suppressRoomNames) return;
             if (nameCapture?.C) {
                 const nickname = typeof CharacterNickname === "function"
                     ? CharacterNickname(nameCapture.C)
