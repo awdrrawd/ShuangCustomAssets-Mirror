@@ -6,7 +6,7 @@ import { AssetManager } from "@sugarch/bc-asset-manager";
 import { HookManager } from "@sugarch/bc-mod-hook-manager";
 import { t } from "../../i18n/index.js";
 import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY } from "./constants.js";
-import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi } from "./dialog.js";
+import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi, handleTietieExitButton } from "./dialog.js";
 import { setupTietieRender } from "./render.js";
 import { setupTietieNet } from "./net.js";
 
@@ -57,8 +57,11 @@ const extended = {
             if (isTietieFocus()) drawTietieDialog(DialogFocusItem);
         },
         Click: (_data, originalFunction) => {
-            if (isTietieFocus()) { clickTietieDialog(DialogFocusItem); return; }
+            // 子页面先把右上角退出改成「返回上一级」；组页/首页交给 originalFunction()
+            // 走 NoArch.Click 的 DialogLeaveFocusItem，否则整个道具对话框关不掉。
+            if (isTietieFocus() && handleTietieExitButton()) return;
             originalFunction();
+            if (isTietieFocus()) clickTietieDialog(DialogFocusItem);
         },
         Exit: () => resetTietieUi(),
     },

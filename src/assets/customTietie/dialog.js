@@ -72,6 +72,90 @@ function clickButton(x, y, w, h) {
     return typeof MouseIn === "function" && MouseIn(x, y, w, h);
 }
 
+// ============================== 卡片外观 ==============================
+
+const PANEL_BG = "rgba(12, 16, 26, 0.78)";
+const PANEL_BORDER = "rgba(255, 255, 255, 0.16)";
+const CARD_BG = "rgba(255, 255, 255, 0.07)";
+const CARD_HOVER = "rgba(77, 208, 225, 0.24)";
+const CARD_BORDER = "rgba(255, 255, 255, 0.10)";
+const NEUTRAL = "rgba(255, 255, 255, 0.12)";
+const NEUTRAL_HOVER = "rgba(255, 255, 255, 0.24)";
+const ACCENT = "#4DD0E1";
+const ACCENT_HOVER = "#80DEEA";
+const GOLD = "#FFC857";
+const PINK = "#F06292";
+const PINK_HOVER = "#F48FB1";
+const DARK_TEXT = "#10222A";
+
+function fillRoundRect(x, y, w, h, r, fill, stroke = null) {
+    const ctx = MainCanvas;
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + w - rr, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+    ctx.lineTo(x + w, y + h - rr);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    ctx.lineTo(x + rr, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+    ctx.lineTo(x, y + rr);
+    ctx.quadraticCurveTo(x, y, x + rr, y);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = stroke;
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
+/** 左/右对齐文字（Canvas 默认 textAlign=center，列表行需要左对齐才像列表） */
+function drawTextAt(text, x, y, color, size, align = "left", maxWidth = 0) {
+    const ctx = MainCanvas;
+    ctx.save();
+    ctx.font = CommonGetFont(String(size));
+    ctx.textAlign = align;
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y, maxWidth || undefined);
+    ctx.restore();
+}
+
+function drawCard(x, y, w, h) {
+    const over = MouseIn(x, y, w, h);
+    fillRoundRect(x, y, w, h, 9, over ? CARD_HOVER : CARD_BG, over ? ACCENT : CARD_BORDER);
+}
+
+function drawPillButton(x, y, w, h, label, base, hover, textColor = DARK_TEXT, active = false) {
+    const over = MouseIn(x, y, w, h);
+    const fill = active ? ACCENT : over ? hover : base;
+    fillRoundRect(x, y, w, h, h / 2, fill, "rgba(0, 0, 0, 0.35)");
+    DrawTextFit(label, x + w / 2, y + h / 2 + 1, w - 24, active ? DARK_TEXT : textColor);
+}
+
+function drawTag(label, x, y, color) {
+    const w = label.length > 2 ? 76 : 58;
+    fillRoundRect(x, y + 6, w, 20, 10, color);
+    DrawTextFit(label, x + w / 2, y + 17, w - 10, "#161006");
+    return w + 6;
+}
+
+function drawCountBadge(text) {
+    const x = P.x + P.w - 138;
+    const y = P.y + 16;
+    fillRoundRect(x, y, 108, 32, 16, "rgba(77, 208, 225, 0.16)", "rgba(77, 208, 225, 0.60)");
+    DrawTextFit(text, x + 54, y + 17, 88, ACCENT);
+}
+
+function drawPanel() {
+    fillRoundRect(P.x, P.y, P.w, P.h, 20, PANEL_BG, PANEL_BORDER);
+    fillRoundRect(P.x + 14, P.y + 18, 4, P.h - 36, 2, "rgba(77, 208, 225, 0.35)");
+}
+
 function refreshGroupList() {
     ui.groups = scanRoomGroups().filter(g => !findMember(g.snap, myId()));
 }
@@ -96,6 +180,7 @@ export function drawTietieDialog(item) {
     const own = readOwnSnapshot(item);
     if ((ui.view === "group" || ui.view === "edit") && !(own && findMember(own, myId()))) ui.view = "root";
     if (ui.view === "edit" && !(own && findMember(own, ui.selected))) ui.view = "group";
+    drawPanel();
     // 标题由各视图自己画：join/pull/group/edit 用当前上下文（组名、成员名）占同一行，
     // 避免再叠一层「自定义贴贴」标题。
     if (ui.view === "join") drawJoinView();
@@ -108,9 +193,9 @@ export function drawTietieDialog(item) {
 
 function drawRootView() {
     DrawTextFit(t("customTietie.title"), CX, TITLE_Y, P.w - 40, "White", "Black");
-    DrawButton(P.x + 60, CONTENT_Y, 300, 90, t("customTietie.create"), "White");
-    DrawButton(P.x + 400, CONTENT_Y, 300, 90, t("customTietie.join"), "White");
-    DrawTextFit(t("customTietie.hint_root"), CX, CONTENT_Y + 170, P.w - 80, "Gray", "Black");
+    drawPillButton(P.x + 60, CONTENT_Y, 300, 80, t("customTietie.create"), ACCENT, ACCENT_HOVER, DARK_TEXT);
+    drawPillButton(P.x + 400, CONTENT_Y, 300, 80, t("customTietie.join"), GOLD, "#FFD98A", "#231800");
+    DrawTextFit(t("customTietie.hint_root"), CX, CONTENT_Y + 170, P.w - 80, "rgba(205, 215, 225, 0.9)", "Black");
 }
 
 function drawJoinView() {
@@ -119,36 +204,54 @@ function drawJoinView() {
         DrawTextFit(t("customTietie.no_groups"), CX, CONTENT_Y + 30, P.w - 80, "Gray", "Black");
     }
     const start = ui.page * ROWS_PER_PAGE;
-    ui.groups.slice(start, start + ROWS_PER_PAGE).forEach((g, i) => {
-        const m = g.snap;
-        const label = `${m.name} · ${m.members.length}/${TIETIE_MAX_MEMBERS} · ${t("customTietie.leader")} ${memberName(m.leader)}`;
-        DrawButton(P.x + 40, CONTENT_Y + i * 54, P.w - 80, 48, label, "White");
-    });
+    ui.groups.slice(start, start + ROWS_PER_PAGE).forEach(drawJoinRow);
     drawPager();
-    DrawButton(P.x + 40, FOOTER_Y, 180, 60, t("customTietie.back"), "White");
+    drawPillButton(P.x + 40, FOOTER_Y, 180, 56, t("customTietie.back"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
+}
+
+function drawJoinRow(g, i) {
+    const m = g.snap;
+    const x = P.x + 30;
+    const y = CONTENT_Y + i * 54;
+    const w = P.w - 60;
+    drawCard(x, y, w, 48);
+    drawTextAt(m.name, x + 16, y + 24, "#FFFFFF", 26, "left", 260);
+    drawTextAt(`${t("customTietie.leader")} ${memberName(m.leader)}`,
+        x + 300, y + 24, "rgba(205, 215, 225, 0.8)", 20, "left", 260);
+    drawTextAt(`${m.members.length}/${TIETIE_MAX_MEMBERS}`, x + w - 16, y + 24, ACCENT, 24, "right");
 }
 
 function drawPager() {
     const pages = Math.max(1, Math.ceil(ui.groups.length / ROWS_PER_PAGE));
-    DrawTextFit(`${ui.page + 1}/${pages}`, CX, FOOTER_Y + 30, 120, "Gray", "Black");
-    if (ui.page > 0) DrawButton(P.x + P.w - 240, FOOTER_Y, 90, 60, "◀", "White");
-    if (ui.page < pages - 1) DrawButton(P.x + P.w - 130, FOOTER_Y, 90, 60, "▶", "White");
+    DrawTextFit(`${ui.page + 1}/${pages}`, CX, FOOTER_Y + 28, 120, "rgba(205, 215, 225, 0.9)", "Black");
+    if (ui.page > 0) drawPillButton(P.x + P.w - 180, FOOTER_Y, 56, 56, "◀", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
+    if (ui.page < pages - 1) drawPillButton(P.x + P.w - 100, FOOTER_Y, 56, 56, "▶", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
 }
 
 function drawGroupView(own) {
     if (!own) { drawRootView(); return; }
-    const header = `${own.name} · ${own.members.length}/${TIETIE_MAX_MEMBERS}`;
-    DrawTextFit(header, CX, TITLE_Y, P.w - 40, "White", "Black");
+    DrawTextFit(own.name, CX, TITLE_Y, P.w - 300, "White", "Black");
+    drawCountBadge(`${own.members.length}/${TIETIE_MAX_MEMBERS}`);
+    DrawTextFit(t("customTietie.hint_group"), CX, SUB_Y, P.w - 120, "rgba(205, 215, 225, 0.9)", "Black");
     const members = [...own.members].sort((a, b) => a.order - b.order || a.id - b.id);
-    members.slice(0, TIETIE_MAX_MEMBERS).forEach((m, i) => {
-        const tags = [m.id === own.leader ? t("customTietie.leader_tag") : "", m.id === myId() ? t("customTietie.me_tag") : ""]
-            .filter(Boolean).join(" ");
-        DrawButton(P.x + 40, groupRowY(i), P.w - 80, 32,
-            `${i + 1}. ${memberName(m.id)}  #${m.id} ${tags}`, "White");
-    });
-    DrawTextFit(t("customTietie.hint_group"), CX, SUB_Y, P.w - 80, "Gray", "Black");
-    DrawButton(CX - 202, FOOTER_Y, 200, 60, t("customTietie.leave"), "Pink");
-    DrawButton(CX + 22, FOOTER_Y, 180, 60, t("customTietie.pull"), "White");
+    members.slice(0, TIETIE_MAX_MEMBERS).forEach((m, i) => drawMemberRow(m, i, own));
+    drawPillButton(CX - 202, FOOTER_Y, 200, 56, t("customTietie.leave"), PINK, PINK_HOVER, "#2A0713");
+    drawPillButton(CX + 22, FOOTER_Y, 180, 56, t("customTietie.pull"), ACCENT, ACCENT_HOVER, DARK_TEXT);
+}
+
+function drawMemberRow(m, i, own) {
+    const x = P.x + 30;
+    const y = groupRowY(i);
+    const w = P.w - 60;
+    const leader = m.id === own.leader;
+    drawCard(x, y, w, 32);
+    fillRoundRect(x + 6, y + 5, 22, 22, 11, leader ? GOLD : "rgba(255, 255, 255, 0.14)");
+    DrawTextFit(String(i + 1), x + 17, y + 17, 18, leader ? "#231800" : "#FFFFFF");
+    drawTextAt(memberName(m.id), x + 38, y + 17, "#FFFFFF", 24, "left", 240);
+    drawTextAt(`#${m.id}`, x + 286, y + 17, "rgba(205, 215, 225, 0.70)", 19, "left", 100);
+    let tagX = x + 400;
+    if (leader) tagX += drawTag(t("customTietie.leader"), tagX, y, GOLD);
+    if (m.id === myId()) drawTag(t("customTietie.me_tag").replace(/[（）()]/g, ""), tagX, y, "#FF8AA8");
 }
 
 function refreshCandidates() {
@@ -166,10 +269,18 @@ function drawPullView() {
     if (ui.candidates.length === 0) {
         DrawTextFit(t("customTietie.pull_empty"), CX, CONTENT_Y + 30, P.w - 80, "Gray", "Black");
     }
-    ui.candidates.slice(0, ROWS_PER_PAGE).forEach((C, i) => {
-        DrawButton(P.x + 40, CONTENT_Y + i * 54, P.w - 80, 48, `${C.Nickname || C.Name || "#" + C.MemberNumber}  #${C.MemberNumber}`, "White");
-    });
-    DrawButton(P.x + 40, FOOTER_Y, 180, 60, t("customTietie.back"), "White");
+    ui.candidates.slice(0, ROWS_PER_PAGE).forEach(drawCandidateRow);
+    drawPillButton(P.x + 40, FOOTER_Y, 180, 56, t("customTietie.back"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
+}
+
+function drawCandidateRow(C, i) {
+    const x = P.x + 30;
+    const y = CONTENT_Y + i * 54;
+    const w = P.w - 60;
+    drawCard(x, y, w, 48);
+    drawTextAt(C.Nickname || C.Name || `#${C.MemberNumber}`, x + 16, y + 24, "#FFFFFF", 26, "left", 280);
+    drawTextAt(`#${C.MemberNumber}`, x + 320, y + 24, "rgba(205, 215, 225, 0.70)", 20, "left", 140);
+    drawTextAt(t("customTietie.pull"), x + w - 16, y + 24, ACCENT, 22, "right");
 }
 
 function drawEditView(own) {
@@ -183,39 +294,59 @@ function drawEditView(own) {
     drawOrderRow(3, own, m);
     drawPivotRow(4, m);
     drawMirrorRow(5, m);
-    DrawButton(CX - 110, FOOTER_Y, 220, 60, t("customTietie.back_list"), "White");
+    drawPillButton(CX - 110, FOOTER_Y, 220, 56, t("customTietie.back_list"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
 }
 
 function drawNumberRow(row, label, value) {
     DrawTextFit(label, LABEL_X, rowY(row), 140, "White", "Black");
-    DrawButton(MINUS_X, rowY(row) - 20, STEP_W, 40, "−", "White");
+    drawPillButton(MINUS_X, rowY(row) - 20, STEP_W, 40, "−", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
     DrawTextFit(String(value), VALUE_X, rowY(row), VALUE_W, "White", "Black");
-    DrawButton(PLUS_X, rowY(row) - 20, STEP_W, 40, "+", "White");
+    drawPillButton(PLUS_X, rowY(row) - 20, STEP_W, 40, "+", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
 }
 
 function drawOrderRow(row, own, m) {
     const n = own.members.length;
     DrawTextFit(t("customTietie.order"), LABEL_X, rowY(row), 140, "White", "Black");
-    DrawButton(MINUS_X, rowY(row) - 20, STEP_W, 40, "▲", "White");
+    drawPillButton(MINUS_X, rowY(row) - 20, STEP_W, 40, "▲", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
     DrawTextFit(`${m.order + 1}/${n}`, VALUE_X, rowY(row), VALUE_W, "White", "Black");
-    DrawButton(PLUS_X, rowY(row) - 20, STEP_W, 40, "▼", "White");
+    drawPillButton(PLUS_X, rowY(row) - 20, STEP_W, 40, "▼", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
 }
 
 function drawPivotRow(row, m) {
     DrawTextFit(t("customTietie.pivot"), LABEL_X, rowY(row), 140, "White", "Black");
     PIVOTS.forEach((p, i) => {
         const active = m.px === p.px && m.py === p.py;
-        DrawButton(MINUS_X + i * 128, rowY(row) - 20, 104, 40, t(`customTietie.${p.key}`), active ? "Gray" : "White");
+        drawPillButton(MINUS_X + i * 128, rowY(row) - 20, 104, 40, t(`customTietie.${p.key}`),
+            NEUTRAL, NEUTRAL_HOVER, "#FFFFFF", active);
     });
 }
 
 function drawMirrorRow(row, m) {
     DrawTextFit(t("customTietie.mirror"), LABEL_X, rowY(row), 140, "White", "Black");
-    DrawButton(MINUS_X, rowY(row) - 20, 104, 40, "⇔", m.mirror ? "Gray" : "White");
-    DrawButton(MINUS_X + 128, rowY(row) - 20, 104, 40, "⇕", m.invert ? "Gray" : "White");
+    drawPillButton(MINUS_X, rowY(row) - 20, 104, 40, "⇔", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF", m.mirror);
+    drawPillButton(MINUS_X + 128, rowY(row) - 20, 104, 40, "⇕", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF", m.invert);
 }
 
 // ============================== 点击 ==============================
+
+/**
+ * 右上角退出按钮（1885,25）在子页面改为返回上一级。
+ * 返回 false 时交给 NoArch.Click 的默认逻辑，真正关闭道具对话框。
+ */
+export function handleTietieExitButton() {
+    if (typeof MouseIn !== "function" || !MouseIn(1885, 25, 90, 90)) return false;
+    if (ui.view === "join") {
+        ui.view = "root";
+        ui.message = "";
+        return true;
+    }
+    if (ui.view === "pull" || ui.view === "edit") {
+        ui.view = "group";
+        ui.message = "";
+        return true;
+    }
+    return false;
+}
 
 export function clickTietieDialog(item) {
     if (ui.view === "join") return clickJoinView(item);
@@ -226,19 +357,19 @@ export function clickTietieDialog(item) {
 }
 
 function clickRootView(item) {
-    if (clickButton(P.x + 60, CONTENT_Y, 300, 90)) return createGroup(item);
-    if (clickButton(P.x + 400, CONTENT_Y, 300, 90)) { refreshGroupList(); ui.view = "join"; ui.page = 0; return; }
+    if (clickButton(P.x + 60, CONTENT_Y, 300, 80)) return createGroup(item);
+    if (clickButton(P.x + 400, CONTENT_Y, 300, 80)) { refreshGroupList(); ui.view = "join"; ui.page = 0; return; }
 }
 
 function clickJoinView(item) {
     const start = ui.page * ROWS_PER_PAGE;
     ui.groups.slice(start, start + ROWS_PER_PAGE).forEach((g, i) => {
-        if (clickButton(P.x + 40, CONTENT_Y + i * 54, P.w - 80, 48)) joinGroup(item, g.snap.gid);
+        if (clickButton(P.x + 30, CONTENT_Y + i * 54, P.w - 60, 48)) joinGroup(item, g.snap.gid);
     });
     const pages = Math.max(1, Math.ceil(ui.groups.length / ROWS_PER_PAGE));
-    if (ui.page > 0 && clickButton(P.x + P.w - 240, FOOTER_Y, 90, 60)) ui.page -= 1;
-    if (ui.page < pages - 1 && clickButton(P.x + P.w - 130, FOOTER_Y, 90, 60)) ui.page += 1;
-    if (clickButton(P.x + 40, FOOTER_Y, 180, 60)) { ui.view = "root"; ui.message = ""; }
+    if (ui.page > 0 && clickButton(P.x + P.w - 180, FOOTER_Y, 56, 56)) ui.page -= 1;
+    if (ui.page < pages - 1 && clickButton(P.x + P.w - 100, FOOTER_Y, 56, 56)) ui.page += 1;
+    if (clickButton(P.x + 40, FOOTER_Y, 180, 56)) { ui.view = "root"; ui.message = ""; }
 }
 
 function clickGroupView(item) {
@@ -246,20 +377,20 @@ function clickGroupView(item) {
     if (!own) return;
     const members = [...own.members].sort((a, b) => a.order - b.order || a.id - b.id);
     members.slice(0, TIETIE_MAX_MEMBERS).forEach((m, i) => {
-        if (clickButton(P.x + 40, groupRowY(i), P.w - 80, 32)) {
+        if (clickButton(P.x + 30, groupRowY(i), P.w - 60, 32)) {
             ui.selected = m.id;
             ui.view = "edit";
         }
     });
-    if (clickButton(CX - 202, FOOTER_Y, 200, 60)) leaveGroup(item);
-    if (clickButton(CX + 22, FOOTER_Y, 180, 60)) { refreshCandidates(); ui.view = "pull"; ui.message = ""; }
+    if (clickButton(CX - 202, FOOTER_Y, 200, 56)) leaveGroup(item);
+    if (clickButton(CX + 22, FOOTER_Y, 180, 56)) { refreshCandidates(); ui.view = "pull"; ui.message = ""; }
 }
 
 function clickPullView(item) {
     ui.candidates.slice(0, ROWS_PER_PAGE).forEach((C, i) => {
-        if (clickButton(P.x + 40, CONTENT_Y + i * 54, P.w - 80, 48)) pullMember(item, Number(C.MemberNumber));
+        if (clickButton(P.x + 30, CONTENT_Y + i * 54, P.w - 60, 48)) pullMember(item, Number(C.MemberNumber));
     });
-    if (clickButton(P.x + 40, FOOTER_Y, 180, 60)) { ui.view = "group"; ui.message = ""; }
+    if (clickButton(P.x + 40, FOOTER_Y, 180, 56)) { ui.view = "group"; ui.message = ""; }
 }
 
 function pullMember(item, targetId) {
@@ -278,7 +409,7 @@ function clickEditView(item) {
     const own = readOwnSnapshot(ownItem() ?? item);
     const m = own && findMember(own, ui.selected);
     if (!m) { ui.view = "group"; return; }
-    if (clickButton(CX - 110, FOOTER_Y, 220, 60)) { ui.view = "group"; return; }
+    if (clickButton(CX - 110, FOOTER_Y, 220, 56)) { ui.view = "group"; return; }
 
     if (clickButton(MINUS_X, rowY(0) - 20, STEP_W, 40)) patchSelected(item, { dx: m.dx - 10 });
     if (clickButton(PLUS_X, rowY(0) - 20, STEP_W, 40)) patchSelected(item, { dx: m.dx + 10 });
