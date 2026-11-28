@@ -372,5 +372,14 @@ export default {
     "customTietie.announce_join": "{0} joined a cuddle group",
     "customTietie.announce_leave": "{0} left a cuddle group",
     "customTietie.err_full": "This group is full (10)",
-    "customTietie.err_gone": "This group no longer exists"
+    "customTietie.err_gone": "This group no longer exists",
+    "customTietie.hint_edit": "Anyone in the group can edit anyone; changes save automatically",
+    "customTietie.scale": "Scale",
+    "customTietie.order": "Order",
+    "customTietie.pivot": "Pivot",
+    "customTietie.pivot_feet": "Feet",
+    "customTietie.pivot_chest": "Chest",
+    "customTietie.pivot_head": "Head",
+    "customTietie.mirror": "Flip",
+    "customTietie.back_list": "Back to list"
 };

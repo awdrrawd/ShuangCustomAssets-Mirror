@@ -92,3 +92,31 @@ test("leaderOf 按在场成员顺位", () => {
     assert.equal(snap.leaderOf(s, new Set([2, 3])), 2, "组长不在场取 seq 最小");
     assert.equal(snap.leaderOf(s, new Set()), 1, "全不在场保留原组长");
 });
+
+test("updateMember 改任意成员并夹取脏值", () => {
+    let s = snap.createSnapshot(1, "g");
+    s = snap.withMember(s, 2, 2);
+    const next = snap.updateMember(s, 2, { dx: 99999, zoom: 0.01, mirror: true }, 1);
+    assert.equal(next.v, s.v + 1);
+    assert.equal(next.by, 1, "记录执行编辑的人");
+    const m2 = snap.findMember(next, 2);
+    assert.equal(m2.dx, 5000, "dx 夹到上限");
+    assert.equal(m2.zoom, 0.1, "zoom 夹到下限");
+    assert.equal(m2.mirror, true);
+    assert.equal(snap.findMember(next, 1).dx, 0, "其它成员不受影响");
+    assert.equal(snap.updateMember(s, 99, { dx: 1 }, 1), null, "不在组里的成员拒绝");
+});
+
+test("moveMember 交换相邻成员并重排 order", () => {
+    let s = snap.createSnapshot(1, "g");
+    s = snap.withMember(s, 2, 2);
+    s = snap.withMember(s, 3, 3);
+    const up = snap.moveMember(s, 3, -1, 1);
+    assert.deepEqual(up.members.map(m => m.id), [1, 3, 2]);
+    assert.deepEqual(up.members.map(m => m.order), [0, 1, 2]);
+    assert.equal(up.by, 1);
+    const down = snap.moveMember(s, 1, 1, 1);
+    assert.deepEqual(down.members.map(m => m.id), [2, 1, 3]);
+    assert.equal(snap.moveMember(s, 1, -1, 1), null, "越界返回 null");
+    assert.equal(snap.moveMember(s, 3, 1, 1), null, "越界返回 null");
+});

@@ -123,3 +123,30 @@ export function leaderOf(snap, presentIds) {
     if (present.some(m => m.id === snap.leader)) return snap.leader;
     return present.reduce((a, b) => (b.seq < a.seq ? b : a)).id;
 }
+
+/**
+ * 改某成员的帧参数（人人平等：任何成员都能改任何人）
+ * patch 走一遍 sanitize，脏值被夹回合法范围；版本 +1
+ */
+export function updateMember(snap, id, patch, byId) {
+    if (!snap) return null;
+    const idx = snap.members.findIndex(m => m.id === id);
+    if (idx < 0) return null;
+    const merged = sanitizeMember({ ...snap.members[idx], ...patch, id }, idx);
+    if (!merged) return null;
+    const members = [...snap.members];
+    members[idx] = merged;
+    return { ...snap, v: snap.v + 1, ts: Date.now(), by: byId, members };
+}
+
+/** 调整绘制顺序：按 order 排序后与相邻成员交换，再把 order 重排为 0..n-1 */
+export function moveMember(snap, id, delta, byId) {
+    if (!snap || !delta) return null;
+    const sorted = [...snap.members].sort((a, b) => a.order - b.order || a.id - b.id);
+    const idx = sorted.findIndex(m => m.id === id);
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= sorted.length) return null;
+    [sorted[idx], sorted[target]] = [sorted[target], sorted[idx]];
+    const members = sorted.map((m, i) => ({ ...m, order: i }));
+    return { ...snap, v: snap.v + 1, ts: Date.now(), by: byId ?? id, members };
+}

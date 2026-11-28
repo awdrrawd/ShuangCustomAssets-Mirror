@@ -9,7 +9,7 @@ import { parseSnapshot, serializeSnapshot, findMember } from "./snapshot.mjs";
 
 export {
     createSnapshot, defaultMember, parseSnapshot, serializeSnapshot, findMember,
-    latestSnapshot, withMember, withoutMember, leaderOf
+    latestSnapshot, withMember, withoutMember, leaderOf, updateMember, moveMember
 } from "./snapshot.mjs";
 
 /** 从角色外观里读快照；要求该角色自己也在 members[] 里（残留数据视为无组） */
@@ -47,6 +47,28 @@ export function writeOwnSnapshot(item, snap) {
     if (snap) item.Property[TIETIE_PROPERTY_KEY] = serializeSnapshot(snap);
     else delete item.Property[TIETIE_PROPERTY_KEY];
     try { syncItemToServer(item); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
+    return true;
+}
+
+/**
+ * 拖滑块的场景：Property 立即写（本地渲染下一帧就生效），网络同步合并 250ms。
+ * 避免每点一下都 ChatRoomCharacterItemUpdate 被服务器限流。
+ */
+let pendingSyncItem = null;
+let pendingSyncTimer = null;
+export function writeOwnSnapshotDebounced(item, snap) {
+    if (!item) return false;
+    item.Property ??= {};
+    item.Property[TIETIE_PROPERTY_KEY] = serializeSnapshot(snap);
+    pendingSyncItem = item;
+    clearTimeout(pendingSyncTimer);
+    pendingSyncTimer = setTimeout(() => {
+        pendingSyncTimer = null;
+        const target = pendingSyncItem;
+        pendingSyncItem = null;
+        if (!target) return;
+        try { syncItemToServer(target); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
+    }, 250);
     return true;
 }
 

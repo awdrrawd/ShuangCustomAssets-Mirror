@@ -372,5 +372,14 @@ export default {
     "customTietie.announce_join": "{0} a rejoint un groupe de câlin",
     "customTietie.announce_leave": "{0} a quitté un groupe de câlin",
     "customTietie.err_full": "Ce groupe est plein (10)",
-    "customTietie.err_gone": "Ce groupe n'existe plus"
+    "customTietie.err_gone": "Ce groupe n'existe plus",
+    "customTietie.hint_edit": "Chacun peut modifier tout le monde ; sauvegarde automatique",
+    "customTietie.scale": "Échelle",
+    "customTietie.order": "Ordre",
+    "customTietie.pivot": "Point d'ancrage",
+    "customTietie.pivot_feet": "Pieds",
+    "customTietie.pivot_chest": "Poitrine",
+    "customTietie.pivot_head": "Tête",
+    "customTietie.mirror": "Miroir",
+    "customTietie.back_list": "Retour à la liste"
 };

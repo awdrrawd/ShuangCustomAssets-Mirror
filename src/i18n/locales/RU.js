@@ -372,5 +372,14 @@ export default {
     "customTietie.announce_join": "{0} присоединился(ась) к группе обнимашек",
     "customTietie.announce_leave": "{0} вышел(ла) из группы обнимашек",
     "customTietie.err_full": "Группа заполнена (10)",
-    "customTietie.err_gone": "Этой группы больше нет"
+    "customTietie.err_gone": "Этой группы больше нет",
+    "customTietie.hint_edit": "Любой в группе может править любого; изменения сохраняются автоматически",
+    "customTietie.scale": "Масштаб",
+    "customTietie.order": "Порядок",
+    "customTietie.pivot": "Точка привязки",
+    "customTietie.pivot_feet": "Стопы",
+    "customTietie.pivot_chest": "Грудь",
+    "customTietie.pivot_head": "Голова",
+    "customTietie.mirror": "Отражение",
+    "customTietie.back_list": "Назад к списку"
 };

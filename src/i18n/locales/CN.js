@@ -372,5 +372,14 @@ export default {
     "customTietie.announce_join": "{0} 加入了贴贴组",
     "customTietie.announce_leave": "{0} 退出了贴贴组",
     "customTietie.err_full": "这个组已满（10 人）",
-    "customTietie.err_gone": "这个组已经不存在了"
+    "customTietie.err_gone": "这个组已经不存在了",
+    "customTietie.hint_edit": "任何成员都能调整任何人；改动自动保存",
+    "customTietie.scale": "缩放",
+    "customTietie.order": "顺序",
+    "customTietie.pivot": "对齐点",
+    "customTietie.pivot_feet": "脚底",
+    "customTietie.pivot_chest": "胸口",
+    "customTietie.pivot_head": "头顶",
+    "customTietie.mirror": "翻转",
+    "customTietie.back_list": "返回列表"
 };

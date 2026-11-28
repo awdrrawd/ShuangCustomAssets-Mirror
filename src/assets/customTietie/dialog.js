@@ -1,33 +1,44 @@
 /**
- * 《自定义贴贴》道具对话框（P1）
- * 两态入口：《创建组！》《加入贴贴！》；已入组则显示成员列表 + 《退出组》。
- * 画框编辑（dx/dy/zoom/order）在 P2 接入，这里只做组的建立/加入/退出。
+ * 《自定义贴贴》道具对话框（P2）
+ *
+ * 视图：root（创建/加入）→ join（房间组列表）→ group（成员列表）→ edit（画框编辑）
+ * 人人平等：任何成员都能编辑任何成员的帧参数；编辑立即写本地 Property，网络同步 250ms 合并。
  */
 import { t } from "../../i18n/index.js";
 import { TIETIE_PANEL, TIETIE_MAX_MEMBERS } from "./constants.js";
 import {
-    createSnapshot, readOwnSnapshot, writeOwnSnapshot, scanRoomGroups,
-    findMember, withMember, withoutMember, latestSnapshot, announce, ownItem
+    createSnapshot, readOwnSnapshot, writeOwnSnapshot, writeOwnSnapshotDebounced,
+    scanRoomGroups, findMember, withMember, withoutMember, latestSnapshot,
+    updateMember, moveMember, announce, ownItem
 } from "./group.js";
 
 const P = TIETIE_PANEL;
-const ui = { view: "root", groups: [], message: "", page: 0 };
 const ROWS_PER_PAGE = 5;
+
+/** 对齐点预设：脚底中心 / 胸口 / 头顶（角色画布 500×1000） */
+const PIVOTS = [
+    { key: "pivot_feet", px: 250, py: 1000 },
+    { key: "pivot_chest", px: 250, py: 600 },
+    { key: "pivot_head", px: 250, py: 260 },
+];
+
+const ui = { view: "root", groups: [], message: "", page: 0, selected: null };
 
 export function resetTietieUi() {
     ui.view = "root";
     ui.groups = [];
     ui.message = "";
     ui.page = 0;
+    ui.selected = null;
 }
 
-/** 打开道具时决定初始视图：自己已在组里 → 成员视图 */
 export function openTietieDialog(item) {
     const own = readOwnSnapshot(item);
     ui.view = own && findMember(own, myId()) ? "group" : "root";
     ui.groups = [];
     ui.message = "";
     ui.page = 0;
+    ui.selected = null;
 }
 
 function myId() {
@@ -49,13 +60,21 @@ function refreshGroupList() {
     ui.groups = scanRoomGroups().filter(g => !findMember(g.snap, myId()));
 }
 
+/** 编辑视图的行坐标 */
+const rowY = (i) => P.y + 84 + i * 52;
+const MINUS_X = P.x + 140;
+const VALUE_X = P.x + 212;
+const PLUS_X = P.x + 352;
+
 // ============================== 绘制 ==============================
 
 export function drawTietieDialog(item) {
     const own = readOwnSnapshot(item);
-    if (ui.view === "group" && !(own && findMember(own, myId()))) ui.view = "root";
+    if ((ui.view === "group" || ui.view === "edit") && !(own && findMember(own, myId()))) ui.view = "root";
+    if (ui.view === "edit" && !(own && findMember(own, ui.selected))) ui.view = "group";
     DrawTextFit(t("customTietie.title"), P.x + 20, P.y + 24, P.w - 40, "White");
     if (ui.view === "join") drawJoinView();
+    else if (ui.view === "edit") drawEditView(own);
     else if (ui.view === "group") drawGroupView(own);
     else drawRootView();
     if (ui.message) DrawTextFit(ui.message, P.x + 20, P.y + P.h - 8, P.w - 40, "Pink");
@@ -93,20 +112,65 @@ function drawGroupView(own) {
     if (!own) { drawRootView(); return; }
     const header = `${own.name} · ${own.members.length}/${TIETIE_MAX_MEMBERS}`;
     DrawTextFit(header, P.x + 20, P.y + 60, P.w - 40, "White");
-    const members = [...own.members].sort((a, b) => a.order - b.order);
+    const members = [...own.members].sort((a, b) => a.order - b.order || a.id - b.id);
     members.slice(0, 8).forEach((m, i) => {
         const tags = [m.id === own.leader ? t("customTietie.leader_tag") : "", m.id === myId() ? t("customTietie.me_tag") : ""]
             .filter(Boolean).join(" ");
-        DrawTextFit(`${i + 1}. ${memberName(m.id)}  #${m.id} ${tags}`, P.x + 40, P.y + 92 + i * 40, P.w - 80, "White");
+        DrawButton(P.x + 40, P.y + 88 + i * 42, P.w - 80, 36,
+            `${i + 1}. ${memberName(m.id)}  #${m.id} ${tags}`, "White");
     });
     DrawTextFit(t("customTietie.hint_group"), P.x + 30, P.y + P.h - 130, P.w - 60, "Gray");
     DrawButton(P.x + 40, P.y + P.h - 90, 200, 60, t("customTietie.leave"), "Pink");
+}
+
+function drawEditView(own) {
+    const m = own && findMember(own, ui.selected);
+    if (!m) { drawGroupView(own); return; }
+    DrawTextFit(`${memberName(m.id)}  #${m.id}`, P.x + 20, P.y + 46, P.w - 40, "White");
+    DrawTextFit(t("customTietie.hint_edit"), P.x + 20, P.y + 72, P.w - 40, "Gray");
+    drawNumberRow(0, "X", m.dx);
+    drawNumberRow(1, "Y", m.dy);
+    drawNumberRow(2, t("customTietie.scale"), Number(m.zoom.toFixed(2)));
+    drawOrderRow(3, own, m);
+    drawPivotRow(4, m);
+    drawMirrorRow(5, m);
+    DrawButton(P.x + 40, P.y + P.h - 90, 220, 60, t("customTietie.back_list"), "White");
+}
+
+function drawNumberRow(row, label, value) {
+    DrawTextFit(label, P.x + 24, rowY(row), 100, "White");
+    DrawButton(MINUS_X, rowY(row) - 20, 64, 40, "−", "White");
+    DrawTextFit(String(value), VALUE_X, rowY(row), 130, "White");
+    DrawButton(PLUS_X, rowY(row) - 20, 64, 40, "+", "White");
+}
+
+function drawOrderRow(row, own, m) {
+    const n = own.members.length;
+    DrawTextFit(t("customTietie.order"), P.x + 24, rowY(row), 100, "White");
+    DrawButton(MINUS_X, rowY(row) - 20, 64, 40, "▲", "White");
+    DrawTextFit(`${m.order + 1}/${n}`, VALUE_X, rowY(row), 130, "White");
+    DrawButton(PLUS_X, rowY(row) - 20, 64, 40, "▼", "White");
+}
+
+function drawPivotRow(row, m) {
+    DrawTextFit(t("customTietie.pivot"), P.x + 24, rowY(row), 100, "White");
+    PIVOTS.forEach((p, i) => {
+        const active = m.px === p.px && m.py === p.py;
+        DrawButton(MINUS_X + i * 96, rowY(row) - 20, 88, 40, t(`customTietie.${p.key}`), active ? "Gray" : "White");
+    });
+}
+
+function drawMirrorRow(row, m) {
+    DrawTextFit(t("customTietie.mirror"), P.x + 24, rowY(row), 100, "White");
+    DrawButton(MINUS_X, rowY(row) - 20, 88, 40, "⇔", m.mirror ? "Gray" : "White");
+    DrawButton(MINUS_X + 96, rowY(row) - 20, 88, 40, "⇕", m.invert ? "Gray" : "White");
 }
 
 // ============================== 点击 ==============================
 
 export function clickTietieDialog(item) {
     if (ui.view === "join") return clickJoinView(item);
+    if (ui.view === "edit") return clickEditView(item);
     if (ui.view === "group") return clickGroupView(item);
     return clickRootView(item);
 }
@@ -128,7 +192,38 @@ function clickJoinView(item) {
 }
 
 function clickGroupView(item) {
+    const own = readOwnSnapshot(ownItem() ?? item);
+    if (!own) return;
+    const members = [...own.members].sort((a, b) => a.order - b.order || a.id - b.id);
+    members.slice(0, 8).forEach((m) => {
+        if (clickButton(P.x + 40, P.y + 88 + m.order * 42, P.w - 80, 36)) {
+            ui.selected = m.id;
+            ui.view = "edit";
+        }
+    });
     if (clickButton(P.x + 40, P.y + P.h - 90, 200, 60)) leaveGroup(item);
+}
+
+function clickEditView(item) {
+    const own = readOwnSnapshot(ownItem() ?? item);
+    const m = own && findMember(own, ui.selected);
+    if (!m) { ui.view = "group"; return; }
+    if (clickButton(P.x + 40, P.y + P.h - 90, 220, 60)) { ui.view = "group"; return; }
+
+    if (clickButton(MINUS_X, rowY(0) - 20, 64, 40)) patchSelected(item, { dx: m.dx - 10 });
+    if (clickButton(PLUS_X, rowY(0) - 20, 64, 40)) patchSelected(item, { dx: m.dx + 10 });
+    if (clickButton(MINUS_X, rowY(1) - 20, 64, 40)) patchSelected(item, { dy: m.dy - 10 });
+    if (clickButton(PLUS_X, rowY(1) - 20, 64, 40)) patchSelected(item, { dy: m.dy + 10 });
+    if (clickButton(MINUS_X, rowY(2) - 20, 64, 40)) patchSelected(item, { zoom: m.zoom - 0.1 });
+    if (clickButton(PLUS_X, rowY(2) - 20, 64, 40)) patchSelected(item, { zoom: m.zoom + 0.1 });
+    if (clickButton(MINUS_X, rowY(3) - 20, 64, 40)) moveSelected(item, -1);
+    if (clickButton(PLUS_X, rowY(3) - 20, 64, 40)) moveSelected(item, 1);
+
+    PIVOTS.forEach((p, i) => {
+        if (clickButton(MINUS_X + i * 96, rowY(4) - 20, 88, 40)) patchSelected(item, { px: p.px, py: p.py });
+    });
+    if (clickButton(MINUS_X, rowY(5) - 20, 88, 40)) patchSelected(item, { mirror: !m.mirror });
+    if (clickButton(MINUS_X + 96, rowY(5) - 20, 88, 40)) patchSelected(item, { invert: !m.invert });
 }
 
 // ============================== 行为 ==============================
@@ -163,4 +258,20 @@ function leaveGroup(item) {
     announce(t("customTietie.announce_leave", [memberName(myId())]));
     ui.view = "root";
     ui.message = "";
+}
+
+function patchSelected(item, patch) {
+    const mine = ownItem() ?? item;
+    const own = readOwnSnapshot(mine);
+    if (!own) return;
+    const next = updateMember(own, ui.selected, patch, myId());
+    if (next) writeOwnSnapshotDebounced(mine, next);
+}
+
+function moveSelected(item, delta) {
+    const mine = ownItem() ?? item;
+    const own = readOwnSnapshot(mine);
+    if (!own) return;
+    const next = moveMember(own, ui.selected, delta, myId());
+    if (next) writeOwnSnapshotDebounced(mine, next);
 }

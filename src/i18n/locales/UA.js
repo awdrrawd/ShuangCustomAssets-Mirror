@@ -372,5 +372,14 @@ export default {
     "customTietie.announce_join": "{0} долучився(лася) до групи обіймів",
     "customTietie.announce_leave": "{0} вийшов(ла) з групи обіймів",
     "customTietie.err_full": "Група заповнена (10)",
-    "customTietie.err_gone": "Цієї групи більше немає"
+    "customTietie.err_gone": "Цієї групи більше немає",
+    "customTietie.hint_edit": "Будь-хто в групі може редагувати будь-кого; зміни зберігаються автоматично",
+    "customTietie.scale": "Масштаб",
+    "customTietie.order": "Порядок",
+    "customTietie.pivot": "Точка прив'язки",
+    "customTietie.pivot_feet": "Стопи",
+    "customTietie.pivot_chest": "Груди",
+    "customTietie.pivot_head": "Голова",
+    "customTietie.mirror": "Віддзеркалення",
+    "customTietie.back_list": "Назад до списку"
 };
