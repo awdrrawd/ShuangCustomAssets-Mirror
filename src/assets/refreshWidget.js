@@ -22,7 +22,7 @@ import {
     isTextureBlocked,
     getBlockedPlayers
 } from "./textureReadiness.js";
-import { isUrlAllowed, getImageLoadingEnabled } from "./settings.js";
+import { isUrlAllowed, getImageLoadingEnabled, getRefreshWidgetEnabled, getSettings, saveSettings, REFRESH_WIDGET_EVENT } from "./settings.js";
 import { queueOneShotRefresh, invalidateTextureRenderCache } from "@lib/refreshScheduler.js";
 
 const ROOT_ID = "ShuangRefreshWidget";
@@ -34,6 +34,8 @@ const PANEL_MAX_HEIGHT = 420;
 const PANEL_MARGIN = 8;
 const DRAG_THRESHOLD = 5;
 const COLLAPSE_DELAY_MS = 1400;
+/** 点「隐藏」后先留在面板里展示提示，再真正收起 */
+const HIDE_HINT_MS = 2600;
 const TICK_MS = 1200;
 
 const REFRESH_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 4.5V11h-6.5"/></svg>`;
@@ -86,11 +88,14 @@ let panel = null;
 let listEl = null;
 let summaryEl = null;
 let retryAllBtn = null;
+let hideBtn = null;
 let layout = null;
 let panelOpen = false;
 let entries = [];
 let drag = null;
 let collapseTimer = null;
+let hideTimer = null;
+let hiding = false;
 let ticker = null;
 let installed = false;
 
@@ -199,6 +204,13 @@ function injectStyle() {
 #${ROOT_ID} .sca-rw-retry-all:disabled { opacity:.35; cursor:default; }
 #${ROOT_ID} .sca-rw-close { width:22px; height:22px; border:none; border-radius:4px; background:transparent; color:#b9bec7; font-size:18px; line-height:1; cursor:pointer; }
 #${ROOT_ID} .sca-rw-close:hover { background:rgba(255,255,255,.12); color:#fff; }
+#${ROOT_ID} .sca-rw-hide {
+    padding:2px 8px; border-radius:5px; border:1px solid rgba(255,255,255,.22);
+    background:rgba(255,255,255,.08); color:#d9dde3; font-size:12px; cursor:pointer;
+}
+#${ROOT_ID} .sca-rw-hide:hover:not(:disabled) { background:rgba(255,255,255,.18); color:#fff; }
+#${ROOT_ID} .sca-rw-hide:disabled { opacity:.45; cursor:default; }
+#${ROOT_ID} .sca-rw-summary.sca-rw-hint { color:#ffd28a; background:rgba(255,210,138,.08); }
 #${ROOT_ID} .sca-rw-summary { padding:5px 12px; font-size:11px; color:#9aa1ab; border-bottom:1px solid rgba(255,255,255,.07); }
 #${ROOT_ID} .sca-rw-list { overflow-y:auto; overscroll-behavior:contain; padding:4px 0; }
 #${ROOT_ID} .sca-rw-empty { padding:18px 12px; text-align:center; font-size:12px; color:#9aa1ab; }
@@ -263,7 +275,12 @@ function buildDom() {
     closeButton.title = t("refreshWidget.close");
     closeButton.setAttribute("aria-label", t("refreshWidget.close"));
     closeButton.addEventListener("click", closePanel);
-    head.append(retryAllBtn, closeButton);
+    hideBtn = el("button", "sca-rw-hide", t("refreshWidget.hide"));
+    hideBtn.type = "button";
+    hideBtn.title = t("refreshWidget.hide_hint");
+    hideBtn.setAttribute("aria-label", t("refreshWidget.hide"));
+    hideBtn.addEventListener("click", hideWidget);
+    head.append(retryAllBtn, hideBtn, closeButton);
 
     summaryEl = el("div", "sca-rw-summary");
     listEl = el("div", "sca-rw-list");
@@ -396,7 +413,8 @@ function togglePanel() {
 }
 
 function openPanel() {
-    if (!root) return;
+    if (!root || !getRefreshWidgetEnabled()) return;
+    clearHideHint();
     panelOpen = true;
     expandFab();
     fab.setAttribute("aria-expanded", "true");
@@ -421,6 +439,36 @@ function closePanel() {
 function onDocumentPointerDown(event) {
     if (root?.contains(event.target)) return;
     closePanel();
+}
+
+/** 隐藏悬浮球：先写设置，再在面板里提示如何从设置重新打开，随后收起 */
+function hideWidget() {
+    const settings = getSettings();
+    settings.refreshWidgetEnabled = false;
+    saveSettings();
+    hiding = true;
+    if (hideBtn) hideBtn.disabled = true;
+    if (retryAllBtn) retryAllBtn.disabled = true;
+    if (summaryEl) {
+        summaryEl.classList.add("sca-rw-hint");
+        summaryEl.textContent = t("refreshWidget.hide_hint");
+    }
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+        hideTimer = null;
+        if (getRefreshWidgetEnabled()) return; // 提示期间已在设置里重新打开
+        closePanel();
+        if (root) root.hidden = true;
+    }, HIDE_HINT_MS);
+}
+
+/** 恢复面板正常状态（设置里重新打开、或重新进入房间时） */
+function clearHideHint() {
+    hiding = false;
+    clearTimeout(hideTimer);
+    hideTimer = null;
+    if (hideBtn) hideBtn.disabled = false;
+    summaryEl?.classList.remove("sca-rw-hint");
 }
 
 function onDocumentKeyDown(event) {
@@ -580,7 +628,7 @@ function updateBadge(list) {
 }
 
 function updateView() {
-    if (!root || root.hidden) return;
+    if (!root || root.hidden || hiding) return;
     if (panelOpen) refreshPanelContents();
     else updateBadge(collectRoomTextures());
 }
@@ -588,14 +636,16 @@ function updateView() {
 // === 生命周期 ===
 
 export function syncRefreshWidgetVisibility() {
-    if (!isChatRoomActive()) {
+    if (!isChatRoomActive() || !getRefreshWidgetEnabled()) {
         if (root) {
+            clearHideHint();
             closePanel();
             root.hidden = true;
         }
         return;
     }
     buildDom();
+    clearHideHint();
     root.hidden = false;
     applyLayout();
     updateView();
@@ -625,6 +675,10 @@ export function setupRefreshWidget(hooks) {
     window.addEventListener("resize", () => {
         if (!root || root.hidden) return;
         applyLayout();
+    });
+    // 设置页开关：关掉立即消失，打开立即出现（不用回房间重进）
+    window.addEventListener(REFRESH_WIDGET_EVENT, () => {
+        try { syncRefreshWidgetVisibility(); } catch (error) { Logger.error("[ShuangAssets] 刷新按钮显示状态同步失败", error); }
     });
     ensureTicker();
     setTimeout(() => {

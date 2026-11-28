@@ -15,6 +15,7 @@ const DEFAULTS = {
     urlLoadMode: "whitelist",
     pluginEnabled: true,
     imagesEnabled: true,
+    refreshWidgetEnabled: true,
     allowedDomains: [...DEFAULT_ALLOWED_DOMAINS],
     domainWarningEnabled: true,
     animatedImageEnabled: true,

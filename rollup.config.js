@@ -70,6 +70,11 @@ module.exports = {
                     fileName: "bookmarklet.html",
                     source: fs.readFileSync(path.join(__dirname, "bookmarklet.html"))
                 });
+                this.emitFile({
+                    type: "asset",
+                    fileName: "loader.beta.user.js",
+                    source: fs.readFileSync(path.join(__dirname, "loader.beta.user.js"))
+                });
                 for (const file of fs.readdirSync(path.join(__dirname, "assets"))) {
                     if (!file.endsWith(".png")) continue;
                     this.emitFile({ type: "asset", fileName: file, source: fs.readFileSync(path.join(__dirname, "assets", file)) });

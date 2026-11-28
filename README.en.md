@@ -151,7 +151,12 @@ npm run serve
 
 ### Deploy to Cloudflare Pages
 
-Deploy with wrangler:
+The same `dist` has two channels you can publish independently:
+
+| Channel | `--branch` | URL | Loader |
+| --- | --- | --- | --- |
+| Beta | `test` | `https://test.shuang-custom-assets.pages.dev` | `loader.beta.user.js` |
+| Production | `master` (project production branch) | `https://shuang-custom-assets.pages.dev` | `loader.user.js` |
 
 ```bash
 # Install wrangler (if not yet)
@@ -160,19 +165,20 @@ npm install -g wrangler
 # Log in to Cloudflare
 wrangler login
 
-# Deploy to Cloudflare Pages (project: shuang-custom-assets)
-wrangler pages deploy dist --project-name=shuang-custom-assets
+# Beta only: production is left untouched
+wrangler pages deploy dist --project-name=shuang-custom-assets --branch=test
+
+# Production + Beta together (Beta first, so a failed production deploy never leaves Beta behind)
+wrangler pages deploy dist --project-name=shuang-custom-assets --branch=test
+wrangler pages deploy dist --project-name=shuang-custom-assets --branch=master
 ```
 
-The deployed URL looks like:
-- `https://shuang-custom-assets.pages.dev/shuang-assets.js`
-
-Update `SCRIPT_URL` in `loader.user.js` to point to the new address.
+The two deployments are independent: `--branch=test` only moves the `test.shuang-custom-assets.pages.dev` alias, `--branch=master` only updates the production domain. The local `deploy.sh` (gitignored) wraps them: `bash deploy.sh` (both), `bash deploy.sh beta` (Beta only), `bash deploy.sh prod` (production only).
 
 > Quick update
 > ```bash
 > npm run build
-> wrangler pages deploy dist --project-name=shuang-custom-assets
+> bash deploy.sh        # Beta + production; `bash deploy.sh beta` for Beta only
 > netlify deploy --prod
 > ```
 
