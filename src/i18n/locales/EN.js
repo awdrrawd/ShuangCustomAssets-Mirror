@@ -381,5 +381,9 @@ export default {
     "customTietie.pivot_chest": "Chest",
     "customTietie.pivot_head": "Head",
     "customTietie.mirror": "Flip",
-    "customTietie.back_list": "Back to list"
+    "customTietie.back_list": "Back to list",
+    "customTietie.pull": "Pull in",
+    "customTietie.pull_title": "Ungrouped cuddle wearers",
+    "customTietie.pull_empty": "Nobody to pull (they must wear the item first)",
+    "customTietie.announce_pull": "{0} pulled {1} into the cuddle group"
 };

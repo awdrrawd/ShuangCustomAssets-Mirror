@@ -47,9 +47,15 @@ function sanitizeMember(raw, index) {
 }
 
 export function parseSnapshot(raw) {
-    if (typeof raw !== "string" || raw.length === 0 || raw.length > 6000) return null;
     let data;
-    try { data = JSON.parse(raw); } catch { return null; }
+    if (typeof raw === "string") {
+        if (raw.length === 0 || raw.length > 6000) return null;
+        try { data = JSON.parse(raw); } catch { return null; }
+    } else if (raw && typeof raw === "object") {
+        data = raw;
+    } else {
+        return null;
+    }
     if (!data || typeof data !== "object" || typeof data.gid !== "string" || !data.gid) return null;
     const list = Array.isArray(data.members) ? data.members : [];
     const members = list.map(sanitizeMember).filter(Boolean).slice(0, TIETIE_MAX_MEMBERS);

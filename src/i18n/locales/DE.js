@@ -381,5 +381,9 @@ export default {
     "customTietie.pivot_chest": "Brust",
     "customTietie.pivot_head": "Kopf",
     "customTietie.mirror": "Spiegeln",
-    "customTietie.back_list": "Zurück zur Liste"
+    "customTietie.back_list": "Zurück zur Liste",
+    "customTietie.pull": "Hereinziehen",
+    "customTietie.pull_title": "Nicht gruppierte Kuschel-Items",
+    "customTietie.pull_empty": "Niemand zum Hereinziehen (Item zuerst anlegen)",
+    "customTietie.announce_pull": "{0} hat {1} in die Kuschel-Gruppe gezogen"
 };

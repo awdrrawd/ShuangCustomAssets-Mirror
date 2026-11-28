@@ -2,14 +2,15 @@
  * 《自定义贴贴》道具对话框（P2）
  *
  * 视图：root（创建/加入）→ join（房间组列表）→ group（成员列表）→ edit（画框编辑）
+ *       group → pull（拉未入组的人）
  * 人人平等：任何成员都能编辑任何成员的帧参数；编辑立即写本地 Property，网络同步 250ms 合并。
  */
 import { t } from "../../i18n/index.js";
-import { TIETIE_PANEL, TIETIE_MAX_MEMBERS } from "./constants.js";
+import { TIETIE_PANEL, TIETIE_MAX_MEMBERS, TIETIE_ASSET_NAME } from "./constants.js";
 import {
     createSnapshot, readOwnSnapshot, writeOwnSnapshot, writeOwnSnapshotDebounced,
-    scanRoomGroups, findMember, withMember, withoutMember, latestSnapshot,
-    updateMember, moveMember, announce, ownItem
+    scanRoomGroups, snapshotOfCharacter, findMember, withMember, withoutMember, latestSnapshot,
+    updateMember, moveMember, announce, ownItem, requestGroupSync
 } from "./group.js";
 
 const P = TIETIE_PANEL;
@@ -22,11 +23,12 @@ const PIVOTS = [
     { key: "pivot_head", px: 250, py: 260 },
 ];
 
-const ui = { view: "root", groups: [], message: "", page: 0, selected: null };
+const ui = { view: "root", groups: [], candidates: [], message: "", page: 0, selected: null };
 
 export function resetTietieUi() {
     ui.view = "root";
     ui.groups = [];
+    ui.candidates = [];
     ui.message = "";
     ui.page = 0;
     ui.selected = null;
@@ -36,9 +38,12 @@ export function openTietieDialog(item) {
     const own = readOwnSnapshot(item);
     ui.view = own && findMember(own, myId()) ? "group" : "root";
     ui.groups = [];
+    ui.candidates = [];
     ui.message = "";
     ui.page = 0;
     ui.selected = null;
+    // 重登/换房后自己那份可能落后：向同组问一次最新快照
+    if (own) requestGroupSync();
 }
 
 function myId() {
@@ -74,6 +79,7 @@ export function drawTietieDialog(item) {
     if (ui.view === "edit" && !(own && findMember(own, ui.selected))) ui.view = "group";
     DrawTextFit(t("customTietie.title"), P.x + 20, P.y + 24, P.w - 40, "White");
     if (ui.view === "join") drawJoinView();
+    else if (ui.view === "pull") drawPullView();
     else if (ui.view === "edit") drawEditView(own);
     else if (ui.view === "group") drawGroupView(own);
     else drawRootView();
@@ -121,6 +127,28 @@ function drawGroupView(own) {
     });
     DrawTextFit(t("customTietie.hint_group"), P.x + 30, P.y + P.h - 130, P.w - 60, "Gray");
     DrawButton(P.x + 40, P.y + P.h - 90, 200, 60, t("customTietie.leave"), "Pink");
+    DrawButton(P.x + 260, P.y + P.h - 90, 180, 60, t("customTietie.pull"), "White");
+}
+
+function refreshCandidates() {
+    const list = typeof ChatRoomCharacter === "undefined" ? [] : ChatRoomCharacter;
+    ui.candidates = list.filter((C) => {
+        const id = Number(C.MemberNumber);
+        if (!Number.isInteger(id) || id === myId()) return false;
+        const wears = C?.Appearance?.some(i => i?.Asset?.Name === TIETIE_ASSET_NAME);
+        return wears && !snapshotOfCharacter(C);
+    });
+}
+
+function drawPullView() {
+    DrawTextFit(t("customTietie.pull_title"), P.x + 20, P.y + 60, P.w - 40, "White");
+    if (ui.candidates.length === 0) {
+        DrawTextFit(t("customTietie.pull_empty"), P.x + 40, P.y + 140, P.w - 80, "Gray");
+    }
+    ui.candidates.slice(0, ROWS_PER_PAGE).forEach((C, i) => {
+        DrawButton(P.x + 40, P.y + 90 + i * 62, P.w - 80, 54, `${C.Nickname || C.Name || "#" + C.MemberNumber}  #${C.MemberNumber}`, "White");
+    });
+    DrawButton(P.x + 40, P.y + P.h - 90, 160, 60, t("customTietie.back"), "White");
 }
 
 function drawEditView(own) {
@@ -170,6 +198,7 @@ function drawMirrorRow(row, m) {
 
 export function clickTietieDialog(item) {
     if (ui.view === "join") return clickJoinView(item);
+    if (ui.view === "pull") return clickPullView(item);
     if (ui.view === "edit") return clickEditView(item);
     if (ui.view === "group") return clickGroupView(item);
     return clickRootView(item);
@@ -195,13 +224,33 @@ function clickGroupView(item) {
     const own = readOwnSnapshot(ownItem() ?? item);
     if (!own) return;
     const members = [...own.members].sort((a, b) => a.order - b.order || a.id - b.id);
-    members.slice(0, 8).forEach((m) => {
-        if (clickButton(P.x + 40, P.y + 88 + m.order * 42, P.w - 80, 36)) {
+    members.slice(0, 8).forEach((m, i) => {
+        if (clickButton(P.x + 40, P.y + 88 + i * 42, P.w - 80, 36)) {
             ui.selected = m.id;
             ui.view = "edit";
         }
     });
     if (clickButton(P.x + 40, P.y + P.h - 90, 200, 60)) leaveGroup(item);
+    if (clickButton(P.x + 260, P.y + P.h - 90, 180, 60)) { refreshCandidates(); ui.view = "pull"; ui.message = ""; }
+}
+
+function clickPullView(item) {
+    ui.candidates.slice(0, ROWS_PER_PAGE).forEach((C, i) => {
+        if (clickButton(P.x + 40, P.y + 90 + i * 62, P.w - 80, 54)) pullMember(item, Number(C.MemberNumber));
+    });
+    if (clickButton(P.x + 40, P.y + P.h - 90, 160, 60)) { ui.view = "group"; ui.message = ""; }
+}
+
+function pullMember(item, targetId) {
+    const mine = ownItem() ?? item;
+    const own = readOwnSnapshot(mine);
+    if (!own || !Number.isInteger(targetId)) return;
+    const next = withMember(own, targetId, myId());
+    if (!next) { ui.message = t("customTietie.err_full"); return; }
+    writeOwnSnapshot(mine, next, { broadcast: true });
+    announce(t("customTietie.announce_pull", [memberName(myId()), memberName(targetId)]));
+    refreshCandidates();
+    ui.message = "";
 }
 
 function clickEditView(item) {
@@ -231,7 +280,7 @@ function clickEditView(item) {
 function createGroup(item) {
     const mine = ownItem() ?? item;
     if (!mine) return;
-    writeOwnSnapshot(mine, createSnapshot(myId(), t("customTietie.default_group_name")));
+    writeOwnSnapshot(mine, createSnapshot(myId(), t("customTietie.default_group_name")), { broadcast: true });
     announce(t("customTietie.announce_create", [memberName(myId())]));
     ui.view = "group";
     ui.message = "";
@@ -243,7 +292,7 @@ function joinGroup(item, gid) {
     if (!target) { ui.message = t("customTietie.err_gone"); return; }
     const next = withMember(target, myId(), myId());
     if (!next) { ui.message = t("customTietie.err_full"); return; }
-    writeOwnSnapshot(mine, next);
+    writeOwnSnapshot(mine, next, { broadcast: true });
     announce(t("customTietie.announce_join", [memberName(myId())]));
     ui.view = "group";
     ui.message = "";
@@ -254,7 +303,7 @@ function leaveGroup(item) {
     const own = readOwnSnapshot(mine);
     if (!own) { ui.view = "root"; return; }
     const next = withoutMember(own, myId());
-    writeOwnSnapshot(mine, next);
+    writeOwnSnapshot(mine, next, { broadcast: true });
     announce(t("customTietie.announce_leave", [memberName(myId())]));
     ui.view = "root";
     ui.message = "";

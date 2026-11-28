@@ -381,5 +381,9 @@ export default {
     "customTietie.pivot_chest": "Грудь",
     "customTietie.pivot_head": "Голова",
     "customTietie.mirror": "Отражение",
-    "customTietie.back_list": "Назад к списку"
+    "customTietie.back_list": "Назад к списку",
+    "customTietie.pull": "Позвать",
+    "customTietie.pull_title": "Не в группе",
+    "customTietie.pull_empty": "Некого звать (сначала наденьте предмет)",
+    "customTietie.announce_pull": "{0} добавил(а) {1} в группу обнимашек"
 };

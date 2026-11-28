@@ -9,6 +9,7 @@ import { BADGE_IMAGE_URL } from "../constants.js";
 import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY } from "./constants.js";
 import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi } from "./dialog.js";
 import { setupTietieRender } from "./render.js";
+import { setupTietieNet } from "./net.js";
 
 const asset = {
     Name: TIETIE_ASSET_NAME,
@@ -60,6 +61,7 @@ const extended = {
 export default function register() {
     AssetManager.addAssetWithConfig(TIETIE_GROUP, asset, { translation, extended, noMirror: true });
     setupTietieRender(HookManager);
+    setupTietieNet(HookManager);
 
     const preview = `Assets/Female3DCG/${TIETIE_GROUP}/Preview/${TIETIE_ASSET_NAME}.png`;
     AssetManager.addImageMapping({ [preview]: BADGE_IMAGE_URL });

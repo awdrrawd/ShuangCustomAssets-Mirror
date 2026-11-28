@@ -381,5 +381,9 @@ export default {
     "customTietie.pivot_chest": "Груди",
     "customTietie.pivot_head": "Голова",
     "customTietie.mirror": "Віддзеркалення",
-    "customTietie.back_list": "Назад до списку"
+    "customTietie.back_list": "Назад до списку",
+    "customTietie.pull": "Запросити",
+    "customTietie.pull_title": "Не в групі",
+    "customTietie.pull_empty": "Нема кого запрошувати (спершу надягніть предмет)",
+    "customTietie.announce_pull": "{0} додав(ла) {1} до групи обіймів"
 };

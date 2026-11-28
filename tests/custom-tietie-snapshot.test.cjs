@@ -93,6 +93,15 @@ test("leaderOf 按在场成员顺位", () => {
     assert.equal(snap.leaderOf(s, new Set()), 1, "全不在场保留原组长");
 });
 
+test("parseSnapshot 也接受对象载荷（Hidden 消息里的快照）", () => {
+    const obj = { gid: "g-9-z", v: 2, by: 9, leader: 9, members: [{ id: 9, seq: 0, order: 0 }] };
+    const s = snap.parseSnapshot(obj);
+    assert.equal(s.gid, "g-9-z");
+    assert.equal(s.v, 2);
+    assert.equal(s.members[0].id, 9);
+    assert.equal(s.members[0].zoom, 1, "缺失字段补默认值");
+});
+
 test("updateMember 改任意成员并夹取脏值", () => {
     let s = snap.createSnapshot(1, "g");
     s = snap.withMember(s, 2, 2);

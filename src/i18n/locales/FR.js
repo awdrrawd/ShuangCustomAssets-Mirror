@@ -381,5 +381,9 @@ export default {
     "customTietie.pivot_chest": "Poitrine",
     "customTietie.pivot_head": "Tête",
     "customTietie.mirror": "Miroir",
-    "customTietie.back_list": "Retour à la liste"
+    "customTietie.back_list": "Retour à la liste",
+    "customTietie.pull": "Inviter",
+    "customTietie.pull_title": "Porteurs non groupés",
+    "customTietie.pull_empty": "Personne à inviter (l'objet doit être porté)",
+    "customTietie.announce_pull": "{0} a intégré {1} au groupe"
 };

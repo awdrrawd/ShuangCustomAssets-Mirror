@@ -4,7 +4,7 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { syncItemToServer } from "../serverSync.js";
-import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY } from "./constants.js";
+import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY, TIETIE_MSG_GROUP, TIETIE_MSG_SYNC } from "./constants.js";
 import { parseSnapshot, serializeSnapshot, findMember } from "./snapshot.mjs";
 
 export {
@@ -40,19 +40,48 @@ export function readOwnSnapshot(item) {
     return parseSnapshot(item?.Property?.[TIETIE_PROPERTY_KEY]);
 }
 
+/** 广播自己那份快照（Hidden，即时通道；target 为定向发送对象） */
+export function broadcastSnapshot(target) {
+    if (typeof ServerSend !== "function") return;
+    const snap = readOwnSnapshot(ownItem());
+    if (!snap) return;
+    const msg = {
+        Content: TIETIE_MSG_GROUP,
+        Type: "Hidden",
+        Dictionary: [snap],
+    };
+    if (typeof target === "number") msg.Target = target;
+    try { ServerSend("ChatRoomChat", msg); } catch (e) { Logger.warn("[Tietie] 广播失败:", e); }
+}
+
+/** 请求同组最新快照（进房/重连后） */
+export function requestGroupSync() {
+    if (typeof ServerSend !== "function") return;
+    const snap = readOwnSnapshot(ownItem());
+    if (!snap) return;
+    try {
+        ServerSend("ChatRoomChat", {
+            Content: TIETIE_MSG_SYNC,
+            Type: "Hidden",
+            Dictionary: [{ gid: snap.gid }],
+        });
+    } catch (e) { Logger.warn("[Tietie] 请求同步失败:", e); }
+}
+
 /** 写自己那份快照并同步外观（Property 随 ChatRoomCharacterItemUpdate 广播） */
-export function writeOwnSnapshot(item, snap) {
+export function writeOwnSnapshot(item, snap, { broadcast = false } = {}) {
     if (!item) return false;
     item.Property ??= {};
     if (snap) item.Property[TIETIE_PROPERTY_KEY] = serializeSnapshot(snap);
     else delete item.Property[TIETIE_PROPERTY_KEY];
     try { syncItemToServer(item); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
+    if (broadcast) broadcastSnapshot();
     return true;
 }
 
 /**
  * 拖滑块的场景：Property 立即写（本地渲染下一帧就生效），网络同步合并 250ms。
- * 避免每点一下都 ChatRoomCharacterItemUpdate 被服务器限流。
+ * 避免每点一下都 ChatRoomCharacterItemUpdate 被服务器限流；合并后补一次 Hidden 广播。
  */
 let pendingSyncItem = null;
 let pendingSyncTimer = null;
@@ -68,6 +97,7 @@ export function writeOwnSnapshotDebounced(item, snap) {
         pendingSyncItem = null;
         if (!target) return;
         try { syncItemToServer(target); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
+        broadcastSnapshot();
     }, 250);
     return true;
 }

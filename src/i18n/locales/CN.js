@@ -381,5 +381,9 @@ export default {
     "customTietie.pivot_chest": "胸口",
     "customTietie.pivot_head": "头顶",
     "customTietie.mirror": "翻转",
-    "customTietie.back_list": "返回列表"
+    "customTietie.back_list": "返回列表",
+    "customTietie.pull": "拉人",
+    "customTietie.pull_title": "房间里还没入组的贴贴",
+    "customTietie.pull_empty": "没有可拉的人（对方需要先戴上自定义贴贴）",
+    "customTietie.announce_pull": "{0} 把 {1} 拉进了贴贴组"
 };
