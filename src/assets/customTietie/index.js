@@ -8,7 +8,7 @@ import { t } from "../../i18n/index.js";
 import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY } from "./constants.js";
 import { noteTietieRemoved } from "./group.js";
 import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi, handleTietieExitButton, tietieFocusMemberId } from "./dialog.js";
-import { setupTietieRender, drawTietiePreview, refreshTietiePreviewActive, setTietiePreviewActive } from "./render.js";
+import { setupTietieRender, drawTietiePreview, refreshTietiePreviewActive, setTietiePreviewActive, debugTietieRoom } from "./render.js";
 import { setupTietieInteraction, consumeTietieDragClick, cancelTietieInteraction } from "./interaction.js";
 import { setupTietieNet } from "./net.js";
 
@@ -88,6 +88,8 @@ export default function register() {
     setupTietieRender(HookManager);
     setupTietieInteraction(HookManager);
     setupTietieNet(HookManager);
+    // 临时排查入口：控制台执行 SCA_TietieDebug()
+    globalThis.SCA_TietieDebug = debugTietieRoom;
 
     // 贴贴对话框打开时，屏蔽角色预览区域（面板/退出按钮/左侧菜单之外）的点击。
     // 否则点到胸口等部位会命中外观界面的部位热区，直接退出贴贴设置。

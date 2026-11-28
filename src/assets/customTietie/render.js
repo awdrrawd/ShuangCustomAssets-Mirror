@@ -612,3 +612,55 @@ function drawPreviewCharacter(C, frame) {
 export function debugTietieModel() {
     return frameModel;
 }
+
+/** 临时调试：输出房间锚点/补画计划/自然槽位，供控制台排查 */
+export function debugTietieRoom() {
+    const ids = (list) => Array.isArray(list)
+        ? list.map(C => Number(C?.MemberNumber)).filter(Number.isFinite)
+        : [];
+    const memberInfo = (m) => ({
+        id: m.id, order: m.order, dx: m.dx, dy: m.dy, zoom: m.zoom, px: m.px, py: m.py,
+    });
+    return {
+        screen: typeof CurrentScreen === "undefined" ? null : CurrentScreen,
+        activeCharacters: typeof ChatRoomActiveView !== "undefined"
+            && typeof ChatRoomViews !== "undefined"
+            && ChatRoomActiveView === ChatRoomViews?.Character,
+        counts: {
+            view: typeof ChatRoomCharacterViewCharacterCount === "number" ? ChatRoomCharacterViewCharacterCount : null,
+            total: typeof ChatRoomCharacterViewCharacterCountTotal === "number" ? ChatRoomCharacterViewCharacterCountTotal : null,
+            page: typeof ChatRoomCharacterViewOffset === "number" ? ChatRoomCharacterViewOffset : null,
+        },
+        drawlist: ids(ChatRoomCharacterDrawlist),
+        room: ids(roomCharacters),
+        currentCharacter: typeof CurrentCharacter === "undefined"
+            ? null
+            : Number(CurrentCharacter?.MemberNumber) || null,
+        dialogFocusItem: typeof DialogFocusItem === "undefined"
+            ? null
+            : DialogFocusItem?.Asset?.Name ?? null,
+        groups: frameModel?.groups
+            ? [...frameModel.groups].map(([gid, group]) => ({
+                gid,
+                leaderId: group.leaderId,
+                members: group.members.map(memberInfo),
+            }))
+            : [],
+        transforms: [...frameTransformByGid].map(([gid, t]) => ({
+            gid, anchor: t.anchor, shiftX: t.shiftX,
+        })),
+        naturals: [...naturalByGid].map(([gid, map]) => ({
+            gid,
+            members: [...map].map(([id, p]) => ({
+                id, X: p.X, Y: p.Y, Zoom: p.Zoom, age: Date.now() - p.at,
+            })),
+        })),
+        plans: [...crossPagePlans].map(([gid, p]) => ({
+            gid,
+            firstId: p.firstId,
+            lastId: p.lastId,
+            before: p.before.map(m => m.id),
+            after: p.after.map(m => m.id),
+        })),
+    };
+}
