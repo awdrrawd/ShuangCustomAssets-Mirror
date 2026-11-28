@@ -7,7 +7,7 @@ import { HookManager } from "@sugarch/bc-mod-hook-manager";
 import { t } from "../../i18n/index.js";
 import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY } from "./constants.js";
 import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi, handleTietieExitButton } from "./dialog.js";
-import { setupTietieRender } from "./render.js";
+import { setupTietieRender, drawTietiePreview, refreshTietiePreviewActive, setTietiePreviewActive } from "./render.js";
 import { setupTietieNet } from "./net.js";
 
 /**
@@ -50,9 +50,14 @@ const extended = {
     ScriptHooks: {
         Load: (_data, originalFunction) => {
             originalFunction();
-            if (isTietieFocus()) openTietieDialog(DialogFocusItem);
+            if (isTietieFocus()) {
+                openTietieDialog(DialogFocusItem);
+                refreshTietiePreviewActive(DialogFocusItem);
+            }
         },
         Draw: (_data, originalFunction) => {
+            // 先补画组内其他成员（在原生预览标题/面板之下），再走原生 UI
+            if (isTietieFocus()) drawTietiePreview(DialogFocusItem);
             originalFunction();
             if (isTietieFocus()) drawTietieDialog(DialogFocusItem);
         },
@@ -63,7 +68,10 @@ const extended = {
             originalFunction();
             if (isTietieFocus()) clickTietieDialog(DialogFocusItem);
         },
-        Exit: () => resetTietieUi(),
+        Exit: () => {
+            resetTietieUi();
+            setTietiePreviewActive(false);
+        },
     },
 };
 

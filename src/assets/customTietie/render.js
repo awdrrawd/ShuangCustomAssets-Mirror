@@ -12,7 +12,8 @@
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
 import { frameOf } from "./layout.mjs";
-import { scanRoomGroups, leaderOf, characterWearsTietie } from "./group.js";
+import { scanRoomGroups, leaderOf, characterWearsTietie, readOwnSnapshot } from "./group.js";
+import { TIETIE_ASSET_NAME } from "./constants.js";
 
 const PAGE_SIZE = 10;
 const ANCHOR_TTL_MS = 400;
@@ -22,6 +23,12 @@ const anchorByGid = new Map();
 /** 本帧模型：{groups: Map<gid,{leaderId}>, byMember: Map<id,{gid,member,leaderId}>} */
 let frameModel = null;
 let roomCharacters = [];
+/** 外观预览期间的临时模型：id -> {gid, member, leaderId} */
+let previewNodes = null;
+let previewCharacters = null;
+/** 预览是否接管「当前外观角色」的绘制（避免原生小人 + 组预览叠在一起） */
+let previewActive = false;
+let previewDrawLock = false;
 
 function sameOrder(a, b) {
     return a.order - b.order || a.id - b.id;
@@ -71,9 +78,11 @@ function reorder(list, model) {
 }
 
 function nodeOfCanvas(source) {
-    for (const C of roomCharacters) {
+    const list = previewCharacters ?? roomCharacters;
+    for (const C of list) {
         if (C.Canvas !== source && C.CanvasBlink !== source) continue;
-        return frameModel?.byMember.get(Number(C.MemberNumber)) ?? null;
+        const id = Number(C.MemberNumber);
+        return previewNodes?.get(id) ?? frameModel?.byMember.get(id) ?? null;
     }
     return null;
 }
@@ -118,9 +127,19 @@ export function setupTietieRender(hooks) {
             catch (e) { Logger.warn("[Tietie] 定位失败:", e); }
         });
 
+    // 外观预览：接管当前选中角色的原生绘制。否则原生小人会留在 (660,90)，
+    // 组预览再画一份，调整 dx 时会看到两个重叠/错位的自己。
+    hooks.hookFunction("DrawCharacter", 0, (args, next) => {
+        if (!previewActive || previewDrawLock) return next(args);
+        if (typeof CurrentScreen === "undefined" || CurrentScreen !== "Appearance") return next(args);
+        if (typeof DialogFocusItem === "undefined" || DialogFocusItem?.Asset?.Name !== TIETIE_ASSET_NAME) return next(args);
+        if (typeof CharacterAppearanceSelection !== "undefined" && args[0] === CharacterAppearanceSelection) return;
+        return next(args);
+    });
+
     hooks.hookFunction("DrawImageEx", 0, (args, next) => {
         const [source, destCanvas] = args;
-        if (!frameModel || destCanvas !== MainCanvas) return next(args);
+        if (destCanvas !== MainCanvas || (!frameModel && !previewNodes)) return next(args);
         const node = nodeOfCanvas(source);
         if (!node || (!node.member.mirror && !node.member.invert)) return next(args);
         const opts = { ...(args[4] ?? {}) };
@@ -129,6 +148,94 @@ export function setupTietieRender(hooks) {
         args[4] = opts;
         return next(args);
     });
+}
+
+function appearanceAnchor(selected) {
+    // 与 BC AppearanceRun 的第二个 DrawCharacter 保持一致
+    return selected.IsPlayer?.()
+        ? { X: 660, Y: 90, Zoom: 0.95 }
+        : { X: 660, Y: 0, Zoom: 1 };
+}
+
+function collectPreviewMembers(snap, selected) {
+    const ownerId = Number(selected.MemberNumber);
+    if (!findMember(snap, ownerId)) return [];
+    const list = typeof ChatRoomCharacter === "undefined" ? [] : ChatRoomCharacter;
+    const present = [];
+    for (const member of snap.members) {
+        const C = member.id === ownerId ? selected : list.find(c => Number(c.MemberNumber) === member.id);
+        if (C && characterWearsTietie(C)) present.push({ member, C });
+    }
+    return present;
+}
+
+/** 打开道具时先判断是否需要接管外观预览（组内至少 2 人在场且佩戴） */
+export function refreshTietiePreviewActive(item) {
+    const snap = readOwnSnapshot(item);
+    const selected = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
+    previewActive = !!(snap && selected && collectPreviewMembers(snap, selected).length >= 2);
+    return previewActive;
+}
+
+export function setTietiePreviewActive(active) {
+    previewActive = !!active;
+}
+
+/**
+ * 外观界面预览：接管当前角色，把整组按本地快照摆出来。
+ * 只读本地 Property（编辑时每帧变化），不触发任何服务器同步。
+ */
+export function drawTietiePreview(item) {
+    const snap = readOwnSnapshot(item);
+    const selected = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
+    if (!snap || !selected) {
+        previewActive = false;
+        return;
+    }
+    const present = collectPreviewMembers(snap, selected);
+    const wasActive = previewActive;
+    previewActive = present.length >= 2;
+    const anchor = appearanceAnchor(selected);
+    if (!previewActive) {
+        // 刚有人摘道具/离场：本帧原生小人已被抑制，补画当前角色，避免闪空
+        if (wasActive) {
+            const C = present[0]?.C ?? selected;
+            previewDrawLock = true;
+            try { drawPreviewCharacter(C, anchor); }
+            finally { previewDrawLock = false; }
+        }
+        return;
+    }
+
+    const ownerId = Number(selected.MemberNumber);
+    const presentIds = new Set(present.map(p => p.member.id));
+    const leaderId = leaderOf(snap, presentIds);
+    previewNodes = new Map();
+    previewCharacters = present.map(p => p.C);
+    for (const { member, C } of present) {
+        previewNodes.set(Number(C.MemberNumber), { gid: snap.gid, member, leaderId });
+    }
+    previewDrawLock = true;
+    try {
+        const ordered = [...present].sort((a, b) => a.member.order - b.member.order || a.member.id - b.member.id);
+        const self = ordered.find(p => p.member.id === ownerId);
+        // 组长自然位置固定为外观预览位置；其他成员按帧参数相对摆放
+        for (const p of ordered) if (p !== self) drawPreviewCharacter(p.C, frameOf(anchor, p.member));
+        if (self) drawPreviewCharacter(self.C, frameOf(anchor, self.member));
+    } finally {
+        previewDrawLock = false;
+        previewNodes = null;
+        previewCharacters = null;
+    }
+}
+
+function drawPreviewCharacter(C, frame) {
+    try {
+        if (!C?.Canvas && typeof CharacterLoadCanvas === "function") CharacterLoadCanvas(C);
+        if (C?.Canvas) DrawCharacter(C, frame.X, frame.Y, frame.Zoom);
+    } catch (e) {
+        Logger.warn("[Tietie] 预览绘制失败:", e);
+    }
 }
 
 /** 供调试/单测查看当前模型（不参与渲染） */

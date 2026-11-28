@@ -3,12 +3,14 @@
  *
  * 视图：root（创建/加入）→ join（房间组列表）→ group（成员列表）→ edit（画框编辑）
  *       group → pull（拉未入组的人）
- * 人人平等：任何成员都能编辑任何成员的帧参数；编辑立即写本地 Property，网络同步 250ms 合并。
+ * 人人平等：任何成员都能编辑任何成员的帧参数；编辑只改本地 Property 供预览，
+ * 确认（返回列表/退出对话框）时才同步服务器并广播。
  */
 import { t } from "../../i18n/index.js";
+import { Logger } from "../../lib/utils.js";
 import { TIETIE_PANEL, TIETIE_MAX_MEMBERS, TIETIE_ASSET_NAME } from "./constants.js";
 import {
-    createSnapshot, readOwnSnapshot, writeOwnSnapshot, writeOwnSnapshotDebounced,
+    createSnapshot, readOwnSnapshot, writeOwnSnapshot, writeOwnSnapshotLocal, commitOwnSnapshot,
     scanRoomGroups, snapshotOfCharacter, findMember, withMember, withoutMember, latestSnapshot,
     updateMember, moveMember, announce, ownItem, requestGroupSync,
     playerItem, adoptLatestRoomSnapshot, pruneLostMembers, prunePlayerSnapshot
@@ -37,7 +39,26 @@ const PIVOTS = [
 
 const ui = { view: "root", groups: [], candidates: [], message: "", page: 0, selected: null };
 
+/** 待提交的编辑：{ item, owner }，owner 在退出时可能已取不到，先缓存 */
+let pendingEdit = null;
+
+function markPendingEdit(item) {
+    if (!item) return;
+    const owner = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
+    pendingEdit = { item, owner };
+}
+
+/** 把本次编辑一次性同步服务器并广播（不产生中间帧的网络请求） */
+function commitPendingEdit() {
+    const pending = pendingEdit;
+    if (!pending) return;
+    pendingEdit = null;
+    try { commitOwnSnapshot(pending.item, pending.owner); }
+    catch (e) { Logger.warn("[Tietie] 提交编辑失败:", e); }
+}
+
 export function resetTietieUi() {
+    commitPendingEdit();
     ui.view = "root";
     ui.groups = [];
     ui.candidates = [];
@@ -47,6 +68,7 @@ export function resetTietieUi() {
 }
 
 export function openTietieDialog(item) {
+    commitPendingEdit();
     // 先把自己这份补齐：对方可能是不会回 Hidden 广播的客户端，或自己之前落后了
     adoptLatestRoomSnapshot(playerItem());
     prunePlayerSnapshot();
@@ -192,8 +214,14 @@ const groupRowY = (i) => CONTENT_Y + i * 36;
 
 export function drawTietieDialog(item) {
     const own = readOwnSnapshot(item);
-    if ((ui.view === "group" || ui.view === "edit") && !(own && findMember(own, myId()))) ui.view = "root";
-    if (ui.view === "edit" && !(own && findMember(own, ui.selected))) ui.view = "group";
+    if ((ui.view === "group" || ui.view === "edit") && !(own && findMember(own, myId()))) {
+        commitPendingEdit();
+        ui.view = "root";
+    }
+    if (ui.view === "edit" && !(own && findMember(own, ui.selected))) {
+        commitPendingEdit();
+        ui.view = "group";
+    }
     drawPanel();
     // 标题由各视图自己画：join/pull/group/edit 用当前上下文（组名、成员名）占同一行，
     // 避免再叠一层「自定义贴贴」标题。
@@ -355,6 +383,7 @@ export function handleTietieExitButton() {
         return true;
     }
     if (ui.view === "pull" || ui.view === "edit") {
+        if (ui.view === "edit") commitPendingEdit();
         ui.view = "group";
         ui.message = "";
         return true;
@@ -423,7 +452,7 @@ function clickEditView(item) {
     const own = readOwnSnapshot(ownItem() ?? item);
     const m = own && findMember(own, ui.selected);
     if (!m) { ui.view = "group"; return; }
-    if (clickButton(CX - 110, FOOTER_Y, 220, 56)) { ui.view = "group"; return; }
+    if (clickButton(CX - 110, FOOTER_Y, 220, 56)) { commitPendingEdit(); ui.view = "group"; return; }
 
     if (clickButton(MINUS_X, rowY(0) - 20, STEP_W, 40)) patchSelected(item, { dx: m.dx - 10 });
     if (clickButton(PLUS_X, rowY(0) - 20, STEP_W, 40)) patchSelected(item, { dx: m.dx + 10 });
@@ -480,7 +509,10 @@ function patchSelected(item, patch) {
     const own = readOwnSnapshot(mine);
     if (!own) return;
     const next = updateMember(own, ui.selected, patch, playerId());
-    if (next) writeOwnSnapshotDebounced(mine, next);
+    if (next) {
+        writeOwnSnapshotLocal(mine, next);
+        markPendingEdit(mine);
+    }
 }
 
 function moveSelected(item, delta) {
@@ -488,5 +520,8 @@ function moveSelected(item, delta) {
     const own = readOwnSnapshot(mine);
     if (!own) return;
     const next = moveMember(own, ui.selected, delta, playerId());
-    if (next) writeOwnSnapshotDebounced(mine, next);
+    if (next) {
+        writeOwnSnapshotLocal(mine, next);
+        markPendingEdit(mine);
+    }
 }

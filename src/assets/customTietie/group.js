@@ -80,25 +80,22 @@ export function writeOwnSnapshot(item, snap, { broadcast = false, owner = null }
 }
 
 /**
- * 拖滑块的场景：Property 立即写（本地渲染下一帧就生效），网络同步合并 250ms。
- * 避免每点一下都 ChatRoomCharacterItemUpdate 被服务器限流；合并后补一次 Hidden 广播。
+ * 编辑预览：只改本地 Property，不碰服务器。
+ * 外观预览与房间渲染下一帧就能读到新值；确认（返回列表/退出）时再提交。
  */
-let pendingSyncItem = null;
-let pendingSyncTimer = null;
-export function writeOwnSnapshotDebounced(item, snap) {
+export function writeOwnSnapshotLocal(item, snap) {
     if (!item) return false;
     item.Property ??= {};
-    item.Property[TIETIE_PROPERTY_KEY] = serializeSnapshot(snap);
-    pendingSyncItem = item;
-    clearTimeout(pendingSyncTimer);
-    pendingSyncTimer = setTimeout(() => {
-        pendingSyncTimer = null;
-        const target = pendingSyncItem;
-        pendingSyncItem = null;
-        if (!target) return;
-        try { syncItemToServer(target); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
-        broadcastSnapshot();
-    }, 250);
+    if (snap) item.Property[TIETIE_PROPERTY_KEY] = serializeSnapshot(snap);
+    else delete item.Property[TIETIE_PROPERTY_KEY];
+    return true;
+}
+
+/** 提交本地编辑：同步外观并广播。owner 显式传入，避免退出时取不到当前角色 */
+export function commitOwnSnapshot(item, owner = null) {
+    if (!item) return false;
+    try { syncItemToServer(item, owner); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
+    broadcastSnapshot(undefined, item);
     return true;
 }
 
