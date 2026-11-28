@@ -144,6 +144,13 @@ test('master switch and owner blocking stop texture rendering and preview reques
     assert.equal(api.settings.isPlayerBlocked(player.MemberNumber), false);
 });
 
+test('refresh widget preference defaults on and follows the saved setting', () => {
+    const { api } = session();
+    assert.equal(api.settings.getRefreshWidgetEnabled(), true);
+    api.settings.getSettings().refreshWidgetEnabled = false;
+    assert.equal(api.settings.getRefreshWidgetEnabled(), false);
+});
+
 test('capacity estimates only the requested key in UTF-8 bytes', () => {
     const { api } = session();
     const packet = api.capacity.extensionPacket('Example', { text: '中文' });
