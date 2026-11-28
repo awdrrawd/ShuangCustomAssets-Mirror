@@ -135,6 +135,13 @@ export function characterWearsTietie(C) {
 }
 
 /**
+ * 登录/进房时角色外观是分批到达的：先看到「人在场但道具还没加载」不能立刻判为退组。
+ * 连续 3 秒确认没戴才剔除；道具一旦出现就清掉计时。
+ */
+const LOST_GRACE_MS = 3000;
+const missingSince = new Map();
+
+/**
  * 把「人在房间里、但已经把道具摘了」的成员从快照里剔除。
  * 不在房间的成员保留（可能只是离线/换房）；返回同一对象表示没有变化。
  */
@@ -143,9 +150,15 @@ export function pruneLostMembers(snap) {
     if (typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom()) return snap;
     const list = typeof ChatRoomCharacter === "undefined" ? null : ChatRoomCharacter;
     if (!Array.isArray(list)) return snap;
+
+    const now = Date.now();
     const members = snap.members.filter((m) => {
         const C = list.find(c => Number(c.MemberNumber) === m.id);
-        return !C || characterWearsTietie(C); // 不在场保留；在场必须还戴着
+        if (!C) { missingSince.delete(m.id); return true; } // 不在场：保留
+        if (characterWearsTietie(C)) { missingSince.delete(m.id); return true; }
+        const since = missingSince.get(m.id) ?? now;
+        missingSince.set(m.id, since);
+        return now - since < LOST_GRACE_MS; // 登录同步期间先宽限
     });
     if (members.length === snap.members.length) return snap;
     if (members.length === 0) return null;

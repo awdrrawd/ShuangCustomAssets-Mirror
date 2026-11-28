@@ -30,6 +30,9 @@ const asset = {
     DynamicGroupName: TIETIE_GROUP,
     AllowColorize: false,
     Extended: true,
+    // 让 ItemPropertiesCompress 能通过 Archetype 找到 NoArch baseline，
+    // 否则 SCTGroup 在 ServerPlayerAppearanceSync 时会被压缩掉，重登即丢组。
+    Archetype: "noarch",
     AllowLock: false,
     AllowTighten: false,
     DrawLocks: false,
