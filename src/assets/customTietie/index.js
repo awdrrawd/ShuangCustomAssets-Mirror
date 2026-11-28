@@ -5,11 +5,17 @@
 import { AssetManager } from "@sugarch/bc-asset-manager";
 import { HookManager } from "@sugarch/bc-mod-hook-manager";
 import { t } from "../../i18n/index.js";
-import { BADGE_IMAGE_URL } from "../constants.js";
 import { TIETIE_ASSET_NAME, TIETIE_GROUP, TIETIE_PROPERTY_KEY } from "./constants.js";
 import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi } from "./dialog.js";
 import { setupTietieRender } from "./render.js";
 import { setupTietieNet } from "./net.js";
+
+/**
+ * 道具预览图：assets/SCA_tietie_logo.png 由 rollup 原样复制到 dist 根目录。
+ * 相对 import.meta.url 解析，开发服（localhost:8080）与线上/CDN 都指向同一站点，
+ * 不依赖写死的 CDN 域名，也不再借用插件 logo。
+ */
+const PREVIEW_IMAGE_URL = new URL("../SCA_tietie_logo.png", import.meta.url).href;
 
 const asset = {
     Name: TIETIE_ASSET_NAME,
@@ -64,7 +70,7 @@ export default function register() {
     setupTietieNet(HookManager);
 
     const preview = `Assets/Female3DCG/${TIETIE_GROUP}/Preview/${TIETIE_ASSET_NAME}.png`;
-    AssetManager.addImageMapping({ [preview]: BADGE_IMAGE_URL });
+    AssetManager.addImageMapping({ [preview]: PREVIEW_IMAGE_URL });
 
     AssetManager.afterLoad(() => {
         const obj = AssetGet("Female3DCG", TIETIE_GROUP, TIETIE_ASSET_NAME);
