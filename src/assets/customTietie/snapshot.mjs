@@ -68,6 +68,11 @@ export function parseSnapshot(raw) {
         if (members.length >= TIETIE_MAX_MEMBERS) break;
     }
     if (members.length === 0) return null;
+    // 归一化 order 为 0..n-1：删人/重加后旧 order 可能出现 3/2 这种显示
+    const rank = new Map([...members]
+        .sort((a, b) => a.order - b.order || a.id - b.id)
+        .map((m, i) => [m.id, i]));
+    for (const m of members) m.order = rank.get(m.id);
     const ids = new Set(members.map(m => m.id));
     const leader = Number.isInteger(Number(data.leader)) && ids.has(Number(data.leader))
         ? Number(data.leader) : members[0].id;

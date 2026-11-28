@@ -35,6 +35,28 @@ let previewDrawLock = false;
 let previewShiftLock = null;
 /** 预览中的成员 id：外观界面里这些角色的其他绘制来源统一压掉，避免重影 */
 let previewIds = new Set();
+let wardrobeHidden = false;
+
+/** 衣柜屏幕的角色预览画在独立 DOM canvas 上，直接隐藏这些 canvas，避免和主画布预览叠加 */
+function syncWardrobePreviewVisibility() {
+    if (typeof document === "undefined") return;
+    const want = previewActive
+        && typeof DialogFocusItem !== "undefined"
+        && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME;
+    if (want === wardrobeHidden) return;
+    wardrobeHidden = want;
+    const ids = ["wardrobe-main-canvas", "wardrobe-side-canvas"];
+    for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el) el.style.visibility = want ? "hidden" : "";
+    }
+    for (const el of document.querySelectorAll('[id^="wardrobe-slot-canvas-"]')) {
+        el.style.visibility = want ? "hidden" : "";
+    }
+    if (!want && typeof WardrobeInvalidateCanvasCache === "function") {
+        try { WardrobeInvalidateCanvasCache(); } catch { /* ignore */ }
+    }
+}
 
 function sameOrder(a, b) {
     return a.order - b.order || a.id - b.id;
@@ -185,17 +207,16 @@ export function setupTietieRender(hooks) {
 
     hooks.hookFunction("DrawImageEx", 1000, (args, next) => {
         const [source, destCanvas] = args;
-        if (destCanvas !== MainCanvas) return next(args);
-        // 最终兜底：原生/其他 mod 不管怎么调 DrawCharacter，角色身体最后都会落到
-        // DrawImageEx(Canvas, MainCanvas, ...)。预览期间直接跳过组员画布的绘制，
-        // 比只拦 DrawCharacter 更可靠；我们自己的预览用 previewDrawLock 放行。
+        // 最终兜底：原生/其他 mod 不管怎么调 DrawCharacter、画到 MainCanvas 还是
+        // 衣柜的 DOM canvas，角色身体最后都会落到 DrawImageEx(Canvas, dest, ...)。
+        // 预览期间直接跳过组员画布，比只拦 DrawCharacter 更可靠；自己的预览用 previewDrawLock 放行。
         if (previewActive && !previewDrawLock
-            && CurrentScreen === "Appearance"
             && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME
             && (isPreviewCharacterCanvas(source)
                 || (typeof TempCanvas !== "undefined" && source === TempCanvas?.canvas))) {
             return;
         }
+        if (destCanvas !== MainCanvas) return next(args);
         if (!frameModel && !previewNodes) return next(args);
         const node = nodeOfCanvas(source);
         if (!node || (!node.member.mirror && !node.member.invert)) return next(args);
@@ -251,6 +272,7 @@ export function refreshTietiePreviewActive(item) {
     const layout = buildPreviewLayout(item);
     previewActive = !!layout?.frames;
     previewIds = new Set(previewActive ? layout.present.map(p => Number(p.C.MemberNumber)) : []);
+    syncWardrobePreviewVisibility();
     return previewActive;
 }
 
@@ -260,6 +282,7 @@ export function setTietiePreviewActive(active) {
         previewShiftLock = null;
         previewIds = new Set();
     }
+    syncWardrobePreviewVisibility();
 }
 
 /** 拖动/缩放期间冻结居中偏移；传 null 恢复自动居中 */
@@ -316,6 +339,7 @@ export function drawTietiePreview(item, focusId = 0) {
     const wasActive = previewActive;
     previewActive = !!layout?.frames;
     previewIds = new Set(previewActive ? layout.present.map(p => Number(p.C.MemberNumber)) : []);
+    syncWardrobePreviewVisibility();
     if (!previewActive) {
         // 刚有人摘道具/离场：本帧原生小人已被抑制，补画当前角色，避免闪空
         if (wasActive) {

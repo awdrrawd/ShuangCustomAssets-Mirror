@@ -43,6 +43,19 @@ test("parseSnapshot 夹取脏数据并丢弃非法成员", () => {
     assert.equal(s.members[1].zoom, 0.1, "zoom 下限夹到 0.1");
 });
 
+test("parseSnapshot 归一化 order 并按 id 去重", () => {
+    const s = snap.parseSnapshot(JSON.stringify({
+        gid: "g-order",
+        members: [
+            { id: 1, order: 5 },
+            { id: 2, order: 2 },
+            { id: 1, order: 9 },
+        ],
+    }));
+    assert.equal(s.members.length, 2);
+    assert.deepEqual(s.members.map(m => [m.id, m.order]), [[1, 1], [2, 0]]);
+});
+
 test("parseSnapshot 拒绝非法输入", () => {
     for (const raw of ["", "{", "{}", JSON.stringify({ gid: "x", members: [] }), null, 42,
         JSON.stringify({ gid: "x", members: [{ id: 0 }] })]) {
