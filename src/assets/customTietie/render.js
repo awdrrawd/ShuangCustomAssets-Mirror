@@ -174,27 +174,17 @@ function applyFrame(C, args) {
     const viewWidth = typeof ChatRoomCharacterViewWidth === "number"
         ? ChatRoomCharacterViewWidth
         : 1000;
-    // 按 Y 分行，X 取组员最多的一排。只按第一排会被远端单人拖到屏幕外，
-    // 全员平均又会被拉到画面中央；多数排更接近组员实际聚集的位置。
-    const rows = [];
-    for (const entry of recent) {
-        const y = entry[1].Y;
-        let row = rows.find(r => Math.abs(r.Y - y) <= 1);
-        if (!row) {
-            row = { Y: y, entries: [] };
-            rows.push(row);
-        }
-        row.entries.push(entry);
-    }
-    rows.sort((a, b) => a.Y - b.Y);
-    const anchorRow = rows.reduce((best, row) => (row.entries.length > best.entries.length ? row : best), rows[0]);
+    // 锚点 X 取上排组员的平均；整组居中偏移必须按全员算，
+    // 否则下排成员会被单独按上排的偏移甩到屏幕外。
+    const firstRow = recent.filter(([, p]) => Math.abs(p.Y - firstY) <= 1);
+    const anchorRow = firstRow.length ? firstRow : recent;
     const anchor = {
-        X: anchorRow.entries.reduce((s, [, p]) => s + slotCenterX(p.X, slotCount, viewWidth), 0)
-            / anchorRow.entries.length,
+        X: anchorRow.reduce((s, [, p]) => s + slotCenterX(p.X, slotCount, viewWidth), 0)
+            / anchorRow.length,
         Y: firstY,
-        Zoom: recent.reduce((s, [, p]) => s + p.Zoom, 0) / recent.length,
+        Zoom: anchorRow.reduce((s, [, p]) => s + p.Zoom, 0) / anchorRow.length,
     };
-    // 整组按所有可见组员的身体中心居中；Y 仍由最上排决定
+    // 上排决定锚点，整组按所有可见组员的身体中心居中
     const frames = group.members.map(member => frameOf(anchor, member));
     const centerX = frames.reduce((s, f) => s + frameCenterX(f), 0) / frames.length;
     const shiftX = anchor.X - centerX;
