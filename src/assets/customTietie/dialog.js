@@ -17,7 +17,7 @@ import {
     playerItem, adoptLatestRoomSnapshot, pruneLostMembers, prunePlayerSnapshot, clearTietieLeftMarker
 } from "./group.js";
 import { syncTietieLeash } from "./leash.js";
-import { normalizeAngle } from "./layout.mjs";
+import { normalizeAngle, equalButtonLayout } from "./layout.mjs";
 
 const P = TIETIE_PANEL;
 const ROWS_PER_PAGE = 5;
@@ -35,7 +35,13 @@ const CONTENT_Y = P.y + 120;
 const FOOTER_Y = P.y + P.h - 70;
 const MESSAGE_Y = P.y + P.h - 110;
 
-/** 对齐点预设：脚底中心 / 胸口 / 头顶（角色画布 500×1000） */
+/**
+ * 对齐点预设：脚底中心 / 胸口 / 头顶（角色画布 500×1000）。
+ * 这个点只用来决定「跟其他成员怎么堆叠对齐」（见 layout.mjs 的 frameOf），
+ * 跟旋转中心是两个独立的概念——旋转永远围绕画布自身几何中心转，跟这里选哪个
+ * 对齐点无关，见 layout.mjs 的 rotationCenterOf 和 render.js 里 DrawImageEx hook
+ * 的说明。
+ */
 const PIVOTS = [
     { key: "pivot_feet", px: 250, py: 1000 },
     { key: "pivot_chest", px: 250, py: 600 },
@@ -227,13 +233,19 @@ function fillRoundRect(x, y, w, h, r, fill, stroke = null) {
     ctx.restore();
 }
 
-/** 左/右对齐文字（Canvas 默认 textAlign=center，列表行需要左对齐才像列表） */
-function drawTextAt(text, x, y, color, size, align = "left", maxWidth = 0) {
+/**
+ * 任意对齐、固定字号的文字（Canvas 默认 textAlign=center，列表行需要左对齐才像列表）。
+ * 与 DrawTextFit 不同：字号是调用方显式给定的固定值，不会随文字长度自动放大到 36，
+ * 用于需要精确控制行高（避免相邻行重叠）的场合；超宽文字仍会被 maxWidth 压缩，不会溢出。
+ * outline 可选，画一层偏移 1px 的描边色，效果等同 DrawTextFit 的 BackColor 参数。
+ */
+function drawTextAt(text, x, y, color, size, align = "left", maxWidth = 0, outline = null) {
     const ctx = MainCanvas;
     ctx.save();
     ctx.font = CommonGetFont(String(size));
     ctx.textAlign = align;
     ctx.textBaseline = "middle";
+    if (outline) { ctx.fillStyle = outline; ctx.fillText(text, x + 1, y + 1, maxWidth || undefined); }
     ctx.fillStyle = color;
     ctx.fillText(text, x, y, maxWidth || undefined);
     ctx.restore();
@@ -244,17 +256,26 @@ function drawCard(x, y, w, h) {
     fillRoundRect(x, y, w, h, 9, over ? CARD_HOVER : CARD_BG, over ? ACCENT : CARD_BORDER);
 }
 
-function drawPillButton(x, y, w, h, label, base, hover, textColor = DARK_TEXT, active = false) {
+/**
+ * fontSize 可选：不传则沿用原本的 DrawTextFit 自动放大行为（给大多数按钮用，如 管理/返回/离开）。
+ * 传了就改用固定字号的 drawTextAt——DrawTextFit 只按宽度收缩，不管按钮高度，短文字在小按钮
+ * （比如成员行内 96×32 的带队按钮）里可能被放大到跟高度不成比例，这里用固定字号精确控制。
+ */
+function drawPillButton(x, y, w, h, label, base, hover, textColor = DARK_TEXT, active = false, fontSize = null) {
     const over = MouseIn(x, y, w, h);
     const fill = active ? ACCENT : over ? hover : base;
     fillRoundRect(x, y, w, h, h / 2, fill, "rgba(0, 0, 0, 0.35)");
-    DrawTextFit(label, x + w / 2, y + h / 2 + 1, w - 24, active ? DARK_TEXT : textColor);
+    const color = active ? DARK_TEXT : textColor;
+    if (fontSize) drawTextAt(label, x + w / 2, y + h / 2 + 1, color, fontSize, "center", w - 24);
+    else DrawTextFit(label, x + w / 2, y + h / 2 + 1, w - 24, color);
 }
 
 function drawTag(label, x, y, color) {
     const w = label.length > 2 ? 76 : 58;
     fillRoundRect(x, y + 6, w, 20, 10, color);
-    DrawTextFit(label, x + w / 2, y + 17, w - 10, "#161006");
+    // 20px 高的小徽章用固定字号（DrawTextFit 只管宽度不管高度，短文字如"我"单字
+    // 在这么窄的宽度限制下会被自动放大到接近 36px 的上限，纵向直接溢出徽章撞到相邻行）。
+    drawTextAt(label, x + w / 2, y + 17, "#161006", 16, "center", w - 10);
     return w + 6;
 }
 
@@ -375,14 +396,28 @@ function clickPager(pages, page) {
     return null;
 }
 
+/**
+ * drawGroupView 的头部要塞 3 行文字（组名/带队信息/提示），但 TITLE_Y 到 SUB_Y 原本
+ * 只留了给 2 行用的间距（50px），DrawTextFit 又会把短字符串自动放大到 36px 字号，
+ * 3 行实际会彼此压线甚至重叠。这里用固定字号的 drawTextAt 取代自动放大的 DrawTextFit，
+ * 行高可预先算好，再各留出安全间距（见每行后的 px 差值注释）。
+ * 三行字号在这个基础上再 +1pt（用户反馈：贴贴组/带队/点击成员这三行偏小）。
+ */
+const GROUP_ESCORT_Y = TITLE_Y + 34; // 距组名(字号26)34px，足够 (26+20)/2*1.3≈30 的安全间距
+const GROUP_HINT_Y = GROUP_ESCORT_Y + 28; // 距带队信息(字号20)28px，足够 (20+18)/2*1.3≈25 的安全间距
+
 function drawGroupView(own) {
     if (!own) { drawRootView(); return; }
-    DrawTextFit(own.name, CX, TITLE_Y, P.w - 300, "White", "Black");
+    // own.name 默认就是 t("customTietie.default_group_name")（"贴贴组"），
+    // 创建后也可能被改名，但这里显示的始终是这一行「组名」文字。
+    drawTextAt(own.name, CX, TITLE_Y, "#FFFFFF", 27, "center", P.w - 300, "Black");
     drawCountBadge(`${own.members.length}/${TIETIE_MAX_MEMBERS}`);
     const escort = escortOf(own);
-    DrawTextFit(`${t("customTietie.escort")}: ${escort ? memberName(escort.id) : t("customTietie.escort_none")}`,
-        CX, SUB_Y - 26, P.w - 120, escort ? ACCENT : "rgba(205, 215, 225, 0.9)", "Black");
-    DrawTextFit(t("customTietie.hint_group"), CX, SUB_Y, P.w - 120, "rgba(205, 215, 225, 0.9)", "Black");
+    // "带队" 这里指的是这行状态文字；成员列表每一行的带队按钮标签是另一个单独调整的字号，见 drawMemberRow。
+    drawTextAt(`${t("customTietie.escort")}: ${escort ? memberName(escort.id) : t("customTietie.escort_none")}`,
+        CX, GROUP_ESCORT_Y, escort ? ACCENT : "rgba(205, 215, 225, 0.9)", 21, "center", P.w - 120, "Black");
+    // hint_group 的文案是「点击成员即可调整其位置与顺序」
+    drawTextAt(t("customTietie.hint_group"), CX, GROUP_HINT_Y, "rgba(205, 215, 225, 0.9)", 19, "center", P.w - 120, "Black");
     const view = paginate(orderedMembers(own), ui.groupPage, MEMBER_ROWS_PER_PAGE);
     view.items.forEach((m, i) => drawMemberRow(m, i, view.page * MEMBER_ROWS_PER_PAGE + i + 1, own));
     drawPillButton(P.x + 30, FOOTER_Y, 140, 56, t("customTietie.manage"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
@@ -412,10 +447,12 @@ function drawMemberRow(m, row, number, own) {
     // 当前带队者即使已经离房也要保留按钮，否则没有入口取消带队
     if (roomCharacterIds().has(m.id) || Number(own.lead) === m.id) {
         const active = Number(own.lead) === m.id;
+        // 固定字号（-2pt 微调）：96×32 的小按钮里，"带队"/"带队中" 原本走 DrawTextFit
+        // 自动放大，纵向容易溢出按钮撞到旁边的名字/序号。
         drawPillButton(x + w - 96, y, 96, 32,
             active ? t("customTietie.escort_active") : t("customTietie.escort"),
             active ? ACCENT : NEUTRAL, active ? ACCENT_HOVER : NEUTRAL_HOVER,
-            active ? DARK_TEXT : "#FFFFFF");
+            active ? DARK_TEXT : "#FFFFFF", false, 20);
     }
 }
 
@@ -515,12 +552,25 @@ function drawOrderRow(row, own, m) {
     drawPillButton(PLUS_X, rowY(row) - 20, STEP_W, 40, "▼", NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
 }
 
+/**
+ * 对齐点按钮的宽度/间距：随 PIVOTS 数量自动算，占满与数字行 [-]...[+] 相同的总宽度
+ * （MINUS_X 到 PLUS_X+STEP_W），新增/减少选项都不会把按钮挤出面板或互相重叠。
+ * 具体的等分算法在 layout.mjs 的 equalButtonLayout（纯函数，有单测覆盖），
+ * 这里只负责把它接到这个对话框自己的坐标系上。
+ * 画图（drawPivotRow）和点击判定（clickEditView）必须用同一个函数算坐标，
+ * 否则两边的数字一旦改动就可能各自漂移，点击命中的按钮会跟画出来的位置不一致。
+ */
+function pivotButtonLayout() {
+    return equalButtonLayout((PLUS_X + STEP_W) - MINUS_X, PIVOTS.length);
+}
+
 function drawPivotRow(row, m) {
     drawRowHover(row);
     DrawTextFit(t("customTietie.pivot"), LABEL_X, rowY(row), 140, "White", "Black");
+    const { btnW, step } = pivotButtonLayout();
     PIVOTS.forEach((p, i) => {
         const active = m.px === p.px && m.py === p.py;
-        drawPillButton(MINUS_X + i * 128, rowY(row) - 20, 104, 40, t(`customTietie.${p.key}`),
+        drawPillButton(MINUS_X + i * step, rowY(row) - 20, btnW, 40, t(`customTietie.${p.key}`),
             NEUTRAL, NEUTRAL_HOVER, "#FFFFFF", active);
     });
 }
@@ -676,8 +726,9 @@ function clickEditView(item) {
     if (clickButton(MINUS_X, rowY(3) - 20, STEP_W, 40)) moveSelected(item, -1);
     if (clickButton(PLUS_X, rowY(3) - 20, STEP_W, 40)) moveSelected(item, 1);
 
+    const { btnW, step } = pivotButtonLayout();
     PIVOTS.forEach((p, i) => {
-        if (clickButton(MINUS_X + i * 128, rowY(4) - 20, 104, 40)) patchSelected(item, { px: p.px, py: p.py });
+        if (clickButton(MINUS_X + i * step, rowY(4) - 20, btnW, 40)) patchSelected(item, { px: p.px, py: p.py });
     });
     if (clickButton(MINUS_X, rowY(5) - 20, 104, 40)) patchSelected(item, { mirror: !m.mirror });
     if (clickButton(MINUS_X + 128, rowY(5) - 20, 104, 40)) patchSelected(item, { invert: !m.invert });

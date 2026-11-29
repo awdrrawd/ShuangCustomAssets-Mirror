@@ -450,22 +450,16 @@ export function setupTietieRender(hooks) {
 
         const rotation = Number(node.member.rotation) || 0;
 
-        // 用最终 DrawImageEx 的目标矩形/裁剪反推角色画布里的对齐点，
-        // 这样身高缩放、上下裁剪、mirror/invert 后的旋转中心都准确。
+        // 旋转中心固定为贴图框自身的几何中心（画出来的目标矩形正中间），而不是
+        // "对齐点"（脚底/胸口，只用于多人贴贴堆叠位置，见 layout.mjs 的 frameOf）。
+        // 框的中心天然不受 mirror/invert 影响（镶边翻转不会移动中点），所以这里
+        // 不需要像旧版那样按 Mirror/Invert 做额外换算。
         const sourcePos = opts.SourcePos;
         const sw = sourcePos?.[2] ?? (Number(source.width) || 500);
         const sh = sourcePos?.[3] ?? (Number(source.height) || 1000);
         const dw = Number.isFinite(opts.Width) ? opts.Width : sw;
         const dh = Number.isFinite(opts.Height) ? opts.Height : sh;
-        const sx = sourcePos?.[0] ?? 0;
-        const sy = sourcePos?.[1] ?? 0;
-        const px = Number.isFinite(node.member.px) ? node.member.px : 250;
-        const py = Number.isFinite(node.member.py) ? node.member.py : 1000;
-        let localX = (px - sx) / sw * dw;
-        let localY = (py - sy) / sh * dh;
-        if (opts.Mirror) localX = dw - localX;
-        if (opts.Invert) localY = dh - localY;
-        const pivot = { x: args[2] + localX, y: args[3] + localY };
+        const pivot = { x: args[2] + dw / 2, y: args[3] + dh / 2 };
         bodyGeometries.set(Number(node.member.id), {
             x: args[2], y: args[3], w: dw, h: dh,
             pivotX: pivot.x, pivotY: pivot.y, rotation,
