@@ -87,10 +87,6 @@ export async function start() {
 
         // 初始化 HookManager
         HookManager.initWithMod(mod);
-        // 把本插件的自定义属性（Textures / Hide* / SCTGroup）登记进 BC 的 PropertyData，
-        // 必须在任何道具载入前完成，否则早期载入的道具仍会被 BC 的校验流程洗成默认值。
-        // 见 propertyValidationCompat.js 内的说明。
-        registerScaPropertyData();
         // Hide custom assets from characters without SCA instead of letting BC equip
         // and subsequently remove them during synchronization.
         AssetManager.enableCustomAssetUseValidation(hasScaTag);
@@ -98,6 +94,10 @@ export async function start() {
         setupSettingsHooks(HookManager);
         setupPropertyValidationCompat(HookManager);
         setupCraftingPropertyCompat(HookManager);
+        // 先装兜底 hook，再尝试把自定义属性注册进 BC 的 PropertyData：
+        // 注册失败时（BC 内部结构变化/PropertyData 不可扩展）只告警，兜底 hook 仍然生效。
+        // 这一步仍早于任何道具载入，注册时机不受影响。见 propertyValidationCompat.js。
+        registerScaPropertyData();
 
         // Hook CraftingDeserialize：修复空名称的自制道具被丢弃的问题
         // BC 的 CraftingDeserialize 在 Name 为空时返回 null，导致无名称的自制道具在重新登录后丢失

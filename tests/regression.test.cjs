@@ -1269,24 +1269,24 @@ test('R134 property validation keeps SCA custom fields but leaves registered fie
     assert.deepEqual(omitted.value.HideOverrides, { Clothes: true });
 });
 
-test('R1: registered property validators are scoped to SCA assets', () => {
-    class PropertyDataEntryStub {
-        constructor(name, metaData, functions) {
-            this.name = name;
-            Object.assign(this, functions);
-        }
-        validateBoolean(value, defaults) {
-            return typeof value === 'boolean'
-                ? { status: 'ok', value }
-                : { status: 'error', value: defaults, errorDescription: ['not boolean'] };
-        }
-        validateString(value, defaults) {
-            return typeof value === 'string'
-                ? { status: 'ok', value }
-                : { status: 'error', value: defaults, errorDescription: ['not string'] };
-        }
+class PropertyDataEntryStub {
+    constructor(name, metaData, functions) {
+        this.name = name;
+        Object.assign(this, functions);
     }
+    validateBoolean(value, defaults) {
+        return typeof value === 'boolean'
+            ? { status: 'ok', value }
+            : { status: 'error', value: defaults, errorDescription: ['not boolean'] };
+    }
+    validateString(value, defaults) {
+        return typeof value === 'string'
+            ? { status: 'ok', value }
+            : { status: 'error', value: defaults, errorDescription: ['not string'] };
+    }
+}
 
+test('R1: registered property validators are scoped to SCA assets', () => {
     const { api, context } = session({
         PropertyData: {},
         PropertyDataEntry: PropertyDataEntryStub,
@@ -1346,6 +1346,33 @@ test('R1: registered property validators are scoped to SCA assets', () => {
     const before = data.Textures;
     api.propertyCompat.registerScaPropertyData();
     assert.equal(data.Textures, before);
+});
+
+test('R2: property registration degrades instead of aborting startup', () => {
+    // 1) PropertyData 不可扩展：只告警，不新增键，也不抛
+    const frozen = session({ PropertyData: Object.freeze({}), PropertyDataEntry: PropertyDataEntryStub });
+    assert.doesNotThrow(() => frozen.api.propertyCompat.registerScaPropertyData());
+    assert.deepEqual(Object.keys(frozen.context.PropertyData), []);
+
+    // 2) 单个字段构造失败：其他字段仍继续注册，函数不抛
+    class PartiallyThrowingEntry extends PropertyDataEntryStub {
+        constructor(name, metaData, functions) {
+            if (name === 'Textures') throw new Error('PropertyDataEntry signature changed');
+            super(name, metaData, functions);
+        }
+    }
+    const partial = session({ PropertyData: {}, PropertyDataEntry: PartiallyThrowingEntry });
+    assert.doesNotThrow(() => partial.api.propertyCompat.registerScaPropertyData());
+    assert.equal(partial.context.PropertyData.Textures, undefined);
+    assert.ok(partial.context.PropertyData.HideHead, 'other boolean properties still register');
+    assert.ok(partial.context.PropertyData.SCTGroup, 'SCTGroup still registers');
+
+    // 3) CommonDeepEqual 缺失：注册成功，compare/isSubset 退回 ===，不抛
+    const noDeepEqual = session({ PropertyData: {}, PropertyDataEntry: PropertyDataEntryStub });
+    assert.doesNotThrow(() => noDeepEqual.api.propertyCompat.registerScaPropertyData());
+    const own = { asset: { Name: noDeepEqual.api.constants.ASSET_NAME } };
+    assert.equal(noDeepEqual.context.PropertyData.Textures.compare([1], [1], own), false);
+    assert.equal(noDeepEqual.context.PropertyData.Textures.isSubset([1], [1], own), false);
 });
 
 test('refresh widget clamps to the viewport and docks on the nearest edge', () => {

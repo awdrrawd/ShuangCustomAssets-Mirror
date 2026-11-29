@@ -2,6 +2,7 @@ import { ASSET_NAME, DEFAULT_PROPS, MAX_TEXTURE_COUNT, trimTrailingNulls } from 
 import { TIETIE_ASSET_NAME, TIETIE_PROPERTY_KEY } from "./customTietie/constants.js";
 import { sanitizeTexture } from "./textureValidation.js";
 import { sanitizeHideOverrides } from "./hideArray.js";
+import { Logger } from "@lib/utils.js";
 
 /**
  * BC R134 起 ExtendedItemInit（以及非扩展道具的 ValidationSanitizeProperties）会调用
@@ -131,6 +132,14 @@ function isScopedAsset(itemData, assetName) {
 }
 
 /**
+ * BC 的全局深比较函数；未来版本若移除/改名，退回 ===，而不是在压缩/比较阶段抛错。
+ * 只在真正比较时读取，注册阶段不会因它缺失而失败。
+ */
+function safeDeepEqual(a, b) {
+    return typeof CommonDeepEqual === "function" ? CommonDeepEqual(a, b) : a === b;
+}
+
+/**
  * 包装校验器：只有本插件自己的资产才走 SCA 校验，其余原样放行。
  * 注意 validateBooleanProp / validateSctGroup 依赖 this（BC 的 PropertyDataEntry 方法），
  * 所以必须用 validate.call(this, ...)。
@@ -157,30 +166,43 @@ const BOOLEAN_PROPERTY_NAMES = [
  * 必须在任何道具载入前调用（本插件在 app.js 的 start() 中、HookManager 初始化阶段就调用），
  * 否则早于注册时机载入的道具仍会先被洗成默认值。
  *
+ * 注册依赖 BC 内部结构（PropertyData / PropertyDataEntry / CommonDeepEqual），因此这里
+ * 不抛错：不可扩展、构造失败、单个字段失败都只告警并退回 setupPropertyValidationCompat
+ * 的兼容 hook，不能让 start() 后半段（资产注册、设置、其他 hook）一起中断。
+ *
  * 若 BC 之后官方登记了同名属性，`if (PropertyData[name]) return` 会让本插件自动让位，
- * 不会覆盖官方实现；这是对 BC 内部结构（PropertyData / PropertyDataEntry）的依赖，
- * 若 BC 改变 PropertyDataEntry 的构造方式，需要同步调整。
+ * 不会覆盖官方实现。
  */
 export function registerScaPropertyData() {
     if (typeof PropertyData !== "object" || PropertyData === null || typeof PropertyDataEntry !== "function") return;
 
+    // 冻结/密封的 PropertyData 无法加入新键；ES module 严格模式下赋值会抛 TypeError。
+    if (typeof Object.isExtensible === "function" && !Object.isExtensible(PropertyData)) {
+        Logger.warn("[ShuangAssets] PropertyData 不可扩展，跳过自定义属性注册，继续使用兼容 hook");
+        return;
+    }
+
     const register = (name, assetName, validate) => {
-        if (PropertyData[name]) return; // BC 或其他 mod 已登记，不覆盖
-        // @ts-expect-error: 动态扩展 BC 封闭的 PropertyData 映射，加入本插件的自定义字段
-        PropertyData[name] = new PropertyDataEntry(name, {}, {
-            validate: scopeValidatorToAsset(assetName, validate),
-            // 默认 compare 是 `===`，Textures/HideOverrides 是对象/数组，需要深比较，
-            // 否则 TypedItem/ModularItem 的子集比对（union/difference/isSubset）会误判。
-            // 其他资产保持 BC 默认的 `===`，与注册前一致。
-            compare(a, b, itemData) {
-                return isScopedAsset(itemData, assetName) ? CommonDeepEqual(a, b) : a === b;
-            },
-            // 注册前未知键在 ItemPropertiesCompare 里会直接跳过（视为等价）；
-            // 对其他资产继续维持这个语义，避免影响它们的 TypeRecord/TypedItem 校验。
-            isSubset(a, b, itemData) {
-                return isScopedAsset(itemData, assetName) ? CommonDeepEqual(a, b) : true;
-            },
-        });
+        try {
+            if (PropertyData[name]) return; // BC 或其他 mod 已登记，不覆盖
+            // @ts-expect-error: 动态扩展 BC 封闭的 PropertyData 映射，加入本插件的自定义字段
+            PropertyData[name] = new PropertyDataEntry(name, {}, {
+                validate: scopeValidatorToAsset(assetName, validate),
+                // 默认 compare 是 `===`，Textures/HideOverrides 是对象/数组，需要深比较，
+                // 否则 TypedItem/ModularItem 的子集比对（union/difference/isSubset）会误判。
+                // 其他资产保持 BC 默认的 `===`，与注册前一致。
+                compare(a, b, itemData) {
+                    return isScopedAsset(itemData, assetName) ? safeDeepEqual(a, b) : a === b;
+                },
+                // 注册前未知键在 ItemPropertiesCompare 里会直接跳过（视为等价）；
+                // 对其他资产继续维持这个语义，避免影响它们的 TypeRecord/TypedItem 校验。
+                isSubset(a, b, itemData) {
+                    return isScopedAsset(itemData, assetName) ? safeDeepEqual(a, b) : true;
+                },
+            });
+        } catch (error) {
+            Logger.warn(`[ShuangAssets] 注册自定义属性 ${name} 失败，继续使用兼容 hook`, error);
+        }
     };
 
     register("Textures", ASSET_NAME, validateTextures);
