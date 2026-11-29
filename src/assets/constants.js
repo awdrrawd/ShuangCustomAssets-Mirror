@@ -1,5 +1,5 @@
 import { messages } from "../i18n/messages.js";
-import { MIRRORS } from "../lib/mirrors.js";
+import { MIRRORS, ASSET_BASES } from "../lib/mirrors.js";
 /**
  * 自定义贴图道具 - 常量定义
  * 所有常量集中管理，避免分散在各模块中
@@ -254,12 +254,15 @@ export const TEXTURE_REFRESH_INTERVAL = 200;
 export const TEXTURE_DRAG_REFRESH_INTERVAL = 50;
 
 // === 固定资源 CDN ===
-// 具体的镜像清单在 @lib/mirrors.js 统一维护（cdnFallback.js / textureReadiness.js /
-// settingsStorage.js 都从那里取值）；这里只用第一个镜像组出字面常量 URL，方便不走
-// resolveFixedAssetUrl 解析流程的地方（DrawImageResize、设置页图标等）直接使用。
-// 这些 URL 本身仍命中 MIRRORS 清单中的来源，所以后续仍会享有多源回退。
+// 镜像清单在 @lib/mirrors.js 统一维护（cdnFallback.js / textureReadiness.js /
+// settingsStorage.js 都从那里取值）。
+// - BADGE_IMAGE_URL / UNTRUSTED_DOMAIN_IMAGE_URL：必须命中 MIRRORS 的来源，
+//   因为它们会经过 resolveTextureImageUrl（渲染管线）享有多源回退。
+// - BADGE_ICON_URL：设置页/玩家标签/道具预览的一次性图标，直接使用当前入口源，
+//   避免主源挂掉时裂图；main.js 能从该源加载，说明该源的静态资源可用。
 export const BADGE_IMAGE_URL = `${MIRRORS[0].origin}/SCA_logo.png`;
 export const UNTRUSTED_DOMAIN_IMAGE_URL = `${MIRRORS[0].origin}/SCA_untrusted_domain.png`;
+export const BADGE_ICON_URL = `${ASSET_BASES[0]}/SCA_logo.png`;
 
 /**
  * 隐藏分类配置

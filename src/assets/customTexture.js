@@ -13,7 +13,7 @@ import {
     ASSET_NAME, LAYER_NAMES,
     ALL_ITEM_GROUPS, ALL_HIDEABLE_GROUPS,
     DEFAULT_PROPS, HIDE_CATEGORIES,
-    BADGE_IMAGE_URL, assetStrings, migrateScaleField
+    BADGE_ICON_URL, assetStrings, migrateScaleField
 } from "./constants.js";
 import { state, resetDragState } from "./state.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
@@ -298,7 +298,7 @@ export default function register(AssetManager) {
     // 由于道具注册到所有 ItemXxx 组，需要为每个组添加映射
     const previewMappings = {};
     for (const group of ALL_ITEM_GROUPS) {
-        previewMappings[`Assets/Female3DCG/${group}/Preview/${asset.Name}.png`] = BADGE_IMAGE_URL;
+        previewMappings[`Assets/Female3DCG/${group}/Preview/${asset.Name}.png`] = BADGE_ICON_URL;
     }
     AssetManager.addImageMapping(previewMappings);
 
