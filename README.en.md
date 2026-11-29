@@ -72,7 +72,7 @@ For local development, use the dev loader: [`loader.dev.user.js`](loader.dev.use
 After installation:
 - Refresh the game page
 - The console shows `[ShuangAssets] Shuang自定义道具扩展 v0.2.x ✅ loaded` (the version follows the build)
-- Enter any body slot inventory; you will find the "Custom Texture" item
+- Enter any body slot inventory to find the "Custom Texture" item; the "Misc" slot also contains "Custom Cuddle"
 
 ## 📚 Usage Guides
 
@@ -85,6 +85,7 @@ Detailed documentation:
 | [Edit Panel Details](./docs/en/usage-edit-panel.md) | URL, offset, scale, rotation, opacity, mirror, drag-move |
 | [Per-Pose Settings](./docs/en/usage-pose-settings.md) | Different texture parameters per pose |
 | [Hide Settings](./docs/en/usage-hide-settings.md) | Hide head, body, clothing, restraints (8 categories), with per-group detailed controls and original-outfit fallback |
+| [Custom Cuddle](./docs/en/usage-tietie.md) | Group pose layout: up to 20 players share position, scale and draw order |
 | [Import / Export](./docs/en/usage-import-export.md) | Export, share, and import JSON configs |
 | [Security Settings](./docs/en/usage-security.md) | Domain whitelist & untrusted-domain warning |
 
@@ -106,6 +107,16 @@ Detailed documentation:
 - **Animated GIFs**: toggle playback, adjustable frame rate, game FPS sync
 - **Security**: domain whitelist, untrusted-domain warning, CDN fallback
 
+### Custom Cuddle item
+
+- **Group photo**: arrange up to 20 players in the same room into one group sharing position, scale and draw order
+- **Free placement**: drag, corner-scale and wheel fine-tuning, with feet / chest / head pivots and horizontal / vertical flips
+- **Group tools**: create or join a room group, pull players in, paged member list, kick members who left the room
+- **Sync**: the group lives in each member's own item and syncs with the appearance, surviving room changes and relogin; removing the item leaves the group
+- **Anyone can edit**: any member can adjust any member's placement, committed once on confirm
+
+See [Custom Cuddle](./docs/en/usage-tietie.md).
+
 ## 🎮 Quick Usage
 
 1. Find "Custom Texture" in any body slot inventory and equip it
@@ -115,6 +126,14 @@ Detailed documentation:
 5. Adjust offset, scale, rotation, etc.
 6. Click the checkmark to return to the list
 7. Click the top-right "Confirm & Exit" to sync to the server
+
+### Using Custom Cuddle
+
+1. Equip "Custom Cuddle" from the Misc inventory slot
+2. Click the item, then choose **Create group!** or **Join cuddle!**
+3. On the Members page, click a member, drag or scale to place them, then click **Confirm & back**
+
+Up to 20 members; removing the item leaves the group. See [Custom Cuddle](./docs/en/usage-tietie.md).
 
 ### Recommended image hosts
 
@@ -198,7 +217,8 @@ ShuangCustomAssets/
 │   ├── assets/               # Asset definitions
 │   │   ├── index.js          # Asset registration entry
 │   │   ├── _template.js      # Asset template
-│   │   └── customTexture.js  # Custom Texture item (split into modules)
+│   │   ├── customTexture.js  # Custom Texture item (split into modules)
+│   │   └── customTietie/     # Custom Cuddle item
 │   ├── lib/
 │   │   ├── assetManager.js   # AssetManager wrapper
 │   │   ├── utils.js          # Utility functions

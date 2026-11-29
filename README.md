@@ -67,6 +67,7 @@ javascript:(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-eu
 | [编辑面板详解](./docs/usage-edit-panel.md) | URL、偏移、缩放、旋转、透明度、镜射、移动拖拽 | [Edit Panel](./docs/en/usage-edit-panel.md) |
 | [姿势独立配置](./docs/usage-pose-settings.md) | 为不同姿势设置不同的贴图参数 | [Per-Pose](./docs/en/usage-pose-settings.md) |
 | [隐藏设置](./docs/usage-hide-settings.md) | 隐藏头部、身体、服饰、道具等部位（8 个分类），支持逐组详细调整与贴图异常时保留原服装 | [Hide Settings](./docs/en/usage-hide-settings.md) |
+| [自定义贴贴](./docs/usage-tietie.md) | 多人组队站位：最多 20 人共享位置、缩放与前后顺序 | [Custom Cuddle](./docs/en/usage-tietie.md) |
 | [导入导出](./docs/usage-import-export.md) | JSON 配置的导出、分享和导入 | [Import/Export](./docs/en/usage-import-export.md) |
 | [安全设置](./docs/usage-security.md) | 域名白名单、不可信域名提示、动图播放 | [Security](./docs/en/usage-security.md) |
 
@@ -90,7 +91,7 @@ javascript:(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-eu
 安装完成后：
 - 刷新游戏页面
 - 控制台会显示 `[ShuangAssets] Shuang自定义道具扩展 v0.2.x ✅ loaded`（版本号随构建变化）
-- 进入任意部位的物品栏，可找到"自定义贴图"道具
+- 进入任意部位的物品栏，可找到「自定义贴图」道具；「杂项」栏还可找到「自定义贴贴」道具
 
 ## ✨ 功能特性
 
@@ -103,6 +104,16 @@ javascript:(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-eu
 - **实时预览**：参数修改后自动刷新角色模型
 - **本地调节**：调整时不上传服务器，确认后才同步
 - **导入导出**：支持 JSON 配置导入导出，方便分享
+
+### 自定义贴贴道具
+
+- **多人合影**：把同房间最多 20 名玩家排成一组，共享位置、缩放和前后顺序
+- **自由摆位**：拖动、四角缩放、滚轮微调，可设置对齐点（脚底 / 胸口 / 头顶）与水平/垂直翻转
+- **组管理**：创建或加入房间里的组、拉人、分页成员列表、踢出已离开房间的成员
+- **同步**：组状态保存在每个成员自己的道具里，随外观同步，换房/重登后保留；摘掉道具即退出
+- **人人可编辑**：任何组员都能调整任意成员的位置，确认后统一同步
+
+详细操作见 [自定义贴贴](./docs/usage-tietie.md)。
 
 ### 编辑器界面
 
@@ -132,6 +143,14 @@ javascript:(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-eu
 5. 调整偏移、缩放、旋转参数
 6. 点击"确认"返回列表
 7. 点击"确认保存"同步到服务器
+
+### 使用自定义贴贴
+
+1. 在「杂项」物品栏装备「自定义贴贴」
+2. 点击道具，选择「创建组！」或「加入贴贴！」
+3. 在成员页点击任意成员，拖动或缩放调整位置，点击「确认并返回」同步
+
+最多 20 人；摘下道具即退出。详见 [自定义贴贴](./docs/usage-tietie.md)。
 
 ### 推荐图床
 
@@ -237,7 +256,8 @@ ShuangCustomAssets/
 │   ├── assets/               # 道具定义目录
 │   │   ├── index.js          # 道具注册入口
 │   │   ├── _template.js      # 道具模板
-│   │   └── customTexture.js  # 自定义贴图道具
+│   │   ├── customTexture.js  # 自定义贴图道具
+│   │   └── customTietie/     # 自定义贴贴道具
 │   ├── lib/
 │   │   ├── assetManager.js   # 资产管理器封装
 │   │   └── utils.js          # 工具函数
