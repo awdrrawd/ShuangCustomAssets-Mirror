@@ -53,6 +53,8 @@ Click any member on the Members page to open Edit; the whole group is previewed 
 
 Rotation and corner scaling always use the center of the texture box; the pivot only affects multi-member stacking. The selection box tilts with the body; dragging, corner scaling and wheel hit tests use the rotated quad.
 
+> Upgrade note: rotations saved by older versions are rendered around the new canvas center, so their position may differ after upgrading.
+
 Edits are previewed locally and do not send network requests immediately. Clicking **Confirm & back**, the top-right back button, or closing the dialog commits the whole edit once and broadcasts it.
 
 Clicks made while dragging do not trigger panel buttons or the top-right exit.
