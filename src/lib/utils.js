@@ -122,14 +122,17 @@ registerPrunableCache(_corsImageCache, t("utils.static_image"));
  *   而不是被动等待下一次「刚好」发生的重绘（换装、聊天讯息等），
  *   避免图片明明已经下载完成、却因为没人触发重绘而一直不显示。
  *   加载已完成（或失败）时不会注册，因为已经没有「等待」的必要
+ * @param {boolean} [playerTexture] - 是否是玩家贴图（用于刷新/取消时的分类）
+ * @param {number} [timeoutMs] - 可选：单张图片的加载超时；默认读全局设置。
+ *   固定资源的镜像回退用更短超时，避免黑洞源把后续镜像等待放大 N 倍。
  * @returns {{img: HTMLImageElement, loaded: boolean, failed: boolean}}
  */
-export function getCorsImage(url, onReady, playerTexture = false) {
+export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
     let entry = _corsImageCache.get(url);
     if (!entry) {
         const img = new Image();
         entry = { img, loaded: false, failed: false, lastUsed: Date.now(), _waiters: new Set(), playerTexture, _timeout: null };
-        const timeout = setTimeout(() => { img.src = ""; fail(); }, getImageTimeoutMs());
+        const timeout = setTimeout(() => { img.src = ""; fail(); }, timeoutMs ?? getImageTimeoutMs());
         entry._timeout = timeout;
         img.addEventListener("load", () => {
             clearTimeout(timeout);

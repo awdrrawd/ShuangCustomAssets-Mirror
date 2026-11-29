@@ -3,7 +3,7 @@
  * 供渲染与「隐藏部位异常保护」共用，确保两边对「这张贴图是否真的画出来了」判断一致。
  */
 
-import { getPoseKey } from "./constants.js";
+import { getPoseKey, MAX_TEXTURE_COUNT } from "./constants.js";
 import { MIRRORS } from "@lib/mirrors.js";
 import { resolveFixedAssetUrl } from "./cdnFallback.js";
 import { sanitizeRenderParams } from "./textureValidation.js";
@@ -130,7 +130,7 @@ export function allTexturesReadyForHide(item, character) {
     if (!Array.isArray(textures)) return true;
 
     const blockedPlayers = getBlockedPlayers();
-    for (const texture of textures) {
+    for (const texture of textures.slice(0, MAX_TEXTURE_COUNT)) {
         if (!texture) continue;
         // 被屏蔽的贴图同样不会显示：与加载失败一样保留原服装，避免衣服被隐藏却什么都没画出来
         if (isTextureBlocked(texture, character, blockedPlayers)) return false;

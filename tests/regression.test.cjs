@@ -17,6 +17,7 @@ before(async () => {
         tutorial: 'assets/tutorial', tutorialPages: 'i18n/tutorial', images: 'lib/gifPlayer', i18n: 'i18n/index', catalog: 'i18n/messages', animation: 'lib/gifAnimationLoop', modTag: 'lib/modTag',
         propertyCompat: 'assets/propertyValidationCompat', refreshWidget: 'assets/refreshWidget',
         tietieConstants: 'assets/customTietie/constants',
+        utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
         serverSync: 'assets/serverSync'
     };
     const bundle = await rollup({
@@ -1418,7 +1419,7 @@ test('R4: receive-time texture validation preserves unknown fields', () => {
     assert.equal(result.value[0].PoseSettings['bad key!'], undefined);
 });
 
-test('R7: Textures validation caps layers and trims trailing nulls', () => {
+test('R11: over-limit Textures are preserved and trailing nulls are trimmed', () => {
     const { api, context } = session({
         PropertyData: {},
         PropertyDataEntry: PropertyDataEntryStub,
@@ -1428,9 +1429,11 @@ test('R7: Textures validation caps layers and trims trailing nulls', () => {
     const max = api.constants.MAX_TEXTURE_COUNT;
 
     const many = Array.from({ length: max + 2 }, (_, i) => ({ TextureURL: `https://example.com/${i}.png` }));
-    const capped = context.PropertyData.Textures.validate(many, own);
-    assert.equal(capped.status, 'error');
-    assert.equal(capped.value.length, max);
+    many[max].FutureField = 'keep';
+    const kept = context.PropertyData.Textures.validate(many, own);
+    assert.equal(kept.status, 'ok');
+    assert.equal(kept.value.length, max + 2);
+    assert.equal(kept.value[max].FutureField, 'keep');
 
     const valid = { TextureURL: 'https://example.com/a.png' };
     const trimmed = context.PropertyData.Textures.validate([null, valid, null, null], own);
@@ -1438,6 +1441,29 @@ test('R7: Textures validation caps layers and trims trailing nulls', () => {
     assert.equal(trimmed.value.length, 2);
     assert.equal(trimmed.value[0], null);
     assert.equal(trimmed.value[1].TextureURL, 'https://example.com/a.png');
+});
+
+test('R10: fixed assets use a shorter image timeout', () => {
+    const delays = [];
+    class FakeImage {
+        constructor() { this.listeners = {}; }
+        addEventListener(type, fn) { this.listeners[type] = fn; }
+        set src(value) { this._src = value; }
+        get src() { return this._src; }
+    }
+    const { api } = session({
+        Image: FakeImage,
+        setTimeout: (fn, delay) => { delays.push(delay); return delays.length; },
+        clearTimeout() {},
+    });
+
+    api.cdnFallback._resolvedAssetUrls.clear();
+    const url = api.cdnFallback.resolveFixedAssetUrl('fixed-timeout-test.png');
+    assert.ok(url.endsWith('/fixed-timeout-test.png'));
+    assert.deepEqual(delays, [api.cdnFallback.FIXED_ASSET_TIMEOUT_MS]);
+
+    api.utils.getCorsImage('https://example.com/user-texture.png');
+    assert.equal(delays[1], 15000);
 });
 
 test('refresh widget clamps to the viewport and docks on the nearest edge', () => {

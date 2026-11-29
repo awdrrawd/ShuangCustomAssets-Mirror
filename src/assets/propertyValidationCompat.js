@@ -82,21 +82,31 @@ function validateBooleanProp(prop, itemData, defaults) {
 }
 
 /**
- * Textures 字段校验：必须是数组，长度不超过 MAX_TEXTURE_COUNT；每一层沿用
- * textureValidation.js 的 sanitizeTexture 做型别/数值范围清洗，清洗失败的层
- * 置为 null（渲染与列表逻辑本就会跳过 null 层）。
+ * Textures 字段校验：必须是数组。
+ * - 正常层数（≤ MAX_TEXTURE_COUNT）：每一层沿用 textureValidation.js 的
+ *   sanitizeTexturePreservingUnknown 做型别/数值范围清洗，清洗失败的层置为 null；
+ * - 超过 MAX_TEXTURE_COUNT：不截断、不返回 error，原样保留给未来版本；
+ *   当前版本渲染/列表/异常保护只使用前 MAX_TEXTURE_COUNT 层。
+ *
+ * 超过上限时不返回 error 是有意的：BC 的 ServerAppearanceLoadFromBundle 在
+ * updateValid=false 时会自动把本地外观回写服务器，截断会被立即固化；保留原数组
+ * 可以让旧客户端只显示前 N 层，而不丢掉新版本写入的额外层。
  */
 function validateTextures(prop) {
     if (!Array.isArray(prop)) {
         return { status: "error", value: [], errorDescription: ["Invalid 'Textures': expected an array"] };
     }
 
-    const errorDescription = [];
     if (prop.length > MAX_TEXTURE_COUNT) {
-        errorDescription.push(`Invalid 'Textures': exceeds ${MAX_TEXTURE_COUNT} layers`);
+        Logger.warn(
+            `[ShuangAssets] Textures 有 ${prop.length} 层，超过当前上限 ${MAX_TEXTURE_COUNT}；`
+            + `已保留原始数据，当前版本只渲染前 ${MAX_TEXTURE_COUNT} 层`,
+        );
+        return { status: "ok", value: prop };
     }
 
-    const value = prop.slice(0, MAX_TEXTURE_COUNT).map((texture, i) => {
+    const errorDescription = [];
+    const value = prop.map((texture, i) => {
         if (texture == null) return null;
         try {
             return sanitizeTexturePreservingUnknown(texture);

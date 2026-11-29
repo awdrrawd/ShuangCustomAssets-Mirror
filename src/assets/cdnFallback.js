@@ -10,7 +10,11 @@ import { createFixedAssetResolver } from "@lib/fixedAsset.mjs";
 // 固定资源已解析 URL 缓存（避免每帧重复检测 fallback）
 export const _resolvedAssetUrls = new Map();
 
-const resolveFixedAsset = createFixedAssetResolver(ASSET_BASES, getCorsImage, _resolvedAssetUrls);
+// 固定资源是小 PNG，镜像链又是串行的：用更短超时，避免一个黑洞源拖住后续镜像 15s。
+export const FIXED_ASSET_TIMEOUT_MS = 5000;
+
+const getFixedAssetImage = url => getCorsImage(url, undefined, false, FIXED_ASSET_TIMEOUT_MS);
+const resolveFixedAsset = createFixedAssetResolver(ASSET_BASES, getFixedAssetImage, _resolvedAssetUrls);
 
 /**
  * 获取固定资源的可用 URL：按 ASSET_BASES 的顺序依次尝试，第一个确认加载成功的

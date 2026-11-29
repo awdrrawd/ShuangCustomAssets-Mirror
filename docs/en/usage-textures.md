@@ -2,6 +2,8 @@
 
 Each item has 18 fixed slots, six per page across three pages.
 
+> Version compatibility: older clients keep configurations with more than 18 layers but only display/render the first 18; they do not truncate and write the data back.
+
 - Hover a URL to preview the image used by the active pose; click it to edit the alias.
 - Actions flow in order: Shown/Hidden, Edit, Trust. Empty slots put Add in the first action position.
 - A red ! means the image failed to load (missing resource, network, CORS or resource limit). Hover for details. Untrusted or blocked images are never fetched just for previews.

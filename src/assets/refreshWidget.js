@@ -14,7 +14,7 @@
 import { t } from "../i18n/index.js";
 import { Logger, resetCorsImage } from "@lib/utils.js";
 import { resetAnimatedImage } from "@lib/gifPlayer.js";
-import { ASSET_NAME } from "./constants.js";
+import { ASSET_NAME, MAX_TEXTURE_COUNT } from "./constants.js";
 import {
     resolvePoseParams,
     resolveTextureImageUrl,
@@ -556,7 +556,7 @@ function collectRoomTextures() {
             if (item?.Asset?.Name !== ASSET_NAME) continue;
             const textures = item.Property?.Textures;
             if (!Array.isArray(textures)) continue;
-            for (let layerIndex = 0; layerIndex < textures.length; layerIndex++) {
+            for (let layerIndex = 0; layerIndex < Math.min(textures.length, MAX_TEXTURE_COUNT); layerIndex++) {
                 const texture = textures[layerIndex];
                 if (!texture) continue;
                 const params = resolvePoseParams(texture, character.DrawPose);
