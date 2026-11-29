@@ -4,9 +4,11 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 let core;
+let pixels;
 
 test.before(async () => {
     core = await import(pathToFileURL(path.join(__dirname, "../tools/texture-studio/core.mjs")).href);
+    pixels = await import(pathToFileURL(path.join(__dirname, "../tools/texture-studio/pixels.mjs")).href);
 });
 
 test("computeLayout matches SCA identity and scaled rectangles", () => {
@@ -237,4 +239,38 @@ test("estimateScaledBbox agrees with computeLayout", () => {
         bboxHeight: layout.bboxHeight,
         area: layout.bboxArea
     });
+});
+
+test("studio auto cutout matches the plugin edge behavior", () => {
+    const width = 10;
+    const height = 10;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const p = (y * width + x) * 4;
+            const subject = x >= 3 && x <= 6 && y >= 3 && y <= 6;
+            data[p] = subject ? 200 : 255;
+            data[p + 1] = subject ? 20 : 255;
+            data[p + 2] = subject ? 20 : 255;
+            data[p + 3] = 255;
+        }
+    }
+    const removed = pixels.removeEdgeBackgroundPixels({ data, width, height }, { tolerance: 16, feather: 0 });
+
+    assert.equal(removed, 100 - 16);
+    assert.equal(data[(0 * width + 0) * 4 + 3], 0);
+    assert.equal(data[(5 * width + 5) * 4 + 3], 255);
+
+    const transparentBorder = new Uint8ClampedArray(width * height * 4);
+    for (let x = 0; x < width; x++) transparentBorder[(0 * width + x) * 4 + 3] = 0;
+    for (let i = width * 4; i < transparentBorder.length; i += 4) {
+        transparentBorder[i] = 200;
+        transparentBorder[i + 1] = 20;
+        transparentBorder[i + 2] = 20;
+        transparentBorder[i + 3] = 255;
+    }
+    assert.equal(pixels.removeEdgeBackgroundPixels(
+        { data: transparentBorder, width, height },
+        { tolerance: 255, feather: 0 }
+    ), 0);
 });

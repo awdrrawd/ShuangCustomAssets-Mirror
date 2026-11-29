@@ -52,7 +52,7 @@ const NUMBER_RANGES = Object.freeze({
     Opacity: [0, 100]
 });
 
-const BOOLEAN_FIELDS = Object.freeze(["Visible", "MirrorH", "MirrorV", "ScaleLocked"]);
+const BOOLEAN_FIELDS = Object.freeze(["Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground"]);
 
 const DEFAULT_RENDER = Object.freeze({
     TextureURL: "",
@@ -65,7 +65,8 @@ const DEFAULT_RENDER = Object.freeze({
     Visible: true,
     Opacity: 100,
     MirrorH: false,
-    MirrorV: false
+    MirrorV: false,
+    RemoveBackground: false
 });
 
 const HIDE_KEYS = Object.freeze([

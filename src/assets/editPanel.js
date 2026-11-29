@@ -35,6 +35,8 @@ import {
 import { state, resetDragState, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { getCorsImage, Logger, hideNumberInputSpinner } from "@lib/utils.js";
+import { getAnimatedImage } from "@lib/gifPlayer.js";
+import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
 
 /**
@@ -77,7 +79,8 @@ function inheritGlobalFields() {
         Rotation: g?.Rotation ?? 0,
         Opacity: g?.Opacity ?? 100,
         MirrorH: g?.MirrorH === true,
-        MirrorV: g?.MirrorV === true
+        MirrorV: g?.MirrorV === true,
+        RemoveBackground: g?.RemoveBackground === true
     };
 }
 
@@ -895,6 +898,35 @@ export function drawMirrorRow() {
 }
 
 /**
+ * 绘制「背景移除」开关（镜像行右侧空位，坐标固定 1435,560）。
+ * 容差/羽化是全局设置，这里只做每图层开关。
+ */
+export function drawRemoveBackgroundButton() {
+    const enabled = getEditTarget()?.RemoveBackground === true;
+    DrawButton(1435, 560, 170, 40, t("editPanel.remove_background"),
+        enabled ? "#4CAF50" : "White", null, t("editPanel.remove_background_help"), false);
+}
+
+/**
+ * 处理「背景移除」点击：切换当前编辑目标的 RemoveBackground。
+ * @returns {boolean} 是否命中并处理了该按钮
+ */
+export function handleRemoveBackgroundClick() {
+    if (!MouseIn(1435, 560, 170, 40)) return false;
+    const target = getEditTarget();
+    if (!target) return true;
+    target.RemoveBackground = target.RemoveBackground !== true;
+    state._fieldsDirty = true;
+    if (target.RemoveBackground && target.TextureURL) {
+        const animation = getAnimatedImage(resolveTextureImageUrl(target.TextureURL), undefined, true);
+        if (animation.loaded && animation.isAnimated) {
+            showStatus(t("editPanel.remove_background_animated_unsupported"), "#FF9800");
+        }
+    }
+    return true;
+}
+
+/**
  * 处理"镜射"行的点击：切换水平/垂直镜射开关
  * @returns {boolean} 是否命中并处理了某个按钮
  */
@@ -1381,6 +1413,7 @@ export function drawTextureEditPanel(item, textureIndex, data) {
 
     // 镜射（水平/垂直）：紧跟在"旋转"字段下方的一整行，右侧两个切换按钮
     drawMirrorRow();
+    drawRemoveBackgroundButton();
 
     // 确认保存 / 删除此贴图（仅正常编辑模式，特殊配置页面有自己的"保存并返回"按钮）
     if (!state.poseSwitchMode) {
@@ -1472,6 +1505,11 @@ export function handleTextureEditClick(item, textureIndex, data) {
         return;
     }
 
+    // 背景移除：切换当前图层是否自动去背
+    if (handleRemoveBackgroundClick()) {
+        return;
+    }
+
     // 删除此贴图（仅正常编辑模式）：清空槽位而非移除，保持其他槽位的渲染优先级不变
     if (!state.poseSwitchMode && MouseIn(1885, 245, 90, 90)) {
         item.Property.Textures[textureIndex] = null;
@@ -1515,6 +1553,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         finalTexture.Opacity = Math.max(0, Math.min(100, toIntOr(state.tempTextureData?.Opacity, 100)));
         finalTexture.MirrorH = state.tempTextureData?.MirrorH === true;
         finalTexture.MirrorV = state.tempTextureData?.MirrorV === true;
+        finalTexture.RemoveBackground = state.tempTextureData?.RemoveBackground === true;
         // Preserve Visible
         const existing = item.Property.Textures[textureIndex];
         finalTexture.Visible = (existing && existing.Visible !== undefined) ? existing.Visible : true;

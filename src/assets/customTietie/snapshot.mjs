@@ -10,6 +10,7 @@ export function defaultMember(id, seq, order) {
     return {
         id, seq, dx: 0, dy: 0, zoom: 1, order,
         px: TIETIE_DEFAULT_PIVOT.px, py: TIETIE_DEFAULT_PIVOT.py,
+        rotation: 0,
         mirror: false, invert: false,
     };
 }
@@ -43,6 +44,7 @@ function sanitizeMember(raw, index) {
         order: Number.isFinite(Number(raw?.order)) ? Math.trunc(Number(raw.order)) : index,
         px: clampNumber(raw?.px, 0, 500, TIETIE_DEFAULT_PIVOT.px),
         py: clampNumber(raw?.py, 0, 1000, TIETIE_DEFAULT_PIVOT.py),
+        rotation: clampNumber(raw?.rotation, -180, 180, 0),
         mirror: raw?.mirror === true,
         invert: raw?.invert === true,
     };

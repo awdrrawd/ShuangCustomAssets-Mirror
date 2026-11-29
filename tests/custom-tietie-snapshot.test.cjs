@@ -121,6 +121,19 @@ test("latestSnapshot 按 (v, by) 取最大", () => {
     assert.equal(snap.latestSnapshot([]), null);
 });
 
+test("成员旋转默认 0，解析时夹取 -180..180", () => {
+    const s = snap.createSnapshot(1, "g");
+    assert.equal(s.members[0].rotation, 0);
+    const raw = JSON.stringify({
+        gid: "g-rot",
+        members: [{ id: 1, rotation: 999 }, { id: 2, rotation: -999 }, { id: 3 }],
+    });
+    const parsed = snap.parseSnapshot(raw);
+    assert.deepEqual(parsed.members.map(m => m.rotation), [180, -180, 0]);
+    const updated = snap.updateMember(s, 1, { rotation: 45 }, 1);
+    assert.equal(updated.members[0].rotation, 45);
+});
+
 test("createSnapshot 默认没有带队者", () => {
     const s = snap.createSnapshot(10001, "g");
     assert.equal(s.lead, 0);

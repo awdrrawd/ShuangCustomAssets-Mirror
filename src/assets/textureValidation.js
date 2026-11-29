@@ -4,7 +4,7 @@ const NUMBER_FIELDS = {
     OffsetX: [-10000, 10000], OffsetY: [-10000, 10000],
     ScaleX: [0, 2000], ScaleY: [0, 2000], Rotation: [-360, 360], Opacity: [0, 100]
 };
-const BOOLEAN_FIELDS = ["Visible", "MirrorH", "MirrorV", "ScaleLocked"];
+const BOOLEAN_FIELDS = ["Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground"];
 export const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** Only known render fields may cross the import/server boundary. Missing pose fields inherit. */

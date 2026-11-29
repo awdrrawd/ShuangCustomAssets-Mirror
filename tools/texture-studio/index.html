@@ -62,6 +62,7 @@
                 <label>容差 <input id="wand-tolerance" type="range" min="0" max="255" value="32"><output id="wand-tolerance-out">32</output></label>
                 <label>羽化 <input id="wand-feather" type="range" min="0" max="16" value="2"><output id="wand-feather-out">2</output></label>
                 <label class="check"><input id="wand-contiguous" type="checkbox" checked> 仅相连区域</label>
+                <button class="btn small" id="btn-auto-cutout" type="button" title="从图片四边移除相连的背景色">自动去背</button>
             </div>
             <div class="option-group" id="liquify-controls" hidden>
                 <label>模式
@@ -186,6 +187,7 @@
                     <label class="check"><input id="sca-scale-lock" type="checkbox" checked> 等比锁定</label>
                     <label class="check"><input id="sca-mirror-h" type="checkbox"> 水平镜射</label>
                     <label class="check"><input id="sca-mirror-v" type="checkbox"> 垂直镜射</label>
+                    <label class="check" title="仅静态图；容差/羽化在游戏插件设置中调整"><input id="sca-remove-background" type="checkbox"> 背景移除</label>
                 </div>
             </section>
 

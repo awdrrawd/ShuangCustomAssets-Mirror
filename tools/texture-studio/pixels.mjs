@@ -225,6 +225,135 @@ export function magicWand(canvas, x, y, options = {}) {
     return count;
 }
 
+/** Pick the most frequent border color; mirrors the plugin's backgroundRemovalCore.js. */
+function sampleEdgeColor(data, width, height) {
+    const buckets = new Map();
+    let transparent = 0;
+    const add = index => {
+        const p = index * 4;
+        if (data[p + 3] < 8) {
+            transparent++;
+            return;
+        }
+        const r = data[p], g = data[p + 1], b = data[p + 2];
+        const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+        let bucket = buckets.get(key);
+        if (!bucket) {
+            bucket = [0, 0, 0, 0];
+            buckets.set(key, bucket);
+        }
+        bucket[0] += r; bucket[1] += g; bucket[2] += b; bucket[3]++;
+    };
+    for (let x = 0; x < width; x++) {
+        add(x);
+        if (height > 1) add((height - 1) * width + x);
+    }
+    for (let y = 1; y < height - 1; y++) {
+        add(y * width);
+        if (width > 1) add(y * width + width - 1);
+    }
+    if (transparent > 0) return null;
+    let best = null;
+    for (const bucket of buckets.values()) if (!best || bucket[3] > best[3]) best = bucket;
+    if (!best) return null;
+    return [Math.round(best[0] / best[3]), Math.round(best[1] / best[3]), Math.round(best[2] / best[3])];
+}
+
+export function removeEdgeBackground(canvas, options = {}) {
+    const width = canvas.width;
+    const height = canvas.height;
+    if (!width || !height) return 0;
+    const ctx = getContext(canvas);
+    const image = ctx.getImageData(0, 0, width, height);
+    const removed = removeEdgeBackgroundPixels(image, options);
+    if (removed) ctx.putImageData(image, 0, 0);
+    return removed;
+}
+
+/**
+ * Remove the edge-connected background from an ImageData-like object.
+ * The studio cannot import the plugin bundle, so this mirrors
+ * src/lib/backgroundRemovalCore.mjs; keep both implementations in sync.
+ *
+ * @returns {number} number of removed pixels
+ */
+export function removeEdgeBackgroundPixels(imageData, options = {}) {
+    const width = imageData.width;
+    const height = imageData.height;
+    const data = imageData.data;
+    if (!width || !height || !data) return 0;
+    const target = sampleEdgeColor(data, width, height);
+    if (!target) return 0;
+
+    const tolerance = clampTolerance(options.tolerance, 32);
+    const feather = Math.max(0, Math.min(16, Math.round(Number(options.feather) || 0)));
+    const len = width * height;
+    const state = new Uint8Array(len);
+    const stack = new Int32Array(len);
+    let sp = 0;
+    let removed = 0;
+
+    const matches = index => {
+        const p = index * 4;
+        if (data[p + 3] === 0) return false;
+        return Math.abs(data[p] - target[0]) <= tolerance
+            && Math.abs(data[p + 1] - target[1]) <= tolerance
+            && Math.abs(data[p + 2] - target[2]) <= tolerance;
+    };
+    const push = index => {
+        if (state[index] === 0 && matches(index)) {
+            state[index] = 1;
+            stack[sp++] = index;
+        }
+    };
+
+    for (let x = 0; x < width; x++) {
+        push(x);
+        if (height > 1) push((height - 1) * width + x);
+    }
+    for (let y = 1; y < height - 1; y++) {
+        push(y * width);
+        if (width > 1) push(y * width + width - 1);
+    }
+
+    while (sp > 0) {
+        const seed = stack[--sp];
+        if (state[seed] === 2) continue;
+        const y = (seed / width) | 0;
+        const seedX = seed - y * width;
+        const row = y * width;
+        let left = seedX;
+        while (left > 0 && state[row + left - 1] === 0 && matches(row + left - 1)) left--;
+        let right = seedX;
+        while (right + 1 < width && state[row + right + 1] === 0 && matches(row + right + 1)) right++;
+        for (let i = left; i <= right; i++) {
+            state[row + i] = 2;
+            removed++;
+        }
+        if (y > 0) for (let i = left; i <= right; i++) push(row - width + i);
+        if (y + 1 < height) for (let i = left; i <= right; i++) push(row + width + i);
+    }
+
+    if (!removed) return 0;
+    const binary = new Uint8Array(len);
+    for (let i = 0; i < len; i++) binary[i] = state[i] === 2 ? 255 : 0;
+    const coverage = feather > 0 ? blurMask(binary, width, height, feather) : binary;
+    for (let i = 0; i < len; i++) {
+        const amount = coverage[i];
+        if (!amount) continue;
+        const p = i * 4;
+        const alpha = Math.round(data[p + 3] * (255 - amount) / 255);
+        data[p + 3] = alpha;
+        if (alpha === 0) data[p] = data[p + 1] = data[p + 2] = 0;
+    }
+    return removed;
+}
+
+function clampTolerance(value, fallback) {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(0, Math.min(255, Math.round(number))) : fallback;
+}
+
 function sampleBilinear(data, width, height, x, y) {
     if (x < 0 || y < 0 || x > width - 1 || y > height - 1) return [0, 0, 0, 0];
     const x0 = Math.floor(x);

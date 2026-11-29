@@ -27,6 +27,7 @@ export const DEFAULT_TEXTURE = {
     Opacity: 100,    // 透明度（0-100）
     MirrorH: false,  // 水平镜射
     MirrorV: false,  // 垂直镜射
+    RemoveBackground: false, // 自动移除与图片边缘连通的纯色背景（仅静态图）
     // === 姿势设置 ===
     // 每个姿势可独立开启，开启后其设置覆盖全局
     // 未设置的字段自动回退到全局值

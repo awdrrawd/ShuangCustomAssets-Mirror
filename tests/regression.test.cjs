@@ -284,6 +284,21 @@ test('pose input is sanitized, legacy scale migrates, zero values remain valid',
     assert.equal(result.Rotation, 0);
 });
 
+test('background removal survives sanitization and pose overrides', () => {
+    const { api } = session();
+    const value = api.validation.sanitizeTexture({
+        RemoveBackground: true,
+        PoseSettings: {
+            'BaseUpper+Kneel': { enabled: true, RemoveBackground: false }
+        }
+    });
+    assert.equal(value.RemoveBackground, true);
+    assert.equal(value.PoseSettings['BaseUpper+Kneel'].RemoveBackground, false);
+    assert.equal(api.renderer.resolvePoseParams(value, ['BaseUpper', 'Kneel']).RemoveBackground, false);
+    assert.equal(api.renderer.resolvePoseParams(value, ['BaseUpper', 'BaseLower']).RemoveBackground, true);
+    assert.equal(api.validation.sanitizeTexture({}).RemoveBackground, false);
+});
+
 test('hide guard keeps the original outfit until every texture is ready', () => {
     const { api, player } = session();
     api.settings.getSettings().urlLoadMode = 'unrestricted';

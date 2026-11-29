@@ -17,6 +17,7 @@ import {
     playerItem, adoptLatestRoomSnapshot, pruneLostMembers, prunePlayerSnapshot, clearTietieLeftMarker
 } from "./group.js";
 import { syncTietieLeash } from "./leash.js";
+import { normalizeAngle } from "./layout.mjs";
 
 const P = TIETIE_PANEL;
 const ROWS_PER_PAGE = 5;
@@ -125,15 +126,17 @@ export function handleTietieWheelRows(x, y, delta) {
     if (ui.view !== "edit") return false;
     if (x < P.x + 16 || x > P.x + P.w - 16) return false;
     const step = delta < 0 ? 1 : -1;
-    for (let row = 0; row <= 3; row++) {
+    for (let row = 0; row <= 6; row++) {
         if (Math.abs(y - rowY(row)) > 24) continue;
         if (row === 3) return moveSelected(ownItem(), step);
+        if (row === 4 || row === 5) return false;
         const state = getTietieEditState();
         if (!state) return false;
         const m = findMember(readOwnSnapshot(state.item), state.selected);
         if (!m) return false;
         if (row === 0) return applyTietieMemberPatch({ dx: m.dx + step * 10 });
         if (row === 1) return applyTietieMemberPatch({ dy: m.dy + step * 10 });
+        if (row === 6) return applyTietieMemberPatch({ rotation: normalizeAngle(m.rotation + step * 5) });
         return applyTietieMemberPatch({ zoom: Math.round((m.zoom + step * 0.1) * 100) / 100 });
     }
     return false;
@@ -287,7 +290,7 @@ const VALUE_X = P.x + 470;
 const PLUS_X = P.x + 570;
 const STEP_W = 80;
 const VALUE_W = 160;
-const rowY = (i) => CONTENT_Y + i * 54;
+const rowY = (i) => CONTENT_Y + i * 50;
 /** 成员列表行：10 行/页，正好塞进页脚以上 */
 const groupRowY = (i) => CONTENT_Y + i * 36;
 
@@ -483,6 +486,7 @@ function drawEditView(own) {
     drawOrderRow(3, own, m);
     drawPivotRow(4, m);
     drawMirrorRow(5, m);
+    drawNumberRow(6, t("customTietie.rotation"), `${Math.round(Number(m.rotation) || 0)}°`);
     drawPillButton(CX - 220, FOOTER_Y, 200, 56, t("customTietie.reset_position"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
     drawPillButton(CX, FOOTER_Y, 220, 56, t("customTietie.back_list"), NEUTRAL, NEUTRAL_HOVER, "#FFFFFF");
 }
@@ -677,6 +681,8 @@ function clickEditView(item) {
     });
     if (clickButton(MINUS_X, rowY(5) - 20, 104, 40)) patchSelected(item, { mirror: !m.mirror });
     if (clickButton(MINUS_X + 128, rowY(5) - 20, 104, 40)) patchSelected(item, { invert: !m.invert });
+    if (clickButton(MINUS_X, rowY(6) - 20, STEP_W, 40)) rotateSelected(item, -1);
+    if (clickButton(PLUS_X, rowY(6) - 20, STEP_W, 40)) rotateSelected(item, 1);
 }
 
 // ============================== 行为 ==============================
@@ -749,12 +755,22 @@ function resetSelectedFrame(item) {
         zoom: 1,
         px: TIETIE_DEFAULT_PIVOT.px,
         py: TIETIE_DEFAULT_PIVOT.py,
+        rotation: 0,
         mirror: false,
         invert: false,
     }, playerId());
     if (!next) return false;
     writeOwnSnapshotLocal(mine, next);
     markPendingEdit(mine);
+    return true;
+}
+
+function rotateSelected(item, direction) {
+    const mine = ownItem() ?? item;
+    const own = readOwnSnapshot(mine);
+    const m = own && findMember(own, ui.selected);
+    if (!m) return false;
+    patchSelected(item, { rotation: normalizeAngle((Number(m.rotation) || 0) + direction * 15) });
     return true;
 }
 

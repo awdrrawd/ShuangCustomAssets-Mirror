@@ -1,3 +1,5 @@
+import { DEFAULT_CUTOUT_TOLERANCE, DEFAULT_CUTOUT_FEATHER } from "./backgroundRemovalCore.mjs";
+
 export const SETTINGS_KEY = "ShuangCustomAssets";
 
 export const ALWAYS_ALLOWED_DOMAINS = ["shuang-custom-assets.pages.dev"];
@@ -19,6 +21,8 @@ const DEFAULTS = {
     allowedDomains: [...DEFAULT_ALLOWED_DOMAINS],
     domainWarningEnabled: true,
     animatedImageEnabled: true,
+    backgroundRemovalTolerance: DEFAULT_CUTOUT_TOLERANCE,
+    backgroundRemovalFeather: DEFAULT_CUTOUT_FEATHER,
     gifFrameRate: 100,
     gifFpsSyncGame: false,
     blockedPlayers: [],

@@ -12,4 +12,6 @@ Each item has 18 fixed slots, six per page across three pages.
 
 Confirm saves edits; cancelling restores both texture properties and layer priority. Export, Replace and Append are at the bottom. Append fills holes first and rejects an oversized import without partially changing the item.
 
+The edit panel's "Background removal" toggle removes a solid edge-connected background from static textures; tolerance/feather live in plugin settings. Animated images are not supported yet; see [editing](./usage-edit-panel.md).
+
 See [editing](./usage-edit-panel.md), [import/export](./usage-import-export.md), and [persistence/loading](../architecture.md).

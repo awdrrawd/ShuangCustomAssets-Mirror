@@ -12,7 +12,10 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
-import { frameOf, frameCenterX, slotCenterX } from "./layout.mjs";
+import {
+    frameOf, frameCenterX, slotCenterX, memberQuad, rotationHandle,
+    geometryQuad, geometryHandle
+} from "./layout.mjs";
 import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
@@ -28,6 +31,8 @@ let crossPagePlans = new Map();
 let suppressRoomNames = false;
 /** 只有真正处于 ChatRoomCharacterViewDraw 时才处理房间组员的位置/补画 */
 let inRoomCharacterViewDraw = false;
+/** 本帧实际 DrawImageEx 身体目标矩形，选框用它而不是 500×1000 的原始帧 */
+const bodyGeometries = new Map();
 /** 本帧模型：{groups: Map<gid,{leaderId}>, byMember: Map<id,{gid,member,leaderId}>} */
 let frameModel = null;
 let roomCharacters = [];
@@ -282,6 +287,7 @@ export function setupTietieRender(hooks) {
         }
         roomCharacters = Array.isArray(ChatRoomCharacter) ? ChatRoomCharacter : [];
         frameTransformByGid.clear();
+        bodyGeometries.clear();
         frameModel = buildFrameModel();
         if (!frameModel.groups.size) return next(args);
 
@@ -436,12 +442,46 @@ export function setupTietieRender(hooks) {
         if (destCanvas !== MainCanvas) return next(args);
         if (!frameModel && !previewNodes) return next(args);
         const node = nodeOfCanvas(source);
-        if (!node || (!node.member.mirror && !node.member.invert)) return next(args);
+        if (!node) return next(args);
         const opts = { ...(args[4] ?? {}) };
         if (node.member.mirror) opts.Mirror = true;
         if (node.member.invert) opts.Invert = true;
         args[4] = opts;
-        return next(args);
+
+        const rotation = Number(node.member.rotation) || 0;
+
+        // 用最终 DrawImageEx 的目标矩形/裁剪反推角色画布里的对齐点，
+        // 这样身高缩放、上下裁剪、mirror/invert 后的旋转中心都准确。
+        const sourcePos = opts.SourcePos;
+        const sw = sourcePos?.[2] ?? (Number(source.width) || 500);
+        const sh = sourcePos?.[3] ?? (Number(source.height) || 1000);
+        const dw = Number.isFinite(opts.Width) ? opts.Width : sw;
+        const dh = Number.isFinite(opts.Height) ? opts.Height : sh;
+        const sx = sourcePos?.[0] ?? 0;
+        const sy = sourcePos?.[1] ?? 0;
+        const px = Number.isFinite(node.member.px) ? node.member.px : 250;
+        const py = Number.isFinite(node.member.py) ? node.member.py : 1000;
+        let localX = (px - sx) / sw * dw;
+        let localY = (py - sy) / sh * dh;
+        if (opts.Mirror) localX = dw - localX;
+        if (opts.Invert) localY = dh - localY;
+        const pivot = { x: args[2] + localX, y: args[3] + localY };
+        bodyGeometries.set(Number(node.member.id), {
+            x: args[2], y: args[3], w: dw, h: dh,
+            pivotX: pivot.x, pivotY: pivot.y, rotation,
+        });
+        if (!rotation) return next(args);
+
+        const ctx = MainCanvas;
+        ctx.save();
+        ctx.translate(pivot.x, pivot.y);
+        ctx.rotate(rotation * Math.PI / 180);
+        ctx.translate(-pivot.x, -pivot.y);
+        try {
+            return next(args);
+        } finally {
+            ctx.restore();
+        }
     });
 
     // 预览里不需要原生的身体区域网格、性奋条和角色名下标签；它们不在角色 canvas 里，
@@ -555,35 +595,56 @@ export function getTietiePreviewFrame(item, memberId) {
     if (!frame || !entry) return null;
     return {
         frame, member: entry.member, character: entry.C,
+        geometry: bodyGeometries.get(memberId) ?? null,
         anchorZoom: layout.anchorZoom, count: layout.present.length, shiftX: layout.shiftX,
     };
 }
 
 /**
  * 选框范围：BC 的 DrawCharacter(C, X, Y, Zoom) 把 X/Y 当角色画布左上角，
- * 画布固定 500×1000；之前按“脚底中心”算，框会整体偏左上。
+ * 画布固定 500×1000。现在直接画旋转后的四边形，框和身体一起转。
  */
-export function previewMemberBox(frame) {
-    const z = frame.Zoom;
-    return { x: frame.X, y: frame.Y, w: 500 * z, h: 1000 * z };
-}
-
-function drawSelectionBox(frame) {
-    const box = previewMemberBox(frame);
+function drawSelectionBox(frame, member = null, geometry = null) {
+    const quad = geometry ? geometryQuad(geometry) : memberQuad(frame, member);
     const ctx = MainCanvas;
     ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(quad[0].x, quad[0].y);
+    for (let i = 1; i < quad.length; i++) ctx.lineTo(quad[i].x, quad[i].y);
+    ctx.closePath();
     ctx.fillStyle = "rgba(77, 208, 225, 0.06)";
-    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.fill();
     ctx.strokeStyle = "#4DD0E1";
     ctx.lineWidth = 2;
     ctx.setLineDash([8, 5]);
-    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = "#4DD0E1";
     const s = 12;
-    for (const [hx, hy] of [[box.x, box.y], [box.x + box.w, box.y], [box.x, box.y + box.h], [box.x + box.w, box.y + box.h]]) {
-        ctx.fillRect(hx - s / 2, hy - s / 2, s, s);
-    }
+    for (const p of quad) ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+    // 选框上方的旋转手柄：跟着画布一起旋转
+    const handle = geometry ? geometryHandle(geometry) : rotationHandle(frame, member);
+    const topMid = {
+        x: (quad[0].x + quad[1].x) / 2,
+        y: (quad[0].y + quad[1].y) / 2,
+    };
+    ctx.strokeStyle = "#4DD0E1";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(topMid.x, topMid.y);
+    ctx.lineTo(handle.x, handle.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(handle.x, handle.y, handle.r, 0, Math.PI * 2);
+    ctx.fillStyle = "#4DD0E1";
+    ctx.fill();
+    ctx.strokeStyle = "#10222A";
+    ctx.stroke();
+    ctx.fillStyle = "#10222A";
+    ctx.font = CommonGetFont(16);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("↻", handle.x, handle.y + 1);
     ctx.restore();
 }
 
@@ -592,6 +653,7 @@ function drawSelectionBox(frame) {
  * 只读本地 Property（编辑时每帧变化），不触发任何服务器同步。
  */
 export function drawTietiePreview(item, focusId = 0) {
+    bodyGeometries.clear();
     const layout = buildPreviewLayout(item);
     const wasActive = previewActive;
     previewActive = !!layout?.frames;
@@ -624,7 +686,8 @@ export function drawTietiePreview(item, focusId = 0) {
         for (const p of ordered) drawPreviewCharacter(p.C, frames.get(p.member.id));
         if (focusId) {
             const focus = frames.get(focusId);
-            if (focus) drawSelectionBox(focus);
+            const focusMember = present.find(p => p.member.id === focusId)?.member ?? null;
+            if (focus) drawSelectionBox(focus, focusMember, bodyGeometries.get(focusId) ?? null);
         }
     } finally {
         previewDrawLock = false;
@@ -654,6 +717,7 @@ export function debugTietieRoom() {
         : [];
     const memberInfo = (m) => ({
         id: m.id, order: m.order, dx: m.dx, dy: m.dy, zoom: m.zoom, px: m.px, py: m.py,
+        rotation: m.rotation,
     });
     return {
         screen: typeof CurrentScreen === "undefined" ? null : CurrentScreen,

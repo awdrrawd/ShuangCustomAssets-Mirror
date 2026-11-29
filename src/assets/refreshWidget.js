@@ -24,6 +24,7 @@ import {
 } from "./textureReadiness.js";
 import { isUrlAllowed, getImageLoadingEnabled, getRefreshWidgetEnabled, getSettings, saveSettings, REFRESH_WIDGET_EVENT } from "./settings.js";
 import { queueOneShotRefresh, invalidateTextureRenderCache } from "@lib/refreshScheduler.js";
+import { resetCutout } from "@lib/backgroundRemoval.js";
 
 const ROOT_ID = "ShuangRefreshWidget";
 const LAYOUT_STORAGE_KEY = "SCA_refresh_widget_layout";
@@ -600,6 +601,7 @@ function retryTextures(list) {
     for (const url of urls) {
         resetCorsImage(url);
         resetAnimatedImage(url);
+        resetCutout(url);
         invalidateTextureRenderCache(url);
     }
     for (const character of characters) queueOneShotRefresh(character);
