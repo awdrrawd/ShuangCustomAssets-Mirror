@@ -56,10 +56,9 @@ Clicks made while dragging do not trigger panel buttons or the top-right exit.
 ## Escort
 
 - Every member row has a **Lead** button; **any member** can press it. The current escort shows **Leading**; press again to clear.
-- When the escort changes rooms, other members in the same room follow via BC's native leash protocol. Leaving to the room list first also works; `ChatRoomLeashList` survives until the next room join sends the leash beep.
-- Only members currently in the room follow; offline members, members in another room, and players not wearing the item stay put.
-- Members must allow being leashed in their BC preferences; being `Tethered` / `Mounted` / `Enclosed` blocks the follow.
-- Being escorted never blocks a member from leaving the room manually; leaving releases the escort link. Changing/clearing the escort or removing the item also releases it.
+- On a room change the escort sends a leash beep to online group members and they follow; leaving to the room list first also works because `ChatRoomLeashList` survives until the next room join. A member temporarily in another room is still pulled if their local snapshot is the same group.
+- Offline members, players not wearing the item, members trapped by `Tethered` / `Mounted` / `Enclosed`, and members who disabled leashing stay put.
+- Being escorted never blocks a member from leaving the room manually; leaving releases the current link. Changing/clearing the escort or removing the item also releases it. If the member stays in the group, a later escort room change may re-link them; clear the escort or remove the item to stop following.
 
 ## Room Layout
 
