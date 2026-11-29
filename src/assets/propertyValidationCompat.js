@@ -153,11 +153,9 @@ function scopeValidatorToAsset(assetName, validate) {
     };
 }
 
-const BOOLEAN_PROPERTY_NAMES = [
-    "HideEmoticon", "HideCosplay", "HideFacial", "HideHead",
-    "HideBodyUpper", "HideBodyLower", "HideClothing", "HideItems",
-    "HideOnlyWhenReady", "HideBody",
-];
+/** 布尔属性清单从 DEFAULT_PROPS 派生，避免新增/删除字段时两份清单漂移 */
+const BOOLEAN_PROPERTY_NAMES = Object.keys(DEFAULT_PROPS)
+    .filter(name => typeof DEFAULT_PROPS[name] === "boolean");
 
 /**
  * 把本插件的自定义属性注册进 BC 的 PropertyData，让它们走 BC 正规的校验/合并流程，
