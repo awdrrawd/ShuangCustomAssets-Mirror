@@ -7,6 +7,7 @@ import { ASSETS_CDN_PRIMARY, getPoseKey } from "./constants.js";
 import { resolveFixedAssetUrl } from "./cdnFallback.js";
 import { sanitizeRenderParams } from "./textureValidation.js";
 import { getCorsImage } from "@lib/utils.js";
+import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
 import { getAnimatedImage } from "@lib/gifPlayer.js";
 import { isUrlAllowed, getAnimatedImageEnabled } from "./settings.js";
 
@@ -102,6 +103,11 @@ export function getTextureStatus(texture, drawPose) {
     const image = getCorsImage(imageUrl, undefined, true);
     if (image.failed) return "failed";
     if (!image.loaded || !image.img.complete || image.img.naturalWidth <= 0) return "loading";
+    // 去背处理中同样算 loading：否则 HideOnlyWhenReady 会在处理完成前就隐藏原服装
+    if (params.RemoveBackground === true) {
+        const cutout = getCutoutCanvas(imageUrl);
+        if (!cutout.loaded) return "loading";
+    }
     return "ready";
 }
 

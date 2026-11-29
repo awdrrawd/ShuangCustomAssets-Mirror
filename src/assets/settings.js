@@ -10,6 +10,7 @@ import ModInfo from "../modInfo.js";
 import { isScaUser } from "../lib/modTag.js";
 import { exportPlayerBackup, importPlayerBackup, CRAFT_KEY } from "../lib/persistence.js";
 import { packetBytes, extensionPacket, ACCOUNT_UPDATE_LIMIT } from "../lib/accountCapacity.js";
+import { clearCutoutCache } from "@lib/backgroundRemoval.js";
 
 import { SETTINGS_KEY, getSettings, ALWAYS_ALLOWED_DOMAINS, DEFAULT_ALLOWED_DOMAINS } from "../lib/settingsStorage.js";
 export { getSettings } from "../lib/settingsStorage.js";
@@ -341,6 +342,12 @@ function _renderMainPage() {
             + settingsToggle('animatedImageEnabled', 'settings.enable_animated_images')
             + settingRow('settings.gif_frame_rate', `<input aria-label="fps" class="sca-input" type="number" min="2" max="30" value="${Math.round(1000 / getGifFrameRate())}" style="width:85px" onchange="ShuangSettings.setFps(this.value)" ${s.gifFpsSyncGame ? 'disabled' : ''}> fps`)
             + settingsToggle('gifFpsSyncGame', 'settings.sync_game_fps')
+            + '<div style="border-top:1px solid var(--sca-line);margin-top:12px;padding-top:12px">'
+            + `<div class="sca-card-title" style="font-size:15px;margin-bottom:2px">${t('settings.background_removal')}</div>`
+            + `<p class="sca-card-desc" style="margin:0 0 4px">${t('settings.background_removal_help')}</p>`
+            + settingRow('settings.background_removal_tolerance', `<input class="sca-input" type="number" min="0" max="255" step="1" value="${s.backgroundRemovalTolerance}" style="width:85px" onchange="ShuangSettings.setBackgroundRemoval('backgroundRemovalTolerance', this.value)">`)
+            + settingRow('settings.background_removal_feather', `<input class="sca-input" type="number" min="0" max="8" step="1" value="${s.backgroundRemovalFeather}" style="width:85px" onchange="ShuangSettings.setBackgroundRemoval('backgroundRemovalFeather', this.value)">`)
+            + '</div>'
             + '<div style="border-top:1px solid var(--sca-line);margin-top:12px;padding-top:12px">'
             + settingsToggle('imageLimitsEnabled', 'settings.image_limits_enabled', 'settings.image_limits_help')
             + `<div style="${s.imageLimitsEnabled ? '' : 'opacity:0.4;pointer-events:none'}">`
@@ -747,6 +754,26 @@ window.ShuangSettings = {
         s[key] = num;
         saveSettings();
         _renderCurrentPage();
+    },
+
+    setBackgroundRemoval: (key, val) => {
+        if (key !== "backgroundRemovalTolerance" && key !== "backgroundRemovalFeather") return;
+        const s = getSettings();
+        const num = Number(val);
+        if (!Number.isFinite(num)) return;
+        const clamped = key === "backgroundRemovalTolerance"
+            ? Math.max(0, Math.min(255, Math.round(num)))
+            : Math.max(0, Math.min(8, Math.round(num)));
+        if (s[key] === clamped) return;
+        s[key] = clamped;
+        // 旧结果按旧参数缓存，参数变化后必须全部丢弃并重画
+        clearCutoutCache();
+        saveSettings();
+        _refreshRoomCharacters();
+        const scroll = document.querySelector('[data-sca-scroll]')?.scrollTop || 0;
+        _renderCurrentPage();
+        const body = document.querySelector('[data-sca-scroll]');
+        if (body) body.scrollTop = scroll;
     },
 
     setFps: (val) => {

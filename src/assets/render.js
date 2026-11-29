@@ -8,6 +8,7 @@ import { LAYER_NAMES } from "./constants.js";
 import { updateHideArray } from "./hideArray.js";
 import { resolvePoseParams, getBlockedPlayers, isTextureBlocked, resolveTextureImageUrl } from "./textureReadiness.js";
 import { getCorsImage } from "@lib/utils.js";
+import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
 import { getAnimatedImage, getGifFrameState, resolveAnimatedFrame, STREAM_RETRY_MS } from "@lib/gifPlayer.js";
 import { notifyGifFrame } from "@lib/gifAnimationLoop.js";
 import { queueOneShotRefresh, queueLayerRefresh, queueDelayedRefresh, getTextureRenderEpoch } from "@lib/refreshScheduler.js";
@@ -105,7 +106,7 @@ export function renderTexture(data, originalFunction, drawData) {
 
     if (gifEntry.error) return;
 
-    let img, sourceWidth, sourceHeight, gifFrameIndex = -1;
+    let img, sourceWidth, sourceHeight, gifFrameIndex = -1, cutoutToken = "";
 
     if (!gifEntry.loaded) {
         // 内容还在下载 / 解析中，这一帧先不绘制；BC 只有在有人触发 CharacterRefresh
@@ -177,6 +178,14 @@ export function renderTexture(data, originalFunction, drawData) {
         img = imgEntry.img;
         sourceWidth = img.naturalWidth;
         sourceHeight = img.naturalHeight;
+
+        // 去背只处理静态图；动图逐帧处理成本高，第一版明确不接管，继续显示原动画。
+        // 处理未完成时先画原图，完成后由 cutoutToken 变化触发本层重绘。
+        if (params.RemoveBackground === true) {
+            const cutout = getCutoutCanvas(imageUrl, C);
+            cutoutToken = cutout.loaded ? (cutout.failed ? "failed" : `v${cutout.version}`) : "pending";
+            if (cutout.loaded && !cutout.failed && cutout.canvas) img = cutout.canvas;
+        }
     }
 
     const width = Math.round(sourceWidth * scaleX);
@@ -209,7 +218,7 @@ export function renderTexture(data, originalFunction, drawData) {
     // 把目前该显示的 GIF 帧索引也纳入缓存 key：帧没换就不会跟 rotation/opacity 等其他参数一样触发重绘，
     // 帧真正换了（由该 GIF 自己的每帧延迟决定，而不是固定的轮询间隔）才会重绘一次，
     // 不会有「每隔固定时间就强制刷新」的持续开销
-    const currentParams = `${getTextureRenderEpoch(imageUrl)}_${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}`;
+    const currentParams = `${getTextureRenderEpoch(imageUrl)}_${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}_${cutoutToken}`;
 
     let tempCanvas = data.PersistentData?.[layerCanvasKey];
     const paramsChanged = data.PersistentData?.[layerParamsKey] !== currentParams;

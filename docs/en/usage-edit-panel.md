@@ -12,6 +12,7 @@ After entering layer editing, the right panel shows all adjustable parameters.
 │ Texture  [_________URL_________] [Trust]             │
 │                                                       │
 │ [Move]                                               │
+│ [Background removal]                                 │
 │                                                       │
 │ X Offset  [-] [___] [+]                              │
 │ Y Offset  [-] [___] [+]                              │
@@ -62,6 +63,19 @@ Two toggle buttons; click to flip:
 - **Vertical**: flips the image on its central horizontal axis
 
 Green = flip enabled, white = no flip. Both directions can be enabled at once.
+
+## Background Removal
+
+Each layer can enable "Background removal" independently: it turns the solid background connected to the image edges into transparent pixels.
+
+- Static images only (PNG / JPEG / WebP, etc.). GIF / APNG / animated WebP keep playing normally and show a hint when the toggle is enabled.
+- Tolerance and feather are **global settings** under Settings → Image Controls → Background removal:
+  - **Tolerance** 0–255: higher values remove more near-background pixels.
+  - **Feather** 0–8: softens the cutout edge with a semi-transparent transition.
+- Only edge-connected areas are removed; enclosed same-color regions inside the subject are preserved. For enclosed background holes, use the texture studio's magic wand with "contiguous" off.
+- Processing runs once per image on the local machine and is cached; it does not repeat every frame. On failure the original image is shown instead of leaving a blank layer.
+- Complex backgrounds, gradients, shadows or hair edges are better handled by manual cutout in the texture studio and uploaded as a transparent PNG.
+- Per-pose overrides can also override this toggle.
 
 ## Scale %
 

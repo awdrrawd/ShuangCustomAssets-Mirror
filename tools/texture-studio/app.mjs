@@ -8,7 +8,7 @@ import {
 } from "./core.mjs";
 import {
     createCanvas, copyCanvas, getContext, getAlphaBounds, scaleCanvasToLimit,
-    eraseDab, restoreDab, magicWand, liquifyDab, cropCanvas
+    eraseDab, restoreDab, magicWand, liquifyDab, cropCanvas, removeEdgeBackground
 } from "./pixels.mjs";
 
 const $ = id => document.getElementById(id);
@@ -50,10 +50,11 @@ const RENDER_FIELDS = [
     ["opacity", "Opacity"],
     ["visible", "Visible"],
     ["mirrorH", "MirrorH"],
-    ["mirrorV", "MirrorV"]
+    ["mirrorV", "MirrorV"],
+    ["removeBackground", "RemoveBackground"]
 ];
 
-const POSE_FIELDS = ["url", "offsetX", "offsetY", "scaleX", "scaleY", "scaleLocked", "rotation", "opacity", "visible", "mirrorH", "mirrorV"];
+const POSE_FIELDS = ["url", "offsetX", "offsetY", "scaleX", "scaleY", "scaleLocked", "rotation", "opacity", "visible", "mirrorH", "mirrorV", "removeBackground"];
 
 const state = {
     source: null,
@@ -86,6 +87,7 @@ const state = {
         opacity: 100,
         mirrorH: false,
         mirrorV: false,
+        removeBackground: false,
         layerIndex: 0,
         priority: DEFAULT_LAYER_PRIORITY,
         anchorX: DEFAULT_ANCHOR.x,
@@ -786,6 +788,7 @@ function syncInputs() {
     setInputValue($("sca-opacity"), readValue("opacity"));
     $("sca-mirror-h").checked = readValue("mirrorH") === true;
     $("sca-mirror-v").checked = readValue("mirrorV") === true;
+    $("sca-remove-background").checked = readValue("removeBackground") === true;
     $("sca-layer").value = String(state.sca.layerIndex);
     setInputValue($("sca-priority"), state.sca.priority);
     setInputValue($("sca-anchor-x"), state.sca.anchorX);
@@ -1590,6 +1593,22 @@ function autoCropAlpha() {
     toast(`透明边范围：${state.alphaBounds.width} × ${state.alphaBounds.height}`, "ok");
 }
 
+function autoBackgroundRemoval() {
+    if (!state.source) return;
+    if (!prepareImageMutation()) return;
+    const count = removeEdgeBackground(state.source.canvas, state.wand);
+    refreshAlphaBounds();
+    syncImageInfo();
+    syncExportNote();
+    syncUndoButtons();
+    markDirty();
+    requestRender();
+    toast(count
+        ? `已移除 ${count.toLocaleString()} 个背景像素。`
+        : "没有找到与边缘相连的背景色；试试调高容差，或使用魔棒。",
+    count ? "ok" : "warn");
+}
+
 // === Preview transform ===
 
 function writeTransformField(key, value) {
@@ -2001,6 +2020,7 @@ function resetScaTransform() {
     state.sca.opacity = 100;
     state.sca.mirrorH = false;
     state.sca.mirrorV = false;
+    state.sca.removeBackground = false;
     state.sca.visible = true;
     state.poseSettings = {};
     syncAll();
@@ -2035,6 +2055,7 @@ function currentTextureObject(includePoses) {
         Opacity: state.sca.opacity,
         MirrorH: state.sca.mirrorH,
         MirrorV: state.sca.mirrorV,
+        RemoveBackground: state.sca.removeBackground,
         PoseSettings: poses
     });
 }
@@ -2179,6 +2200,7 @@ function loadImportedTexture(index, { stash = true } = {}) {
     state.sca.opacity = texture.Opacity;
     state.sca.mirrorH = texture.MirrorH === true;
     state.sca.mirrorV = texture.MirrorV === true;
+    state.sca.removeBackground = texture.RemoveBackground === true;
     state.sca.layerIndex = index;
     const priority = config.overridePriority?.[LAYER_NAMES[index]];
     state.sca.priority = Number.isFinite(Number(priority))
@@ -2477,6 +2499,7 @@ function bindEvents() {
         $(id).addEventListener("change", () => { updateCropFromInputs(); syncCropInputs(); });
     }
     $("btn-crop-auto").addEventListener("click", autoCropAlpha);
+    $("btn-auto-cutout").addEventListener("click", autoBackgroundRemoval);
     $("btn-crop-apply").addEventListener("click", applyCrop);
     $("btn-crop-cancel").addEventListener("click", () => { resetCropToFull(); syncCropInputs(); setTool("hand"); });
 
@@ -2577,7 +2600,7 @@ function bindEvents() {
         setScaField("opacity", numericInputValue($("sca-opacity"), readValue("opacity")));
         $("sca-opacity").value = String(readValue("opacity"));
     });
-    for (const [id, key] of [["sca-mirror-h", "mirrorH"], ["sca-mirror-v", "mirrorV"]]) {
+    for (const [id, key] of [["sca-mirror-h", "mirrorH"], ["sca-mirror-v", "mirrorV"], ["sca-remove-background", "removeBackground"]]) {
         $(id).addEventListener("change", event => {
             beginParamEdit();
             writeValue(key, event.target.checked);
