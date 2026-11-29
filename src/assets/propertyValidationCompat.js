@@ -1,16 +1,21 @@
-import { ASSET_NAME, DEFAULT_PROPS } from "./constants.js";
+import { ASSET_NAME, DEFAULT_PROPS, MAX_TEXTURE_COUNT, trimTrailingNulls } from "./constants.js";
 import { TIETIE_ASSET_NAME, TIETIE_PROPERTY_KEY } from "./customTietie/constants.js";
+import { sanitizeTexture } from "./textureValidation.js";
+import { sanitizeHideOverrides } from "./hideArray.js";
 
 /**
  * BC R134 起 ExtendedItemInit（以及非扩展道具的 ValidationSanitizeProperties）会调用
  * ItemPropertiesValidate：它用 PropertyData 里注册过的键重建 item.Property，未注册的键
- * 直接丢弃。SCA 的 Textures / Hide* / HideOverrides 以及《自定义贴贴》的 SCTGroup 都是
- * 自定义属性，没有（也不应该）注册进 BC 的 PropertyData，于是每个收到的道具都会被洗成
- * 默认值，表现为配置全丢。
+ * 直接丢弃。SCA 的 Textures / Hide* 以及《自定义贴贴》的 SCTGroup 都是自定义属性，没有
+ * （也不应该）注册进 BC 的 PropertyData，于是每个收到的道具都会被洗成默认值，表现为配置全丢。
  *
- * 这里只对本插件的道具做还原：validation 完成后，把输入里存在、但没有 PropertyData
- * 条目的自定义字段放回输出。已注册字段（Hide / LockedBy / Effect 等）仍走 BC 校验，
+ * 这里只对本插件的道具做还原：validation 完成后，把输入里存在、但没有 PropertyData 条目
+ * 的自定义字段放回输出。已注册字段（Hide / LockedBy / Effect 等）仍走 BC 校验，
  * 避免绕过原生安全逻辑；调用方显式 omit 的字段也不还原。
+ *
+ * registerScaPropertyData（见下）注册后，这些字段会变成「已注册」，本 hook 的
+ * `registered[name]` 检查会让它们自动让位，此 hook 自然降级为备援（例如 BC 把本插件
+ * 字段升级为 PropertyData 条目、或与其他 mod 字段同名时，这里不会覆盖对方的校验结果）。
  */
 const CUSTOM_PROPERTIES_BY_ASSET = new Map([
     [ASSET_NAME, Object.freeze(Object.keys(DEFAULT_PROPS))],
@@ -65,4 +70,89 @@ export function setupCraftingPropertyCompat(hooks) {
         }
         return result;
     });
+}
+
+/** 简单布尔字段的 validate：直接复用 PropertyDataEntry 内建的 validateBoolean */
+function validateBooleanProp(prop, itemData, defaults) {
+    return this.validateBoolean(prop, defaults);
+}
+
+/**
+ * Textures 字段校验：必须是数组，长度不超过 MAX_TEXTURE_COUNT；每一层沿用
+ * textureValidation.js 的 sanitizeTexture 做型别/数值范围清洗，清洗失败的层
+ * 置为 null（渲染与列表逻辑本就会跳过 null 层）。
+ */
+function validateTextures(prop) {
+    if (!Array.isArray(prop)) {
+        return { status: "error", value: [], errorDescription: ["Invalid 'Textures': expected an array"] };
+    }
+
+    const errorDescription = [];
+    if (prop.length > MAX_TEXTURE_COUNT) {
+        errorDescription.push(`Invalid 'Textures': exceeds ${MAX_TEXTURE_COUNT} layers`);
+    }
+
+    const value = prop.slice(0, MAX_TEXTURE_COUNT).map((texture, i) => {
+        if (texture == null) return null;
+        try {
+            return sanitizeTexture(texture);
+        } catch (_) {
+            errorDescription.push(`Invalid 'Textures[${i}]'`);
+            return null;
+        }
+    });
+    trimTrailingNulls(value);
+
+    return errorDescription.length > 0
+        ? { status: "error", value, errorDescription }
+        : { status: "ok", value };
+}
+
+/** HideOverrides 字段校验：沿用 hideArray.js 现有的 sanitizeHideOverrides，丢弃非法键/值 */
+function validateHideOverrides(prop) {
+    return { status: "ok", value: sanitizeHideOverrides(prop) };
+}
+
+/** SCTGroup（《自定义贴贴》组快照，序列化字符串）：类型校验沿用 BC 内建的 validateString */
+function validateSctGroup(prop, itemData, defaults) {
+    return this.validateString(prop, defaults);
+}
+
+const BOOLEAN_PROPERTY_NAMES = [
+    "HideEmoticon", "HideCosplay", "HideFacial", "HideHead",
+    "HideBodyUpper", "HideBodyLower", "HideClothing", "HideItems",
+    "HideOnlyWhenReady", "HideBody",
+];
+
+/**
+ * 把本插件的自定义属性注册进 BC 的 PropertyData，让它们走 BC 正规的校验/合并流程，
+ * 而不是单纯靠 hook 把洗掉的值放回去（见上方 setupPropertyValidationCompat 的说明）。
+ *
+ * 必须在任何道具载入前调用（本插件在 app.js 的 start() 中、HookManager 初始化阶段就调用），
+ * 否则早于注册时机载入的道具仍会先被洗成默认值。
+ *
+ * 若 BC 之后官方登记了同名属性，`if (PropertyData[name]) return` 会让本插件自动让位，
+ * 不会覆盖官方实现；这是对 BC 内部结构（PropertyData / PropertyDataEntry）的依赖，
+ * 若 BC 改变 PropertyDataEntry 的构造方式，需要同步调整。
+ */
+export function registerScaPropertyData() {
+    if (typeof PropertyData !== "object" || PropertyData === null || typeof PropertyDataEntry !== "function") return;
+
+    const register = (name, validate) => {
+        if (PropertyData[name]) return; // BC 或其他 mod 已登记，不覆盖
+        // @ts-expect-error: 动态扩展 BC 封闭的 PropertyData 映射，加入本插件的自定义字段
+        PropertyData[name] = new PropertyDataEntry(name, {}, {
+            validate,
+            // 默认 compare 是 `===`，Textures/HideOverrides 是对象/数组，需要深比较，
+            // 否则 TypedItem/ModularItem 的子集比对（union/difference/isSubset）会误判。
+            compare(a, b) { return CommonDeepEqual(a, b); },
+        });
+    };
+
+    register("Textures", validateTextures);
+    for (const name of BOOLEAN_PROPERTY_NAMES) {
+        register(name, validateBooleanProp);
+    }
+    register("HideOverrides", validateHideOverrides);
+    register(TIETIE_PROPERTY_KEY, validateSctGroup);
 }

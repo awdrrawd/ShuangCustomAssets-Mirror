@@ -18,7 +18,7 @@ import { ASSET_NAME } from "./assets/constants.js";
 import { setupLoginBadge, setupDialogHooks } from "./assets/customTexture.js";
 import { initSettings, setupSettingsHooks } from "./assets/settings.js";
 import { setupItemEditBeacon } from "./assets/itemEditBeacon.js";
-import { setupPropertyValidationCompat, setupCraftingPropertyCompat } from "./assets/propertyValidationCompat.js";
+import { setupPropertyValidationCompat, setupCraftingPropertyCompat, registerScaPropertyData } from "./assets/propertyValidationCompat.js";
 import { overlayCraftingProperties } from "./assets/serverSync.js";
 import { setupRefreshWidget } from "./assets/refreshWidget.js";
 
@@ -87,6 +87,10 @@ export async function start() {
 
         // 初始化 HookManager
         HookManager.initWithMod(mod);
+        // 把本插件的自定义属性（Textures / Hide* / SCTGroup）登记进 BC 的 PropertyData，
+        // 必须在任何道具载入前完成，否则早期载入的道具仍会被 BC 的校验流程洗成默认值。
+        // 见 propertyValidationCompat.js 内的说明。
+        registerScaPropertyData();
         // Hide custom assets from characters without SCA instead of letting BC equip
         // and subsequently remove them during synchronization.
         AssetManager.enableCustomAssetUseValidation(hasScaTag);

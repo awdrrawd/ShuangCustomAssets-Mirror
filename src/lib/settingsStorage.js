@@ -1,8 +1,19 @@
 import { DEFAULT_CUTOUT_TOLERANCE, DEFAULT_CUTOUT_FEATHER } from "./backgroundRemovalCore.mjs";
+import { ASSET_BASES } from "./mirrors.js";
 
 export const SETTINGS_KEY = "ShuangCustomAssets";
 
-export const ALWAYS_ALLOWED_DOMAINS = ["shuang-custom-assets.pages.dev"];
+function hostnameOf(origin) {
+    try {
+        return new URL(origin).hostname;
+    } catch (_) {
+        return null;
+    }
+}
+
+// 由 ASSET_BASES（镜像清单 + 入口来源）推导，而不是只硬编码主 CDN 域名，
+// 这样 github.io / netlify.app 镜像、以及插件自身的入口域名都会被当作可信源。
+export const ALWAYS_ALLOWED_DOMAINS = [...new Set(ASSET_BASES.map(hostnameOf).filter(Boolean))];
 
 export const DEFAULT_ALLOWED_DOMAINS = [
     "github.io", "gitlab.io", "ibb.co", "imgbb.com", "imgchest.com",

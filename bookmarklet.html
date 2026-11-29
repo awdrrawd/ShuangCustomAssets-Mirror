@@ -31,9 +31,9 @@
 <a class="install" id="install" href="#" draggable="true">ShuangCustomAssets</a>
 <p><button id="copy" type="button">复制书签代码</button></p>
 <pre id="code"></pre>
-<p class="muted">书签只会在 Bondage Club 的游戏域名下执行。若 Cloudflare Pages 加载失败，会自动尝试 GitHub Pages 镜像。</p>
+<p class="muted">书签只会在 Bondage Club 的游戏域名下执行。若 Cloudflare Pages 加载失败，会自动依次尝试 Netlify、GitHub Pages 镜像。</p>
 <script>
-    const code = `(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-europe|bondageeurope|bondage-asia)/.test(h)){alert('请在 Bondage Club 游戏页面使用此书签');return}console.log('[ShuangCustomAssets] 正在加载...');const urls=['https://shuang-custom-assets.pages.dev/assets/main.js','https://awdrrawd.github.io/ShuangCustomAssets-Mirror/assets/main.js'];for(const u of urls){try{await import(u+'?t='+Date.now());return}catch(e){console.warn('[ShuangCustomAssets] 加载失败:',u,e?.message??e)}}alert('ShuangCustomAssets 加载失败，请检查网络或改用油猴安装')})()`;
+    const code = `(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-europe|bondageeurope|bondage-asia)/.test(h)){alert('请在 Bondage Club 游戏页面使用此书签');return}console.log('[ShuangCustomAssets] 正在加载...');const urls=['https://shuang-custom-assets.pages.dev/assets/main.js','https://shuang-custom-assets.netlify.app/assets/main.js','https://awdrrawd.github.io/ShuangCustomAssets-Mirror/assets/main.js'];for(const u of urls){try{await import(u+'?t='+Date.now());return}catch(e){console.warn('[ShuangCustomAssets] 加载失败:',u,e?.message??e)}}alert('ShuangCustomAssets 加载失败，请检查网络或改用油猴安装')})()`;
     const href = 'javascript:' + code;
     document.getElementById('install').href = href;
     document.getElementById('code').textContent = href;

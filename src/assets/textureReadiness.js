@@ -3,7 +3,8 @@
  * 供渲染与「隐藏部位异常保护」共用，确保两边对「这张贴图是否真的画出来了」判断一致。
  */
 
-import { ASSETS_CDN_PRIMARY, getPoseKey } from "./constants.js";
+import { getPoseKey } from "./constants.js";
+import { MIRRORS } from "@lib/mirrors.js";
 import { resolveFixedAssetUrl } from "./cdnFallback.js";
 import { sanitizeRenderParams } from "./textureValidation.js";
 import { getCorsImage } from "@lib/utils.js";
@@ -34,15 +35,20 @@ export function resolvePoseParams(texture, drawPose) {
 
 /**
  * 把贴图 URL 解析成实际要请求的地址。
- * 插件自身 CDN 的固定资源在主源失败时回退到备用源；其余 URL 原样返回。
+ * 插件自身 CDN 的固定资源（命中 MIRRORS 任一来源）在当前来源失败时回退到其余镜像；
+ * 其余 URL 原样返回。旧存档里写入的网址（如徽章贴图）即使不是当前入口来源，
+ * 只要命中 MIRRORS 中任一来源也会被识别，继续享有多源回退。
  * 渲染、状态判断与「贴图刷新」都走同一份解析，避免各自判断出不同地址。
  * @param {string} url
  * @returns {string}
  */
 export function resolveTextureImageUrl(url) {
     if (typeof url !== "string") return "";
-    if (url.startsWith(ASSETS_CDN_PRIMARY + "/")) {
-        return resolveFixedAssetUrl(url.substring((ASSETS_CDN_PRIMARY + "/").length));
+    for (const { origin } of MIRRORS) {
+        const prefix = origin + "/";
+        if (url.startsWith(prefix)) {
+            return resolveFixedAssetUrl(url.substring(prefix.length));
+        }
     }
     return url;
 }
