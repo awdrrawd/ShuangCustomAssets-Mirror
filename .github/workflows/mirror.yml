@@ -1,13 +1,15 @@
 # .github/workflows/mirror.yml
-# 每 3 小時：從 GitLab 整包同步（除了 Mirror 專屬檔案）→ build → 部署到 GitHub Pages
+# 每 3 小時用 git ls-remote 檢查上游有沒有新 commit（只是一個極輕量的請求）。
+# 沒變 → 直接結束，不 clone、不 build、不部署。
+# 有變 → 同步原始碼到這個 repo → 在上游 clone 內 build → 部署到 GitHub Pages。
 name: Mirror, Build & Deploy
 
 on:
   schedule:
-    - cron: '0 */3 * * *'   # 每 3 小時執行一次 (UTC)
-  workflow_dispatch:         # 允許手動觸發
+    - cron: '17 */3 * * *'   # 避開整點，排程比較不會被延遲 (UTC)
+  workflow_dispatch:          # 手動觸發＝強制同步＋部署
   push:
-    branches: [master]       # 手動修改 master (例如 .github/、vite.config.js) 時也重新部署
+    branches: [master]        # 手動修改 master (例如 .github/) 時也強制重新部署
 
 permissions:
   contents: write
@@ -16,61 +18,109 @@ concurrency:
   group: mirror-build-deploy
   cancel-in-progress: false
 
+env:
+  UPSTREAM: https://gitgud.io/yeshuang26/shuangcustomassets.git
+
 jobs:
   mirror:
     runs-on: ubuntu-latest
     steps:
+      # 1) 只問上游 HEAD 的 SHA，並和「gh-pages 上次部署時記下的 SHA」比對。
+      #    只有排程觸發且 SHA 相同才會略過；手動 / push 觸發一律往下做。
+      - name: Check upstream for changes
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          UP_SHA=$(git ls-remote "$UPSTREAM" HEAD | cut -f1)
+          if [ -z "$UP_SHA" ]; then
+            echo "::error::Cannot read upstream HEAD"
+            exit 1
+          fi
+          DEPLOYED=$(gh api "repos/${GITHUB_REPOSITORY}/commits/gh-pages" --jq '.commit.message' 2>/dev/null \
+            | grep -oE 'upstream=[0-9a-f]{40}' | head -1 | cut -d= -f2 || true)
+          echo "upstream=$UP_SHA deployed=${DEPLOYED:-none}"
+          echo "sha=$UP_SHA" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$UP_SHA" = "$DEPLOYED" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Upstream unchanged, nothing to do."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.check.outputs.changed == 'true'
         with:
           ref: master
-          fetch-depth: 0
+          fetch-depth: 1
 
-      # 整包同步 GitLab 的內容，取代先前逐一列舉 src/、package.json… 的白名單寫法。
-      # 白名單寫法每次上游新增檔案/資料夾（例如這次的 tests/）都要手動回來補一行，
-      # 容易漏；改用 rsync --delete 整包同步 + 黑名單排除「Mirror 專屬、GitLab 沒有」
-      # 的檔案，上游增減檔案都會自動反映，不用再維護清單。
-      - name: Sync full repo from GitLab (except mirror-only files)
+      # 2) blobless clone：只抓 commit / tag 資訊，檔案內容只下載 checkout 那一版。
+      #    這樣 rollup.config.js 的 git describe / rev-list 能算出和上游一致的版本號。
+      #    （若 gitgud 不支援 --filter，會自動退回一般 clone。）
+      - name: Clone upstream
+        if: steps.check.outputs.changed == 'true'
+        env:
+          UP_SHA: ${{ steps.check.outputs.sha }}
         run: |
-          git clone --depth 1 https://gitgud.io/yeshuang26/shuangcustomassets.git /tmp/gitlab-src
+          git clone --filter=blob:none "$UPSTREAM" /tmp/upstream \
+            || { rm -rf /tmp/upstream; git clone "$UPSTREAM" /tmp/upstream; }
+          git -C /tmp/upstream checkout --detach "$UP_SHA"
+          # 防呆：rsync --delete 之前確認抓到的是正常的專案，避免空目錄把鏡像清空
+          test -f /tmp/upstream/package.json
+          test -d /tmp/upstream/src
 
+      # 3) 整包同步原始碼（排除鏡像專屬檔案）
+      - name: Sync source into mirror repo
+        if: steps.check.outputs.changed == 'true'
+        env:
+          UP_SHA: ${{ steps.check.outputs.sha }}
+        run: |
           rsync -a --delete \
             --exclude='.git/' \
             --exclude='.github/' \
             --exclude='vite.config.js' \
             --exclude='node_modules/' \
             --exclude='dist/' \
-            /tmp/gitlab-src/ ./
+            /tmp/upstream/ ./
 
-          rm -rf /tmp/gitlab-src
-
-      - name: Commit synced files (if changed)
-        run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A -- ':!.github' ':!vite.config.js'
           if git diff --cached --quiet; then
-            echo "No changes from GitLab."
+            echo "No source changes."
           else
-            git commit -m "Sync from GitLab"
+            git commit -m "Sync from GitLab @ ${UP_SHA::7}"
             git push origin master
           fi
 
       - uses: actions/setup-node@v4
+        if: steps.check.outputs.changed == 'true'
         with:
           node-version: 20
 
-      # 注意：npm install 不能帶 NODE_ENV=production，否則會略過 devDependencies
-      # (rollup 及其外掛都在 devDependencies)，導致 "rollup: not found"
+      # 4) 在上游 clone 內 build（有 tag / 歷史），再把 dist 搬回工作目錄部署。
+      #    注意：npm install 不能帶 NODE_ENV=production，否則會略過 devDependencies。
       - name: Install dependencies
+        if: steps.check.outputs.changed == 'true'
+        working-directory: /tmp/upstream
         run: npm install
 
       - name: Build
+        if: steps.check.outputs.changed == 'true'
+        working-directory: /tmp/upstream
         env:
           NODE_ENV: production
-        run: npm run build
+        run: |
+          npm run build
+          mv dist "$GITHUB_WORKSPACE/dist"
 
+      # 5) 部署。commit 訊息帶上游 SHA，下次排程靠它判斷是否已部署；
+      #    force_orphan 讓 gh-pages 永遠只有一個 commit，不會越長越肥。
       - name: Deploy to GitHub Pages (gh-pages branch)
+        if: steps.check.outputs.changed == 'true'
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./dist
+          force_orphan: true
+          full_commit_message: 'deploy upstream=${{ steps.check.outputs.sha }}'
