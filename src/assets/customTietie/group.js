@@ -10,7 +10,7 @@ import { parseSnapshot, serializeSnapshot, findMember, latestSnapshot, isNewerSn
 export {
     createSnapshot, defaultMember, parseSnapshot, serializeSnapshot, findMember,
     latestSnapshot, withMember, withoutMember, removeMember, isNewerSnapshot,
-    leaderOf, updateMember, moveMember
+    leaderOf, escortOf, setEscort, updateMember, moveMember
 } from "./snapshot.mjs";
 
 /** 从角色外观里读快照；要求该角色自己也在 members[] 里（残留数据视为无组） */
@@ -208,12 +208,14 @@ export function pruneLostMembers(snap) {
     if (members.length === snap.members.length) return snap;
     if (members.length === 0) return null;
     const leader = members.some(m => m.id === snap.leader) ? snap.leader : members[0].id;
+    const lead = members.some(m => m.id === Number(snap.lead)) ? Number(snap.lead) : 0;
     return {
         ...snap,
         v: snap.v + 1,
         ts: Date.now(),
         by: Number(typeof Player !== "undefined" ? Player?.MemberNumber : 0) || snap.by,
         leader,
+        lead,
         members,
     };
 }
