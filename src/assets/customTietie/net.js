@@ -14,6 +14,7 @@ import {
     readOwnSnapshot, writeOwnSnapshot, broadcastSnapshot, requestGroupSync, ownItem,
     playerItem, adoptLatestRoomSnapshot, prunePlayerSnapshot, beginTietieRoomGrace, withoutMember
 } from "./group.js";
+import { syncTietieLeash } from "./leash.js";
 
 function isNewer(a, b) {
     if (!b) return true;
@@ -46,6 +47,7 @@ function onSnapshotMessage(data) {
         if ((Number(snap.ts) || 0) < (Number(mine.ts) || 0)) return;
     } else if (mine && !isNewer(snap, mine)) return;
     writeOwnSnapshot(mineItem, snap, { owner: Player });
+    try { syncTietieLeash(); } catch { /* 房间未就绪 */ }
     Logger.info(`[Tietie] 采纳自己的组快照 v${snap.v}`);
 }
 
@@ -74,6 +76,7 @@ function scheduleRoomAdopt() {
     setTimeout(() => {
         try { adoptLatestRoomSnapshot(playerItem()); } catch (e) { Logger.warn("[Tietie] 采纳房间快照失败:", e); }
         try { prunePlayerSnapshot(); } catch (e) { Logger.warn("[Tietie] 清理失联成员失败:", e); }
+        try { syncTietieLeash(); } catch (e) { Logger.warn("[Tietie] 同步带队失败:", e); }
     }, 80);
 }
 
@@ -92,6 +95,7 @@ function onLeaveMessage(data) {
     if (!next) return;
     writeOwnSnapshot(mineItem, next, { owner: Player });
     broadcastSnapshot(undefined, mineItem);
+    try { syncTietieLeash(); } catch { /* 房间未就绪 */ }
     Logger.info(`[Tietie] 成员 #${leaver} 已摘道具，立即更新组`);
 }
 
@@ -122,6 +126,7 @@ export function setupTietieNet(hooks) {
             try { adoptLatestRoomSnapshot(playerItem(), { preferLeader: true }); } catch (e) { Logger.warn("[Tietie] 采纳房间快照失败:", e); }
             try { prunePlayerSnapshot(); } catch (e) { Logger.warn("[Tietie] 清理失联成员失败:", e); }
             try { requestGroupSync(); } catch (e) { Logger.warn("[Tietie] 同步请求失败:", e); }
+            try { syncTietieLeash(); } catch (e) { Logger.warn("[Tietie] 同步带队失败:", e); }
         }, 800);
         return ret;
     });
@@ -141,7 +146,10 @@ export function setupTietieNet(hooks) {
         const ret = next(args);
         beginTietieRoomGrace(3000);
         const joiner = args?.[0]?.SourceMemberNumber;
-        if (Number.isInteger(joiner)) setTimeout(() => { try { broadcastSnapshot(joiner); } catch { /* 忽略 */ } }, 300);
+        if (Number.isInteger(joiner)) setTimeout(() => {
+            try { broadcastSnapshot(joiner); } catch { /* 忽略 */ }
+            try { syncTietieLeash(); } catch { /* 房间未就绪 */ }
+        }, 300);
         return ret;
     });
 }

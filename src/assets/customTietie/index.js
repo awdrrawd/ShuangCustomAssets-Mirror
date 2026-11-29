@@ -11,6 +11,7 @@ import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi, h
 import { setupTietieRender, drawTietiePreview, refreshTietiePreviewActive, setTietiePreviewActive, debugTietieRoom } from "./render.js";
 import { setupTietieInteraction, consumeTietieDragClick, cancelTietieInteraction } from "./interaction.js";
 import { setupTietieNet } from "./net.js";
+import { setupTietieLeash, syncTietieLeash, debugTietieLeash } from "./leash.js";
 
 /**
  * 道具预览图：assets/SCA_tietie_logo.png 由 rollup 原样复制到 dist 根目录。
@@ -37,6 +38,9 @@ const asset = {
     AllowLock: false,
     AllowTighten: false,
     DrawLocks: false,
+    // 让 BC 原生 leash 协议能识别贴贴：带队者换房时 ChatRoomPingLeashedPlayers
+    // 会给 ChatRoomLeashList 里的成员发 Leash beep，对方客户端会自动加入新房间。
+    Effect: ["Leash"],
     Layer: [{ Name: "Layer1", AllowColorize: false, HasImage: false }],
 };
 
@@ -105,8 +109,10 @@ export default function register() {
     setupTietieRender(HookManager);
     setupTietieInteraction(HookManager);
     setupTietieNet(HookManager);
-    // 临时排查入口：控制台执行 SCA_TietieDebug()
+    setupTietieLeash(HookManager);
+    // 临时排查入口：控制台执行 SCA_TietieDebug() / SCA_TietieLeashDebug()
     globalThis.SCA_TietieDebug = debugTietieRoom;
+    globalThis.SCA_TietieLeashDebug = debugTietieLeash;
 
     // 贴贴对话框打开时，屏蔽角色预览区域（面板/退出按钮/左侧菜单之外）的点击。
     // 否则点到胸口等部位会命中外观界面的部位热区，直接退出贴贴设置。
@@ -129,7 +135,9 @@ export default function register() {
                 delete item.Property[TIETIE_PROPERTY_KEY];
             }
         }
-        return next(args);
+        const ret = next(args);
+        try { syncTietieLeash(); } catch { /* 不在房间/未就绪 */ }
+        return ret;
     });
 
     // 被拘束时原生菜单只有「挣扎」：把贴贴的 Struggle 换成「移除」。

@@ -53,6 +53,14 @@ Edits are previewed locally and do not send network requests immediately. Clicki
 
 Clicks made while dragging do not trigger panel buttons or the top-right exit.
 
+## Escort
+
+- Every member row has a **Lead** button; **any member** can press it. The current escort shows **Leading**; press again to clear.
+- On a room change the escort sends a leash beep to online group members and they follow; leaving to the room list first also works because `ChatRoomLeashList` survives until the next room join. A member temporarily in another room is still pulled if their local snapshot is the same group.
+- Offline members, players not wearing the item, members trapped by `Tethered` / `Mounted` / `Enclosed`, and members who disabled leashing stay put.
+- The native-leash restriction only applies when a Cuddle member is the target; non-lead members can still leash players outside the Cuddle group normally.
+- Being escorted never blocks a member from leaving the room manually; leaving releases the current link. Changing/clearing the escort or removing the item also releases it. If the member stays in the group, a later escort room change may re-link them; clear the escort or remove the item to stop following.
+
 ## Room Layout
 
 - The group arrangement takes effect only when at least **2 members** of the group are present.
