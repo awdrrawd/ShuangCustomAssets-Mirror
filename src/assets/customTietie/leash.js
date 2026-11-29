@@ -163,10 +163,11 @@ export function setupTietieLeash(hooks) {
         const [source, C] = args;
         const snap = snapshotOfCharacter(C);
         if (!snap) return next(args);
-        const lead = Number(snap.lead) || 0;
-        if (!lead) return next(args);
+        // source 0 是 BC 检查“当前牵引是否还能维持”，必须放行
         if (Number(source) === 0) return next(args);
-        if (Number(source) !== lead) return false;
+        const lead = Number(snap.lead) || 0;
+        // 贴贴带 Leash effect 只是为了带队；未设带队者时不允许被原生牵引
+        if (!lead || Number(source) !== lead) return false;
         return next(args);
     });
 
