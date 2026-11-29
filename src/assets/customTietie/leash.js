@@ -14,7 +14,7 @@
  */
 import { Logger } from "../../lib/utils.js";
 import {
-    playerItem, readOwnSnapshot, snapshotOfCharacter, scanRoomGroups, latestSnapshot
+    playerItem, readOwnSnapshot, writeOwnSnapshot, snapshotOfCharacter, scanRoomGroups, latestSnapshot
 } from "./group.js";
 import { findMember } from "./snapshot.mjs";
 
@@ -26,8 +26,18 @@ let managedHolderId = 0;
 let absentLeadId = 0;
 let absentLeadSince = 0;
 const LEAD_GRACE_MS = 15_000;
+/** 跨房设置带队者时，本地快照可能还是 lead=0；收到该成员的 beep 时临时接受 */
+let pendingLeadId = 0;
+let pendingLeadUntil = 0;
+const PENDING_LEAD_MS = 8_000;
 /** CharacterRefreshLeash 可能被其他 mod 反向触发 ChatRoomCharacterUpdate，避免递归 */
 let syncing = false;
+/** 不依赖 Logger.debugEnabled 的排查事件，SCA_TietieLeashDebug().events 可读 */
+const debugEvents = [];
+function noteLeashEvent(type, data = {}) {
+    debugEvents.push({ at: Date.now(), type, ...data });
+    if (debugEvents.length > 40) debugEvents.shift();
+}
 
 function playerId() {
     return Number(globalThis.Player?.MemberNumber) || 0;
@@ -185,7 +195,9 @@ export function debugTietieLeash() {
         managedList: [...managedListIds],
         holder: globalThis.ChatRoomLeashPlayer,
         managedHolder: managedHolderId,
+        pendingLead: pendingLeadId,
         allowLeashing: globalThis.Player?.OnlineSharedSettings?.AllowPlayerLeashing,
+        events: [...debugEvents],
     };
 }
 
@@ -226,9 +238,14 @@ export function setupTietieLeash(hooks) {
         if (!snap) return next(args);
         // source 0 是 BC 检查“当前牵引是否还能维持”，必须放行
         if (Number(source) === 0) return next(args);
+        const sourceId = Number(source);
+        // 本地快照还没拿到 lead 时，接受刚收到 beep 的带队者
+        if (pendingLeadId && sourceId === pendingLeadId && Date.now() < pendingLeadUntil) {
+            return next(args);
+        }
         const lead = Number(snap.lead) || 0;
         // 贴贴带 Leash effect 只是为了带队；未设带队者时不允许被原生牵引
-        if (!lead || Number(source) !== lead) return false;
+        if (!lead || sourceId !== lead) return false;
         return next(args);
     });
 
@@ -253,9 +270,11 @@ export function setupTietieLeash(hooks) {
         hooks.hookFunction("ChatRoomPingLeashedPlayers", 0, (args, next) => {
             // 进房时先同步一次，确保 ChatRoomLeashList 在 BC 发 beep 之前已经填好
             try { syncTietieLeash(); } catch (e) { Logger.warn("[Tietie] 进房同步带队失败:", e); }
+            const before = leashList();
+            if (before?.length) noteLeashEvent("ping", { room: globalThis.ChatRoomData?.Name ?? null, list: [...before] });
             const ret = next(args);
-            const list = leashList();
-            if (list?.length) Logger.info(`[Tietie] 发送 leash beep -> ${list.join(",")}`);
+            const after = leashList();
+            if (after?.length) Logger.info(`[Tietie] 发送 leash beep -> ${after.join(",")}`);
             return ret;
         });
     }
@@ -263,7 +282,44 @@ export function setupTietieLeash(hooks) {
         hooks.hookFunction("ServerAccountBeep", 0, (args, next) => {
             const data = args?.[0];
             if (data?.BeepType === "Leash") {
-                Logger.info(`[Tietie] 收到 leash beep #${data.MemberNumber} room=${data.ChatRoomName} holder=${globalThis.ChatRoomLeashPlayer}`);
+                const sender = Number(data.MemberNumber) || 0;
+                const me = playerId();
+                const snap = readOwnSnapshot(playerItem());
+                const lead = Number(snap?.lead) || 0;
+                const member = !!snap && !!findMember(snap, me) && !!findMember(snap, sender);
+                const accepted = !!sender && sender !== me && member
+                    && (!lead || lead === sender)
+                    && globalThis.Player?.OnlineSharedSettings?.AllowPlayerLeashing !== false;
+                noteLeashEvent("beep", {
+                    sender, room: data.ChatRoomName ?? null, lead, member, accepted,
+                    holder: globalThis.ChatRoomLeashPlayer,
+                });
+                Logger.info(`[Tietie] 收到 leash beep #${sender} room=${data.ChatRoomName} holder=${globalThis.ChatRoomLeashPlayer}`);
+                if (accepted) {
+                    // 本地快照还没拿到 lead 时，用 beep 发送者临时顶上；native handler
+                    // 在同一个调用里会检查 ChatRoomLeashPlayer，所以必须先写。
+                    pendingLeadId = sender;
+                    pendingLeadUntil = Date.now() + PENDING_LEAD_MS;
+                    globalThis.ChatRoomLeashPlayer = sender;
+                    managedHolderId = sender;
+                    noteLeashEvent("beep-accept", { sender });
+                    // 把自己这份快照的 lead 也改成发送者，避免本地版本更高、
+                    // lead=0 的副本在进房后反过来把带队者覆盖掉。
+                    try {
+                        const mine = readOwnSnapshot(playerItem());
+                        if (mine && Number(mine.lead) !== sender) {
+                            const next = {
+                                ...mine,
+                                v: (Number(mine.v) || 0) + 1,
+                                ts: Date.now(),
+                                by: me,
+                                lead: sender,
+                            };
+                            writeOwnSnapshot(playerItem(), next, { owner: globalThis.Player, broadcast: true });
+                            noteLeashEvent("beep-lead", { sender, v: next.v });
+                        }
+                    } catch (e) { Logger.warn("[Tietie] 采纳带队 beep 失败:", e); }
+                }
             }
             return next(args);
         });
