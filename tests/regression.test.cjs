@@ -1375,6 +1375,49 @@ test('R2: property registration degrades instead of aborting startup', () => {
     assert.equal(noDeepEqual.context.PropertyData.Textures.isSubset([1], [1], own), false);
 });
 
+test('R4: receive-time texture validation preserves unknown fields', () => {
+    const { api, context } = session({
+        PropertyData: {},
+        PropertyDataEntry: PropertyDataEntryStub,
+    });
+    api.propertyCompat.registerScaPropertyData();
+    const own = { asset: { Name: api.constants.ASSET_NAME } };
+    const raw = {
+        TextureURL: 'https://example.com/a.png',
+        Scale: 150,
+        ScaleX: 100,
+        FutureTopLevel: { mode: 'multiply' },
+        PoseSettings: {
+            Yoked: { enabled: true, OffsetX: 5, Scale: 200, FuturePoseField: 'keep' },
+            Suspended: { enabled: true, OffsetX: 7, FuturePoseField: 'keep' },
+            'bad key!': { enabled: true },
+        },
+    };
+
+    // 显式导入/导出仍然严格：未知字段不进入结果
+    const strict = api.validation.sanitizeTexture(raw);
+    assert.equal(strict.FutureTopLevel, undefined);
+    assert.equal(strict.PoseSettings.Yoked.FuturePoseField, undefined);
+
+    // 收道具/打开编辑框：已知字段清洗，未知字段保留
+    const preserved = api.validation.sanitizeTexturePreservingUnknown(raw);
+    assert.equal(preserved.FutureTopLevel.mode, 'multiply');
+    assert.equal(preserved.Scale, undefined, 'legacy Scale is still migrated away');
+    assert.equal(preserved.ScaleX, 100);
+    assert.equal(preserved.PoseSettings.Yoked.FuturePoseField, 'keep');
+    assert.equal(preserved.PoseSettings.Yoked.OffsetX, 5);
+    assert.equal(preserved.PoseSettings.Yoked.Scale, undefined);
+    assert.equal(preserved.PoseSettings.Suspended.FuturePoseField, 'keep');
+    assert.equal(preserved.PoseSettings['bad key!'], undefined);
+
+    // 注册后的 Textures 校验器走同一条保留路径
+    const result = context.PropertyData.Textures.validate([raw], own);
+    assert.equal(result.status, 'ok');
+    assert.equal(result.value[0].FutureTopLevel.mode, 'multiply');
+    assert.equal(result.value[0].PoseSettings.Yoked.FuturePoseField, 'keep');
+    assert.equal(result.value[0].PoseSettings['bad key!'], undefined);
+});
+
 test('refresh widget clamps to the viewport and docks on the nearest edge', () => {
     const { api } = session();
     const widget = api.refreshWidget;

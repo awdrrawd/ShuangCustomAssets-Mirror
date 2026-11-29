@@ -1,6 +1,6 @@
 import { ASSET_NAME, DEFAULT_PROPS, MAX_TEXTURE_COUNT, trimTrailingNulls } from "./constants.js";
 import { TIETIE_ASSET_NAME, TIETIE_PROPERTY_KEY } from "./customTietie/constants.js";
-import { sanitizeTexture } from "./textureValidation.js";
+import { sanitizeTexturePreservingUnknown } from "./textureValidation.js";
 import { sanitizeHideOverrides } from "./hideArray.js";
 import { Logger } from "@lib/utils.js";
 
@@ -99,7 +99,7 @@ function validateTextures(prop) {
     const value = prop.slice(0, MAX_TEXTURE_COUNT).map((texture, i) => {
         if (texture == null) return null;
         try {
-            return sanitizeTexture(texture);
+            return sanitizeTexturePreservingUnknown(texture);
         } catch (_) {
             errorDescription.push(`Invalid 'Textures[${i}]'`);
             return null;
