@@ -194,11 +194,15 @@ export function setupTietieLeash(hooks) {
     // ChatRoomLeashPlayer，再走 BC 原有检查（CanWalk/房间锁等仍然生效）。
     if (typeof globalThis.ChatRoomAttemptLeave === "function") {
         hooks.hookFunction("ChatRoomAttemptLeave", 0, (args, next) => {
-            if (managedHolderId && globalThis.ChatRoomLeashPlayer === managedHolderId) {
+            const ret = next(args);
+            // 只有真的离开了房间（ChatRoomData 被清空）才解除牵引；
+            // 被 CanWalk/房间锁挡住时保留，下一次带队仍然有效。
+            if (!globalThis.ChatRoomData && managedHolderId
+                && globalThis.ChatRoomLeashPlayer === managedHolderId) {
                 globalThis.ChatRoomLeashPlayer = null;
                 managedHolderId = 0;
             }
-            return next(args);
+            return ret;
         });
     }
 
