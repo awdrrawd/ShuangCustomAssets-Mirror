@@ -1,314 +1,117 @@
 <div align="center">
 
-# ShuangCustomAssets
+# ShuangCustomAssets-Mirror
 
-**霜系列插件 - 自定义道具与外观扩展**
-让玩家上传图床链接实现动态贴图效果
+**[ShuangCustomAssets](https://gitgud.io/yeshuang26/shuangcustomassets)（霜系列插件）的自動鏡像與 GitHub Pages 備援節點**
 
-[简体中文](./README.md) | [English](./README.en.md)
+Bondage Club 自訂道具與外觀擴充 · 動態貼圖
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[繁體中文](#繁體中文) | [English](#english)
+
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/awdrrawd/ShuangCustomAssets-Mirror/blob/upstream/LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Bondage%20Club-green.svg)](https://www.bondageprojects.com/)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](./CONTRIBUTING.md)
 
 </div>
 
-## 📦 安装教程
+---
 
-### 油猴脚本安装
+## 繁體中文
 
-**方法一：一键安装（推荐）**
-1. 点击这个链接：[loader.user.js](https://gitgud.io/yeshuang26/shuangcustomassets/-/raw/master/loader.user.js)
-2. Tampermonkey 会自动弹出安装界面
-3. 点击 **安装** 完成
+### 這個倉庫是什麼
 
-> 备用链接1 `https://shuang-custom-assets.pages.dev/loader.user.js`
-> 备用链接2 `https://shuang-custom-assets.netlify.app/loader.user.js`
+這裡是 [ShuangCustomAssets](https://gitgud.io/yeshuang26/shuangcustomassets)（作者：yeshuang26）的 **GitHub 鏡像**，目的有兩個：
 
+1. **完整備份**：原始碼、完整提交歷史與 tag 都會同步保存。
+2. **備援載入節點**：把鏡像建置後的成果發佈到 GitHub Pages，當 Cloudflare Pages / Netlify 連不上時，載入器可以自動改用這裡。
 
+本倉庫**不修改上游內容**，功能、問題回報與開發請以上游為準。
 
-**方法二：手动安装**
-1. 点击这里下载脚本：[`loader.user.js`](loader.user.js)
-2. 打开 Tampermonkey 管理面板
-3. 点击 **添加新脚本**
-4. 将下载的脚本内容粘贴进去
-5. 保存并刷新游戏页面
+### 分支說明
 
-### 方法三：用书签加载（Bookmarklet，无需油猴）
+| 分支 | 內容 |
+|---|---|
+| [`master`](https://github.com/awdrrawd/ShuangCustomAssets-Mirror/tree/master) | 只放自動化流程（`.github/workflows/mirror.yml`）與本說明，不含原始碼 |
+| [`upstream`](https://github.com/awdrrawd/ShuangCustomAssets-Mirror/tree/upstream) | 上游預設分支的完整鏡像（含歷史與 tag），由流程強制對齊，**請勿手動修改** |
+| `gh-pages` | 建置產物，由 GitHub Pages 對外提供，只保留最新一次部署 |
 
-适合无法安装油猴、或在临时设备上使用。原理是新建一个 `javascript:` 书签，点击时把插件模块注入当前游戏页面。
+### 安裝
 
-1. 显示浏览器书签栏（`Ctrl+Shift+B` / `Cmd+Shift+B`）
-2. 新建一个书签，名称填 `ShuangCustomAssets`
-3. 网址一栏粘贴下面这一整行：
+**油猴腳本（推薦）**
 
-```text
-javascript:(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-europe|bondageeurope|bondage-asia)/.test(h)){alert('请在 Bondage Club 游戏页面使用此书签');return}console.log('[ShuangCustomAssets] 正在加载...');const urls=['https://shuang-custom-assets.pages.dev/assets/main.js','https://awdrrawd.github.io/ShuangCustomAssets-Mirror/assets/main.js'];for(const u of urls){try{await import(u+'?t='+Date.now());return}catch(e){console.warn('[ShuangCustomAssets] 加载失败:',u,e?.message??e)}}alert('ShuangCustomAssets 加载失败，请检查网络或改用油猴安装')})()
+1. 安裝 [Tampermonkey](https://www.tampermonkey.net/) 之類的使用者腳本管理器。
+2. 點擊安裝：[`loader.user.js`](https://raw.githubusercontent.com/awdrrawd/ShuangCustomAssets-Mirror/upstream/loader.user.js)
+3. 在彈出的畫面按下 **安裝**，重新整理 Bondage Club 頁面即可。
+
+> 上游也提供其他安裝連結（見[上游說明](https://gitgud.io/yeshuang26/shuangcustomassets)）：
+> `https://shuang-custom-assets.pages.dev/loader.user.js`、`https://shuang-custom-assets.netlify.app/loader.user.js`
+
+**書籤載入（不需油猴）**
+
+開啟 [bookmarklet 頁面](https://awdrrawd.github.io/ShuangCustomAssets-Mirror/bookmarklet.html)，把頁面上的連結拖到書籤列，進入遊戲後點一下書籤即可。重新整理後需要再點一次。
+
+### 載入通道
+
+`loader.user.js` 會依序嘗試以下三個來源，前一個失敗才換下一個：
+
+| 順序 | 來源 | 位置 |
+|---|---|---|
+| 1 | Cloudflare Pages | `shuang-custom-assets.pages.dev`（上游部署） |
+| 2 | Netlify | `shuang-custom-assets.netlify.app`（上游部署） |
+| 3 | GitHub Pages | `awdrrawd.github.io/ShuangCustomAssets-Mirror`（**本倉庫部署**） |
+
+其他入口的通道數不同：`loader.user_NetlifyFirst.js` 為 Netlify → Cloudflare；書籤為 Cloudflare → GitHub Pages。
+
+> 注意：GitHub Pages 這條只提供主程式 `main.js`。外掛內固定資源（圖片、貼圖）目前只設定 Cloudflare 與 Netlify 兩個來源。
+
+### 同步機制
+
+```mermaid
+flowchart LR
+    A["上游 gitgud.io"] -->|"每 3 小時檢查 HEAD<br/>有更新才同步"| B["upstream 分支<br/>(歷史 + tag)"]
+    B -->|build| C["gh-pages"]
+    C --> D["GitHub Pages"]
 ```
 
-4. 打开 Bondage Club，点击书签栏里的 `ShuangCustomAssets`
-5. 控制台出现 `[ShuangCustomAssets] 正在加载...` 且角色界面出现插件功能即成功
+- **排程**：每 3 小時一次（也可在 Actions 手動執行）。先用 `git ls-remote` 比對上游 HEAD，沒有更新就直接結束，不 clone、不 build。
+- **增量同步**：有更新時，只向上游抓取新增的部分，再強制對齊 `upstream` 分支並同步 tag。
+- **建置**：從鏡像的 commit 建置，版本號由 tag 與 commit 數推算，與上游一致。
+- **延遲**：上游更新後，鏡像最多落後約 3 小時。
 
-说明：
-
-- 书签注入的是 `dist/assets/main.js` 模块，和油猴版使用同一份构建
-- **刷新页面后需要再点一次书签**；长期使用建议装油猴版
-- 仅支持上面列出的 BC 镜像域名；Cloudflare 加载失败时会自动尝试 GitHub Pages 镜像
-- 也可以打开 [`bookmarklet.html`](https://shuang-custom-assets.pages.dev/bookmarklet.html) 已部署页面，把页面上的链接直接拖到书签栏
-
-## 📚 使用教程
-
-详细的使用文档请参考以下链接：
-
-| 教程 | 说明 | English |
-|------|------|---------|
-| [使用教程总览](./docs/usage-overview.md) | 功能一览与快速上手 | [Overview](./docs/en/usage-overview.md) |
-| [贴图管理基础](./docs/usage-textures.md) | 添加、编辑、删除图层，显示/隐藏切换 | [Textures](./docs/en/usage-textures.md) |
-| [编辑面板详解](./docs/usage-edit-panel.md) | URL、偏移、缩放、旋转、透明度、镜射、移动拖拽 | [Edit Panel](./docs/en/usage-edit-panel.md) |
-| [姿势独立配置](./docs/usage-pose-settings.md) | 为不同姿势设置不同的贴图参数 | [Per-Pose](./docs/en/usage-pose-settings.md) |
-| [隐藏设置](./docs/usage-hide-settings.md) | 隐藏头部、身体、服饰、道具等部位（8 个分类），支持逐组详细调整与贴图异常时保留原服装 | [Hide Settings](./docs/en/usage-hide-settings.md) |
-| [自定义贴贴](./docs/usage-tietie.md) | 多人组队站位：最多 20 人共享位置、缩放与前后顺序 | [Custom Cuddle](./docs/en/usage-tietie.md) |
-| [导入导出](./docs/usage-import-export.md) | JSON 配置的导出、分享和导入 | [Import/Export](./docs/en/usage-import-export.md) |
-| [安全设置](./docs/usage-security.md) | 域名白名单、不可信域名提示、动图播放 | [Security](./docs/en/usage-security.md) |
-
-> 英文版完整文档见 [docs/en/](./docs/en/) 目录，英文版 README 见 [README.en.md](./README.en.md)。
-
-### 开发版安装
-
-本地开发请使用开发版加载器：[`loader.dev.user.js`](loader.dev.user.js)
-
-1. 启动本地构建和服务器：
-   ```bash
-   npm install
-   npm run dev      # 终端1: 构建监听
-   npm run serve    # 终端2: 本地服务器
-   ```
-2. 安装 `loader.dev.user.js` 到油猴
-3. 刷新游戏页面
-
-### 安装验证
-
-安装完成后：
-- 刷新游戏页面
-- 控制台会显示 `[ShuangAssets] Shuang自定义道具扩展 v0.2.x ✅ loaded`（版本号随构建变化）
-- 进入任意部位的物品栏，可找到「自定义贴图」道具；「杂项」栏还可找到「自定义贴贴」道具
-
-## ✨ 功能特性
-
-### 自定义贴图道具
-
-- **多图层支持**：单个道具支持最多 18 个独立图层
-- **全部位可用**：注册到所有物品部位组，任意位置都可使用
-- **URL 贴图**：玩家输入图床链接，动态加载自定义贴图
-- **参数调节**：每个图层可独立调整 X/Y 偏移、缩放、旋转
-- **实时预览**：参数修改后自动刷新角色模型
-- **本地调节**：调整时不上传服务器，确认后才同步
-- **导入导出**：支持 JSON 配置导入导出，方便分享
-
-### 自定义贴贴道具
-
-- **多人合影**：把同房间最多 20 名玩家排成一组，共享位置、缩放和前后顺序
-- **自由摆位**：拖动、四角缩放、滚轮微调，可设置对齐点（脚底 / 胸口 / 头顶）与水平/垂直翻转
-- **组管理**：创建或加入房间里的组、拉人、分页成员列表、踢出已离开房间的成员
-- **同步**：组状态保存在每个成员自己的道具里，随外观同步，换房/重登后保留；摘掉道具即退出
-- **人人可编辑**：任何组员都能调整任意成员的位置，确认后统一同步
-
-详细操作见 [自定义贴贴](./docs/usage-tietie.md)。
-
-### 编辑器界面
-
-```
-贴图管理
-├── 图层列表（最多 18 个）
-├── 添加新贴图
-├── 确认保存（同步到服务器）
-├── 导出配置（复制到剪贴板）
-└── 导入配置（从剪贴板读取）
-
-图层编辑
-├── 贴图 URL
-├── X 偏移 / Y 偏移
-├── 缩放 / 旋转
-└── 删除 / 确认 / 取消
-```
-
-## 🎮 使用方法
-
-### 添加自定义贴图
-
-1. 在任意部位物品栏找到"自定义贴图"并装备
-2. 点击道具打开编辑面板
-3. 点击"添加新贴图"创建图层
-4. 输入图床 URL（需支持 CORS）
-5. 调整偏移、缩放、旋转参数
-6. 点击"确认"返回列表
-7. 点击"确认保存"同步到服务器
-
-### 使用自定义贴贴
-
-1. 在「杂项」物品栏装备「自定义贴贴」
-2. 点击道具，选择「创建组！」或「加入贴贴！」
-3. 在成员页点击任意成员，拖动或缩放调整位置，点击「确认并返回」同步
-
-最多 20 人；摘下道具即退出。详见 [自定义贴贴](./docs/usage-tietie.md)。
-
-### 推荐图床
-
-需支持 CORS 的图床服务：
-- GitHub Pages
-- jsDelivr CDN
-- imgur（需配置）
-
-### 配置导入导出
-
-- **导出**：点击「导出配置」，配置 JSON 自动复制到剪贴板
-- **导入**：复制配置 JSON 到剪贴板，点击「覆盖导入」或「追加导入」
-
-配置格式：
-
-```json
-{
-  "type": "ShuangCustomAssets",
-  "version": 7,
-  "textures": [
-    {
-      "TextureURL": "https://...",
-      "Alias": "图层别名",
-      "OffsetX": 0,
-      "OffsetY": 0,
-      "ScaleX": 100,
-      "ScaleY": 100,
-      "Rotation": 0,
-      "Opacity": 100,
-      "MirrorH": false,
-      "MirrorV": false,
-      "Visible": true
-    }
-  ],
-  "overridePriority": { "Layer1": 50 },
-  "hideHead": false,
-  "hideClothing": false
-}
-```
-
-## 🛠️ 开发
+**驗證鏡像是否最新**：以下兩個指令輸出的 SHA 應該相同。
 
 ```bash
-# 安装依赖
-npm install
-
-# 开发模式（监听文件变化）
-npm run dev
-
-# 构建
-npm run build
-
-# 本地测试服务器
-npm run serve
+git ls-remote https://gitgud.io/yeshuang26/shuangcustomassets.git HEAD
+git ls-remote https://github.com/awdrrawd/ShuangCustomAssets-Mirror.git refs/heads/upstream
 ```
 
-### 部署到 Cloudflare Pages
+### 回報問題
 
-同一个 `dist` 有两个通道，可按需分别发布：
+- 功能、Bug、建議 → 請回報到[上游](https://gitgud.io/yeshuang26/shuangcustomassets)。
+- 鏡像不同步、GitHub Pages 無法載入、Actions 失敗 → 歡迎在本倉庫開 [Issue](https://github.com/awdrrawd/ShuangCustomAssets-Mirror/issues)。
 
-| 通道 | `--branch` | 访问地址 | 对应 loader |
-| --- | --- | --- | --- |
-| Beta | `test` | `https://test.shuang-custom-assets.pages.dev` | `loader.beta.user.js` |
-| 正式服 | `master`（项目生产分支） | `https://shuang-custom-assets.pages.dev` | `loader.user.js` |
+### 授權與致謝
 
-```bash
-# 安装 wrangler（如果还没安装）
-npm install -g wrangler
+程式碼著作權屬於原作者 **yeshuang26**，採用 [MIT License](https://github.com/awdrrawd/ShuangCustomAssets-Mirror/blob/upstream/LICENSE)。本倉庫僅負責鏡像與部署。
 
-# 登录 Cloudflare
-wrangler login
+---
 
-# 只更新 Beta：正式服完全不动
-wrangler pages deploy dist --project-name=shuang-custom-assets --branch=test
+## English
 
-# 正式服 + Beta 一起更新（先 Beta 后正式服，正式服失败时 Beta 不会落后）
-wrangler pages deploy dist --project-name=shuang-custom-assets --branch=test
-wrangler pages deploy dist --project-name=shuang-custom-assets --branch=master
-```
+**ShuangCustomAssets-Mirror** is an automatic GitHub mirror and GitHub Pages fallback node for [ShuangCustomAssets](https://gitgud.io/yeshuang26/shuangcustomassets), a Bondage Club mod for custom items and dynamic textures. This repository does not modify upstream content; please report feature requests and bugs upstream.
 
-两次部署互不影响：`--branch=test` 只移动 `test.shuang-custom-assets.pages.dev` 别名，`--branch=master` 只更新生产域名。本地 `deploy.sh`（已 gitignore）封装了上面的组合：`bash deploy.sh` 两通道全发、`bash deploy.sh beta` 只发 Beta、`bash deploy.sh prod` 只发正式服。
+**Branches**
 
-> 代码快速更新
-> ```bash
-> npm run build
-> bash deploy.sh        # Beta + 正式服；只发 Beta 用 bash deploy.sh beta
-> netlify deploy --prod
-> ```
+- `master`: automation only (`.github/workflows/mirror.yml`) and this README.
+- `upstream`: full mirror of the upstream default branch, including history and tags. Force-synced by the workflow; do not edit by hand.
+- `gh-pages`: build output served by GitHub Pages (latest deployment only).
 
-### 添加新道具
+**Install**
 
-1. 在 `src/assets/` 目录下创建新文件，例如 `myAsset.js`
-2. 编写道具定义并导出注册函数
-3. 在 `src/assets/index.js` 中导入并注册
+- Userscript: [`loader.user.js`](https://raw.githubusercontent.com/awdrrawd/ShuangCustomAssets-Mirror/upstream/loader.user.js) (requires Tampermonkey or a similar manager).
+- Bookmarklet: [bookmarklet page](https://awdrrawd.github.io/ShuangCustomAssets-Mirror/bookmarklet.html).
 
-详细教程请参考 [docs/HOW_TO_ADD_ASSETS.md](./docs/HOW_TO_ADD_ASSETS.md)
+**Load channels**: the loader tries Cloudflare Pages, then Netlify, then this repo's GitHub Pages. The GitHub Pages channel serves `main.js` only; fixed assets (images, textures) are configured for Cloudflare and Netlify.
 
-## 📁 目录结构
+**Sync**: every 3 hours the workflow compares the upstream HEAD with the last deployed commit and does nothing if they match. Otherwise it fetches only the new objects, force-aligns `upstream` (plus tags), builds, and deploys to GitHub Pages. The mirror can lag upstream by up to about 3 hours.
 
-```
-ShuangCustomAssets/
-├── src/
-│   ├── assets/               # 道具定义目录
-│   │   ├── index.js          # 道具注册入口
-│   │   ├── _template.js      # 道具模板
-│   │   ├── customTexture.js  # 自定义贴图道具
-│   │   └── customTietie/     # 自定义贴贴道具
-│   ├── lib/
-│   │   ├── assetManager.js   # 资产管理器封装
-│   │   └── utils.js          # 工具函数
-│   ├── main.js               # 主入口
-│   └── modInfo.js            # 插件信息
-├── dist/                     # 构建输出
-│   └── shuang-assets.js      # 编译后的代码
-├── docs/                     # 文档
-├── loader.dev.user.js        # 开发版油猴脚本
-├── loader.user.js            # 生产版油猴脚本
-├── package.json
-├── rollup.config.js
-└── README.md
-```
-
-## 📋 技术细节
-
-### 道具注册
-
-道具注册到所有物品部位组，确保玩家可以在任意位置使用：
-
-```javascript
-const ALL_ITEM_GROUPS = [
-    "ItemAddon", "ItemArms", "ItemBoots", "ItemBreast", "ItemButt",
-    "ItemDevices", "ItemEars", "ItemFeet", "ItemHands", "ItemHead",
-    "ItemHood", "ItemLegs", "ItemMisc", "ItemMouth", "ItemMouth2",
-    "ItemMouth3", "ItemNeck", "ItemNeckAccessories", "ItemNeckRestraints",
-    "ItemNipples", "ItemNipplesPiercings", "ItemNose", "ItemPelvis",
-    "ItemTorso", "ItemTorso2", "ItemVulva", "ItemVulvaPiercings",
-    "ItemHandheld"
-];
-```
-
-### 数据同步
-
-道具属性通过 `Item.Property.Textures` 存储并自动同步到其他玩家：
-
-- `ChatRoomCharacterItemUpdate` - 同步到服务器
-- `CharacterRefresh` - 刷新角色画布
-- 其他玩家收到同步后会自动加载相同 URL 的贴图
-
-## 📦 依赖
-
-- [@sugarch/bc-asset-manager](https://github.com/SugarChain-Studio/bc-modding-utilities)
-- [@sugarch/bc-mod-hook-manager](https://github.com/SugarChain-Studio/bc-modding-utilities)
-- bondage-club-mod-sdk
-
-## License
-
-MIT
-
-## Build and maintenance
-
-Run `npm ci`, `npm test`, and `npm run build`. Deploy the whole `dist/` directory; the entry is `dist/assets/main.js`. SDK and application modules are bundled locally. [Loading, backup and translation architecture](./docs/architecture.md).
+**License**: MIT, © yeshuang26. This repo only handles mirroring and deployment.

@@ -1,15 +1,17 @@
 # .github/workflows/mirror.yml
-# 每 3 小時用 git ls-remote 檢查上游有沒有新 commit（只是一個極輕量的請求）。
-# 沒變 → 直接結束，不 clone、不 build、不部署。
-# 有變 → 同步原始碼到這個 repo → 在上游 clone 內 build → 部署到 GitHub Pages。
+# 完整鏡像版：上游 (gitgud) 的完整歷史與 tag 鏡像到本 repo 的專屬分支 `upstream`，
+# 再從該分支 build 並部署到 GitHub Pages (gh-pages)。master 只放這份 workflow，不再複製原始碼。
+#
+# 每 3 小時先用 git ls-remote 問上游 HEAD（極輕量）；沒變就直接結束。
+# 有變才 fetch：本 repo 已有 upstream 分支的歷史，所以只會向 gitgud 要「新增的部分」。
 name: Mirror, Build & Deploy
 
 on:
   schedule:
-    - cron: '17 */3 * * *'   # 避開整點，排程比較不會被延遲 (UTC)
+    - cron: '17 */3 * * *'   # 避開整點 (UTC)
   workflow_dispatch:          # 手動觸發＝強制同步＋部署
   push:
-    branches: [master]        # 手動修改 master (例如 .github/) 時也強制重新部署
+    branches: [master]        # 修改 master (例如本檔) 時也強制重新部署
 
 permissions:
   contents: write
@@ -20,13 +22,14 @@ concurrency:
 
 env:
   UPSTREAM: https://gitgud.io/yeshuang26/shuangcustomassets.git
+  MIRROR_BRANCH: upstream
 
 jobs:
   mirror:
     runs-on: ubuntu-latest
     steps:
-      # 1) 只問上游 HEAD 的 SHA，並和「gh-pages 上次部署時記下的 SHA」比對。
-      #    只有排程觸發且 SHA 相同才會略過；手動 / push 觸發一律往下做。
+      # 1) 比對「上游 HEAD」與「gh-pages 上次部署時記下的 SHA」。
+      #    只有排程觸發且 SHA 相同才略過；手動 / push 觸發一律往下做。
       - name: Check upstream for changes
         id: check
         env:
@@ -48,74 +51,60 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # fetch-depth: 0 會把本 repo 所有分支與 tag 的歷史都抓下來（含 upstream 分支），
+      # 之後向 gitgud fetch 時，git 會以這些歷史協商，只傳輸新增的 objects。
       - uses: actions/checkout@v4
         if: steps.check.outputs.changed == 'true'
         with:
           ref: master
-          fetch-depth: 1
+          fetch-depth: 0
 
-      # 2) blobless clone：只抓 commit / tag 資訊，檔案內容只下載 checkout 那一版。
-      #    這樣 rollup.config.js 的 git describe / rev-list 能算出和上游一致的版本號。
-      #    （若 gitgud 不支援 --filter，會自動退回一般 clone。）
-      - name: Clone upstream
+      # 2) 完整鏡像：上游預設分支 → upstream 分支（強制對齊），上游 tag → 同名 tag。
+      - name: Mirror upstream (history + tags) to dedicated branch
         if: steps.check.outputs.changed == 'true'
-        env:
-          UP_SHA: ${{ steps.check.outputs.sha }}
         run: |
-          git clone --filter=blob:none "$UPSTREAM" /tmp/upstream \
-            || { rm -rf /tmp/upstream; git clone "$UPSTREAM" /tmp/upstream; }
-          git -C /tmp/upstream checkout --detach "$UP_SHA"
-          # 防呆：rsync --delete 之前確認抓到的是正常的專案，避免空目錄把鏡像清空
-          test -f /tmp/upstream/package.json
-          test -d /tmp/upstream/src
+          git remote add gitgud "$UPSTREAM"
+          git fetch --tags --force gitgud HEAD
+          BUILD_SHA=$(git rev-parse FETCH_HEAD)
+          echo "mirroring $BUILD_SHA"
 
-      # 3) 整包同步原始碼（排除鏡像專屬檔案）
-      - name: Sync source into mirror repo
-        if: steps.check.outputs.changed == 'true'
-        env:
-          UP_SHA: ${{ steps.check.outputs.sha }}
-        run: |
-          rsync -a --delete \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            --exclude='vite.config.js' \
-            --exclude='node_modules/' \
-            --exclude='dist/' \
-            /tmp/upstream/ ./
+          # 防呆：確認抓到的是正常的專案再強制覆蓋鏡像分支
+          git ls-tree --name-only "$BUILD_SHA" | grep -qx package.json
 
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A -- ':!.github' ':!vite.config.js'
-          if git diff --cached --quiet; then
-            echo "No source changes."
-          else
-            git commit -m "Sync from GitLab @ ${UP_SHA::7}"
-            git push origin master
+          git push --force origin "$BUILD_SHA:refs/heads/$MIRROR_BRANCH"
+          if [ -n "$(git tag)" ]; then
+            git push --force origin 'refs/tags/*:refs/tags/*'
           fi
+          echo "BUILD_SHA=$BUILD_SHA" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v4
         if: steps.check.outputs.changed == 'true'
         with:
           node-version: 20
 
-      # 4) 在上游 clone 內 build（有 tag / 歷史），再把 dist 搬回工作目錄部署。
+      # 3) 從鏡像的 commit 建立 worktree 來 build：有完整歷史與 tag，
+      #    rollup.config.js 的 git describe / rev-list 會算出和上游一致的版本號。
       #    注意：npm install 不能帶 NODE_ENV=production，否則會略過 devDependencies。
+      - name: Prepare build checkout
+        if: steps.check.outputs.changed == 'true'
+        run: git worktree add --detach "$RUNNER_TEMP/build" "$BUILD_SHA"
+
       - name: Install dependencies
         if: steps.check.outputs.changed == 'true'
-        working-directory: /tmp/upstream
+        working-directory: ${{ runner.temp }}/build
         run: npm install
 
       - name: Build
         if: steps.check.outputs.changed == 'true'
-        working-directory: /tmp/upstream
+        working-directory: ${{ runner.temp }}/build
         env:
           NODE_ENV: production
         run: |
           npm run build
           mv dist "$GITHUB_WORKSPACE/dist"
 
-      # 5) 部署。commit 訊息帶上游 SHA，下次排程靠它判斷是否已部署；
-      #    force_orphan 讓 gh-pages 永遠只有一個 commit，不會越長越肥。
+      # 4) 部署。commit 訊息帶上游 SHA，下次排程靠它判斷是否已部署；
+      #    force_orphan 讓 gh-pages 永遠只有一個 commit。
       - name: Deploy to GitHub Pages (gh-pages branch)
         if: steps.check.outputs.changed == 'true'
         uses: peaceiris/actions-gh-pages@v4
@@ -123,4 +112,4 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./dist
           force_orphan: true
-          full_commit_message: 'deploy upstream=${{ steps.check.outputs.sha }}'
+          full_commit_message: 'deploy upstream=${{ env.BUILD_SHA }}'
