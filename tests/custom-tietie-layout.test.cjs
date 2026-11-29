@@ -34,21 +34,25 @@ test("房间格子中心是 CharX + Space / 2", () => {
     assert.equal(layout.slotCenterX(100, 3, 1000), 100 + 1000 / 6);
 });
 
-test("memberBox 未旋转时就是 500×1000 画布矩形", () => {
-    const box = layout.memberBox({ X: 100, Y: 200, Zoom: 2 }, { px: 250, py: 1000, rotation: 0 });
-    assert.deepEqual(box, { x: 100, y: 200, w: 1000, h: 2000 });
-});
-
-test("memberBox 围绕对齐点旋转后返回轴向包围盒", () => {
-    const box = layout.memberBox(
+test("memberQuad 围绕对齐点旋转四个角", () => {
+    const quad = layout.memberQuad(
         { X: 100, Y: 200, Zoom: 1 },
         { px: 250, py: 1000, rotation: 90 },
     );
-    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≈ ${b}`);
-    near(box.x, 350);
-    near(box.y, 950);
-    near(box.w, 1000);
-    near(box.h, 500);
+    const expected = [[1350, 950], [1350, 1450], [350, 1450], [350, 950]];
+    quad.forEach((p, i) => {
+        assert.ok(Math.abs(p.x - expected[i][0]) < 1e-9, `corner ${i} x`);
+        assert.ok(Math.abs(p.y - expected[i][1]) < 1e-9, `corner ${i} y`);
+    });
+});
+
+test("memberCenter 是旋转后的画布中心", () => {
+    const center = layout.memberCenter(
+        { X: 100, Y: 200, Zoom: 1 },
+        { px: 250, py: 1000, rotation: 90 },
+    );
+    assert.ok(Math.abs(center.x - 850) < 1e-9);
+    assert.ok(Math.abs(center.y - 1200) < 1e-9);
 });
 
 test("normalizeAngle 归一化到 -180..180 并保留 180", () => {
@@ -59,9 +63,13 @@ test("normalizeAngle 归一化到 -180..180 并保留 180", () => {
     assert.equal(layout.normalizeAngle(540), 180);
 });
 
-test("rotationHandle 在选框上方，靠近顶部时夹住", () => {
-    assert.deepEqual(layout.rotationHandle({ x: 100, y: 400, w: 200, h: 300 }), { x: 200, y: 372, r: 11 });
-    assert.equal(layout.rotationHandle({ x: 0, y: 0, w: 100, h: 100 }).y, 18);
+test("rotationHandle 跟随成员旋转", () => {
+    const frame = { X: 100, Y: 200, Zoom: 1 };
+    const member = { px: 250, py: 1000, rotation: 0 };
+    assert.deepEqual(layout.rotationHandle(frame, member), { x: 350, y: 172, r: 11 });
+    const rotated = layout.rotationHandle(frame, { ...member, rotation: 90 });
+    assert.ok(Math.abs(rotated.x - 1378) < 1e-9);
+    assert.ok(Math.abs(rotated.y - 1200) < 1e-9);
 });
 
 test("对齐点偏离脚底中心时反解位置", () => {

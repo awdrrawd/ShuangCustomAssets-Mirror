@@ -49,45 +49,61 @@ export function pivotOf(frame, member) {
     return { x: frame.X + px * frame.Zoom, y: frame.Y + py * frame.Zoom };
 }
 
-/**
- * 成员在屏幕上的轴向包围盒。旋转后仍返回 AABB，供选框和命中测试使用；
- * 旋转中心是对齐点 pivot，和实际绘制一致。
- */
-export function memberBox(frame, member) {
-    const w = SPRITE_W * frame.Zoom;
-    const h = SPRITE_H * frame.Zoom;
-    const rotation = Number(member?.rotation) || 0;
-    if (!rotation) return { x: frame.X, y: frame.Y, w, h };
-    const pivot = pivotOf(frame, member);
-    const rad = rotation * Math.PI / 180;
+export function rotatePoint(x, y, pivot, degrees) {
+    if (!degrees) return { x, y };
+    const rad = degrees * Math.PI / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const [x, y] of [
-        [frame.X, frame.Y],
-        [frame.X + w, frame.Y],
-        [frame.X, frame.Y + h],
-        [frame.X + w, frame.Y + h],
-    ]) {
-        const dx = x - pivot.x;
-        const dy = y - pivot.y;
-        const rx = pivot.x + dx * cos - dy * sin;
-        const ry = pivot.y + dx * sin + dy * cos;
-        minX = Math.min(minX, rx);
-        minY = Math.min(minY, ry);
-        maxX = Math.max(maxX, rx);
-        maxY = Math.max(maxY, ry);
-    }
-    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+    const dx = x - pivot.x;
+    const dy = y - pivot.y;
+    return {
+        x: pivot.x + dx * cos - dy * sin,
+        y: pivot.y + dx * sin + dy * cos,
+    };
 }
 
-/** 选框上方的旋转手柄位置；靠近屏幕顶部时夹住，避免手柄画到画布外 */
-export function rotationHandle(box) {
-    return {
-        x: box.x + box.w / 2,
-        y: Math.max(18, box.y - 28),
-        r: 11,
-    };
+/** 成员旋转后的四个角（左上、右上、右下、左下），选框跟随这个四边形 */
+export function memberQuad(frame, member) {
+    const w = SPRITE_W * frame.Zoom;
+    const h = SPRITE_H * frame.Zoom;
+    const pivot = pivotOf(frame, member);
+    const rotation = Number(member?.rotation) || 0;
+    return [
+        [frame.X, frame.Y],
+        [frame.X + w, frame.Y],
+        [frame.X + w, frame.Y + h],
+        [frame.X, frame.Y + h],
+    ].map(([x, y]) => rotatePoint(x, y, pivot, rotation));
+}
+
+/** 成员画布中心在屏幕上的位置（旋转后），用于缩放拖拽 */
+export function memberCenter(frame, member) {
+    const w = SPRITE_W * frame.Zoom;
+    const h = SPRITE_H * frame.Zoom;
+    return rotatePoint(
+        frame.X + w / 2,
+        frame.Y + h / 2,
+        pivotOf(frame, member),
+        Number(member?.rotation) || 0,
+    );
+}
+
+/** 把屏幕坐标反向旋转回未旋转的角色画布坐标，用于旋转选框命中 */
+export function memberLocalPoint(frame, member, x, y) {
+    return rotatePoint(x, y, pivotOf(frame, member), -(Number(member?.rotation) || 0));
+}
+
+/** 选框上方的旋转手柄位置；随成员旋转，始终在画布上边缘外侧 */
+export function rotationHandle(frame, member) {
+    const w = SPRITE_W * frame.Zoom;
+    const pivot = pivotOf(frame, member);
+    const point = rotatePoint(
+        frame.X + w / 2,
+        frame.Y - 28,
+        pivot,
+        Number(member?.rotation) || 0,
+    );
+    return { ...point, r: 11 };
 }
 
 /** BC 房间格子的中心 X：CharX + Space / 2（不是角色画布中心） */

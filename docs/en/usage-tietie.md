@@ -51,6 +51,8 @@ Click any member on the Members page to open Edit; the whole group is previewed 
 | Rotation `−` / `+` | Rotate the member around its pivot (-180° to 180°) |
 | Reset position | Restore default offset, scale, feet pivot, no rotation and no flip |
 
+The selection box tilts with the body; dragging, corner scaling and wheel hit tests use the rotated quad.
+
 Edits are previewed locally and do not send network requests immediately. Clicking **Confirm & back**, the top-right back button, or closing the dialog commits the whole edit once and broadcasts it.
 
 Clicks made while dragging do not trigger panel buttons or the top-right exit.

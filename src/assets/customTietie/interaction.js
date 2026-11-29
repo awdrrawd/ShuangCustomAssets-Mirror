@@ -8,8 +8,10 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { getTietieEditState, applyTietieMemberPatch, handleTietieWheelRows } from "./dialog.js";
-import { getTietiePreviewFrame, previewMemberBox, setTietiePreviewShiftLock } from "./render.js";
-import { normalizeAngle, pivotOf, rotationHandle } from "./layout.mjs";
+import { getTietiePreviewFrame, setTietiePreviewShiftLock } from "./render.js";
+import {
+    normalizeAngle, pivotOf, rotationHandle, memberQuad, memberCenter, memberLocalPoint
+} from "./layout.mjs";
 import { TIETIE_PANEL } from "./constants.js";
 
 const HANDLE_HIT = 22;
@@ -24,8 +26,12 @@ function distance(ax, ay, bx, by) {
     return Math.hypot(ax - bx, ay - by);
 }
 
-function inside(box, x, y) {
-    return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+function insideMember(info, x, y) {
+    const point = memberLocalPoint(info.frame, info.member, x, y);
+    const w = 500 * info.frame.Zoom;
+    const h = 1000 * info.frame.Zoom;
+    return point.x >= info.frame.X && point.x <= info.frame.X + w
+        && point.y >= info.frame.Y && point.y <= info.frame.Y + h;
 }
 
 function overPanel(x, y) {
@@ -33,16 +39,15 @@ function overPanel(x, y) {
         && y >= TIETIE_PANEL.y && y <= TIETIE_PANEL.y + TIETIE_PANEL.h;
 }
 
-function cornerAt(box, x, y) {
-    const points = [
-        ["nw", box.x, box.y], ["ne", box.x + box.w, box.y],
-        ["sw", box.x, box.y + box.h], ["se", box.x + box.w, box.y + box.h],
-    ];
-    return points.find(([, px, py]) => Math.abs(x - px) <= HANDLE_HIT && Math.abs(y - py) <= HANDLE_HIT)?.[0] ?? null;
+function cornerAt(info, x, y) {
+    const quad = memberQuad(info.frame, info.member);
+    const names = ["nw", "ne", "se", "sw"];
+    const idx = quad.findIndex(p => Math.abs(x - p.x) <= HANDLE_HIT && Math.abs(y - p.y) <= HANDLE_HIT);
+    return idx >= 0 ? names[idx] : null;
 }
 
-function rotationAt(box, x, y) {
-    const handle = rotationHandle(box);
+function rotationAt(info, x, y) {
+    const handle = rotationHandle(info.frame, info.member);
     return distance(x, y, handle.x, handle.y) <= handle.r + 5;
 }
 
@@ -78,20 +83,21 @@ function editTarget() {
     if (!state) return null;
     const info = getTietiePreviewFrame(state.item, state.selected);
     if (!info) return null;
-    return { state, info, box: previewMemberBox(info.frame, info.member) };
+    return { state, info };
 }
 
 function onDown() {
     if (drag || overPanel(MouseX, MouseY)) return;
     const target = editTarget();
     if (!target) return;
-    const { state, info, box } = target;
-    const rotate = rotationAt(box, MouseX, MouseY);
-    const corner = rotate ? null : cornerAt(box, MouseX, MouseY);
-    if (!rotate && !corner && !inside(box, MouseX, MouseY)) return;
+    const { state, info } = target;
+    const rotate = rotationAt(info, MouseX, MouseY);
+    const corner = rotate ? null : cornerAt(info, MouseX, MouseY);
+    if (!rotate && !corner && !insideMember(info, MouseX, MouseY)) return;
 
     const member = info.member;
     const pivot = pivotOf(info.frame, member);
+    const center = memberCenter(info.frame, member);
     drag = {
         mode: rotate ? "rotate" : corner ? "scale" : "move",
         state,
@@ -105,9 +111,9 @@ function onDown() {
         pivotY: pivot.y,
         startAngle: Math.atan2(MouseY - pivot.y, MouseX - pivot.x),
         anchorZoom: info.anchorZoom || 1,
-        centerX: box.x + box.w / 2,
-        centerY: box.y + box.h / 2,
-        startDist: distance(MouseX, MouseY, box.x + box.w / 2, box.y + box.h / 2),
+        centerX: center.x,
+        centerY: center.y,
+        startDist: distance(MouseX, MouseY, center.x, center.y),
         moved: false,
     };
     // 拖动期间冻结整组居中偏移，成员才能 1:1 跟手
@@ -163,14 +169,11 @@ function onWheel(event) {
         return;
     }
     const info = getTietiePreviewFrame(state.item, state.selected);
-    if (info) {
-        const box = previewMemberBox(info.frame, info.member);
-        if (inside(box, MouseX, MouseY)) {
-            const step = delta < 0 ? 1 : -1;
-            const zoom = Math.round(clamp(info.member.zoom + step * 0.1, 0.1, 5) * 100) / 100;
-            applyTietieMemberPatch({ zoom });
-            return;
-        }
+    if (info && insideMember(info, MouseX, MouseY)) {
+        const step = delta < 0 ? 1 : -1;
+        const zoom = Math.round(clamp(info.member.zoom + step * 0.1, 0.1, 5) * 100) / 100;
+        applyTietieMemberPatch({ zoom });
+        return;
     }
     handleTietieWheelRows(MouseX, MouseY, delta);
 }
@@ -185,9 +188,9 @@ function updateCursor() {
         setCursor(null);
         return;
     }
-    if (rotationAt(target.box, MouseX, MouseY)) setCursor("grab");
-    else if (cornerAt(target.box, MouseX, MouseY)) setCursor("nwse-resize");
-    else if (inside(target.box, MouseX, MouseY)) setCursor("move");
+    if (rotationAt(target.info, MouseX, MouseY)) setCursor("grab");
+    else if (cornerAt(target.info, MouseX, MouseY)) setCursor("nwse-resize");
+    else if (insideMember(target.info, MouseX, MouseY)) setCursor("move");
     else setCursor(null);
 }
 

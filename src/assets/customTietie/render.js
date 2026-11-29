@@ -12,7 +12,7 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
-import { frameOf, frameCenterX, slotCenterX, memberBox, rotationHandle } from "./layout.mjs";
+import { frameOf, frameCenterX, slotCenterX, memberQuad, rotationHandle } from "./layout.mjs";
 import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
@@ -590,34 +590,36 @@ export function getTietiePreviewFrame(item, memberId) {
 
 /**
  * 选框范围：BC 的 DrawCharacter(C, X, Y, Zoom) 把 X/Y 当角色画布左上角，
- * 画布固定 500×1000；之前按“脚底中心”算，框会整体偏左上。
+ * 画布固定 500×1000。现在直接画旋转后的四边形，框和身体一起转。
  */
-export function previewMemberBox(frame, member = null) {
-    return memberBox(frame, member);
-}
-
 function drawSelectionBox(frame, member = null) {
-    const box = previewMemberBox(frame, member);
+    const quad = memberQuad(frame, member);
     const ctx = MainCanvas;
     ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(quad[0].x, quad[0].y);
+    for (let i = 1; i < quad.length; i++) ctx.lineTo(quad[i].x, quad[i].y);
+    ctx.closePath();
     ctx.fillStyle = "rgba(77, 208, 225, 0.06)";
-    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.fill();
     ctx.strokeStyle = "#4DD0E1";
     ctx.lineWidth = 2;
     ctx.setLineDash([8, 5]);
-    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = "#4DD0E1";
     const s = 12;
-    for (const [hx, hy] of [[box.x, box.y], [box.x + box.w, box.y], [box.x, box.y + box.h], [box.x + box.w, box.y + box.h]]) {
-        ctx.fillRect(hx - s / 2, hy - s / 2, s, s);
-    }
-    // 选框上方的旋转手柄：拖动它围绕 pivot 旋转
-    const handle = rotationHandle(box);
+    for (const p of quad) ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+    // 选框上方的旋转手柄：跟着画布一起旋转
+    const handle = rotationHandle(frame, member);
+    const topMid = {
+        x: (quad[0].x + quad[1].x) / 2,
+        y: (quad[0].y + quad[1].y) / 2,
+    };
     ctx.strokeStyle = "#4DD0E1";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(box.x + box.w / 2, box.y);
+    ctx.moveTo(topMid.x, topMid.y);
     ctx.lineTo(handle.x, handle.y);
     ctx.stroke();
     ctx.beginPath();
