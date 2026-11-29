@@ -11,6 +11,7 @@ import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi, h
 import { setupTietieRender, drawTietiePreview, refreshTietiePreviewActive, setTietiePreviewActive, debugTietieRoom } from "./render.js";
 import { setupTietieInteraction, consumeTietieDragClick, cancelTietieInteraction } from "./interaction.js";
 import { setupTietieNet } from "./net.js";
+import { setupTietieLeash, syncTietieLeash, debugTietieLeash } from "./leash.js";
 
 /**
  * 道具预览图：assets/SCA_tietie_logo.png 由 rollup 原样复制到 dist 根目录。
@@ -37,6 +38,9 @@ const asset = {
     AllowLock: false,
     AllowTighten: false,
     DrawLocks: false,
+    // 让 BC 原生 leash 协议能识别贴贴：带队者换房时 ChatRoomPingLeashedPlayers
+    // 会给 ChatRoomLeashList 里的成员发 Leash beep，对方客户端会自动加入新房间。
+    Effect: ["Leash"],
     Layer: [{ Name: "Layer1", AllowColorize: false, HasImage: false }],
 };
 
@@ -44,6 +48,23 @@ const translation = { CN: TIETIE_ASSET_NAME, EN: "Custom Cuddle", TW: TIETIE_ASS
 
 function isTietieFocus() {
     return typeof DialogFocusItem !== "undefined" && DialogFocusItem?.Asset?.Name === TIETIE_ASSET_NAME;
+}
+
+function isTietieItem(item) {
+    return item?.Asset?.Name === TIETIE_ASSET_NAME && item.Asset.Group?.Name === TIETIE_GROUP;
+}
+
+/**
+ * 贴贴只是位置标记，不是拘束。玩家被拘束（CanInteract() === false）时，
+ * BC 会把「移除」换成「挣扎」，并按“非 Block 目标”再扣 4 点；手臂/手/口塞
+ * 还会继续叠加，挑战值很容易超过 6，普通挣扎永远出不来。ECHO 的贴贴是
+ * 登录时由 CustomValidate 自动剔除的临时道具，不依赖这个按钮；我们的贴贴
+ * 需要保留组快照，所以改为在拘束状态下直接取下，避免玩家被标记道具困住。
+ */
+function canDirectRemoveTietie(C, item) {
+    return !!C?.IsPlayer?.()
+        && isTietieItem(item)
+        && !InventoryItemHasEffect(item, "Lock", true);
 }
 
 const extended = {
@@ -88,8 +109,10 @@ export default function register() {
     setupTietieRender(HookManager);
     setupTietieInteraction(HookManager);
     setupTietieNet(HookManager);
-    // 临时排查入口：控制台执行 SCA_TietieDebug()
+    setupTietieLeash(HookManager);
+    // 临时排查入口：控制台执行 SCA_TietieDebug() / SCA_TietieLeashDebug()
     globalThis.SCA_TietieDebug = debugTietieRoom;
+    globalThis.SCA_TietieLeashDebug = debugTietieLeash;
 
     // 贴贴对话框打开时，屏蔽角色预览区域（面板/退出按钮/左侧菜单之外）的点击。
     // 否则点到胸口等部位会命中外观界面的部位热区，直接退出贴贴设置。
@@ -111,6 +134,39 @@ export default function register() {
                 noteTietieRemoved(C, item);
                 delete item.Property[TIETIE_PROPERTY_KEY];
             }
+        }
+        const ret = next(args);
+        try { syncTietieLeash(); } catch { /* 不在房间/未就绪 */ }
+        return ret;
+    });
+
+    // 被拘束时原生菜单只有「挣扎」：把贴贴的 Struggle 换成「移除」。
+    HookManager.hookFunction("DialogMenuButtonBuild", 0, (args, next) => {
+        const ret = next(args);
+        const [C] = args;
+        // 只处理普通物品菜单；上锁/制作/权限等模式有自己的按钮表。
+        const mode = typeof DialogMenuMode === "string" ? DialogMenuMode : "";
+        if (mode && mode !== "items") return ret;
+        const item = C?.FocusGroup ? InventoryGet(C, C.FocusGroup.Name) : null;
+        if (!C?.CanInteract?.() && canDirectRemoveTietie(C, item)
+            && !DialogMenuButton.includes("Remove")) {
+            DialogMenuButton = DialogMenuButton.filter(button => button !== "Struggle");
+            DialogMenuButton.push("Remove");
+        }
+        return ret;
+    });
+
+    // 点击「移除」时 BC 会进入挣扎小游戏；贴贴直接取下，不走难度判定。
+    HookManager.hookFunction("DialogStruggleStart", 0, (args, next) => {
+        const [C, action, PrevItem, NextItem] = args;
+        if (NextItem == null && !C?.CanInteract?.() && canDirectRemoveTietie(C, PrevItem)) {
+            const removed = InventoryRemove(C, TIETIE_GROUP, false);
+            if (removed?.length) {
+                CharacterRefresh(C, true, true);
+                try { ChatRoomPublishAction(C, action, PrevItem, null); } catch { /* 单人模式 */ }
+                DialogChangeMode("items");
+            }
+            return;
         }
         return next(args);
     });

@@ -13,9 +13,10 @@ import { TIETIE_PANEL, TIETIE_MAX_MEMBERS, TIETIE_ASSET_NAME, TIETIE_DEFAULT_PIV
 import {
     createSnapshot, readOwnSnapshot, writeOwnSnapshot, writeOwnSnapshotLocal, commitOwnSnapshot,
     scanRoomGroups, snapshotOfCharacter, findMember, withMember, withoutMember, removeMember,
-    latestSnapshot, updateMember, moveMember, announce, ownItem, requestGroupSync,
+    latestSnapshot, updateMember, moveMember, escortOf, setEscort, announce, ownItem, requestGroupSync,
     playerItem, adoptLatestRoomSnapshot, pruneLostMembers, prunePlayerSnapshot, clearTietieLeftMarker
 } from "./group.js";
+import { syncTietieLeash } from "./leash.js";
 
 const P = TIETIE_PANEL;
 const ROWS_PER_PAGE = 5;
@@ -375,6 +376,9 @@ function drawGroupView(own) {
     if (!own) { drawRootView(); return; }
     DrawTextFit(own.name, CX, TITLE_Y, P.w - 300, "White", "Black");
     drawCountBadge(`${own.members.length}/${TIETIE_MAX_MEMBERS}`);
+    const escort = escortOf(own);
+    DrawTextFit(`${t("customTietie.escort")}: ${escort ? memberName(escort.id) : t("customTietie.escort_none")}`,
+        CX, SUB_Y - 26, P.w - 120, escort ? ACCENT : "rgba(205, 215, 225, 0.9)", "Black");
     DrawTextFit(t("customTietie.hint_group"), CX, SUB_Y, P.w - 120, "rgba(205, 215, 225, 0.9)", "Black");
     const view = paginate(orderedMembers(own), ui.groupPage, MEMBER_ROWS_PER_PAGE);
     view.items.forEach((m, i) => drawMemberRow(m, i, view.page * MEMBER_ROWS_PER_PAGE + i + 1, own));
@@ -402,6 +406,14 @@ function drawMemberRow(m, row, number, own) {
     let tagX = x + 400;
     if (leader) tagX += drawTag(t("customTietie.leader"), tagX, y, GOLD);
     if (m.id === playerId()) drawTag(t("customTietie.me_tag").replace(/[（）()]/g, ""), tagX, y, "#FF8AA8");
+    // 当前带队者即使已经离房也要保留按钮，否则没有入口取消带队
+    if (roomCharacterIds().has(m.id) || Number(own.lead) === m.id) {
+        const active = Number(own.lead) === m.id;
+        drawPillButton(x + w - 96, y, 96, 32,
+            active ? t("customTietie.escort_active") : t("customTietie.escort"),
+            active ? ACCENT : NEUTRAL, active ? ACCENT_HOVER : NEUTRAL_HOVER,
+            active ? DARK_TEXT : "#FFFFFF");
+    }
 }
 
 function drawManageView(own) {
@@ -567,7 +579,14 @@ function clickGroupView(item) {
     if (!own) return;
     const view = paginate(orderedMembers(own), ui.groupPage, MEMBER_ROWS_PER_PAGE);
     view.items.forEach((m, i) => {
-        if (clickButton(P.x + 30, groupRowY(i), P.w - 60, 32)) {
+        const rowX = P.x + 30;
+        const rowY = groupRowY(i);
+        if ((roomCharacterIds().has(m.id) || Number(own.lead) === m.id)
+            && clickButton(rowX + P.w - 60 - 96, rowY, 96, 32)) {
+            toggleEscort(item, m.id);
+            return;
+        }
+        if (clickButton(rowX, rowY, P.w - 60, 32)) {
             ui.selected = m.id;
             ui.view = "edit";
         }
@@ -608,6 +627,7 @@ function kickAbsentMember(item, targetId) {
     }
     const next = removeMember(own, targetId, playerId(), present);
     writeOwnSnapshot(mine, next, { broadcast: true });
+    syncTietieLeash();
     announce(t("customTietie.announce_kick", [memberName(playerId()), memberName(targetId)]));
     ui.message = "";
     if (!next) ui.view = "root";
@@ -630,6 +650,7 @@ function pullMember(item, targetId) {
     const next = withMember(own, targetId, playerId());
     if (!next) { ui.message = t("customTietie.err_full", [TIETIE_MAX_MEMBERS]); return; }
     writeOwnSnapshot(mine, next, { broadcast: true });
+    syncTietieLeash();
     announce(t("customTietie.announce_pull", [memberName(myId()), memberName(targetId)]));
     refreshCandidates();
     ui.message = "";
@@ -665,6 +686,7 @@ function createGroup(item) {
     if (!mine) return;
     clearTietieLeftMarker();
     writeOwnSnapshot(mine, createSnapshot(myId(), t("customTietie.default_group_name")), { broadcast: true });
+    syncTietieLeash();
     announce(t("customTietie.announce_create", [memberName(myId())]));
     ui.groupPage = 0;
     ui.view = "group";
@@ -683,6 +705,7 @@ function joinGroup(item, gid) {
     if (!next) { ui.message = t("customTietie.err_full", [TIETIE_MAX_MEMBERS]); return; }
     clearTietieLeftMarker();
     writeOwnSnapshot(mine, next, { broadcast: true });
+    syncTietieLeash();
     announce(t("customTietie.announce_join", [memberName(myId())]));
     ui.groupPage = 0;
     ui.view = "group";
@@ -695,9 +718,24 @@ function leaveGroup(item) {
     if (!own) { ui.view = "root"; return; }
     const next = withoutMember(own, myId());
     writeOwnSnapshot(mine, next, { broadcast: true });
+    syncTietieLeash();
     announce(t("customTietie.announce_leave", [memberName(myId())]));
     ui.view = "root";
     ui.message = "";
+}
+
+/** 任何组员都能切换带队者；点当前带队者 = 取消 */
+function toggleEscort(item, id) {
+    const mine = ownItem() ?? item;
+    const own = readOwnSnapshot(mine);
+    if (!own || !findMember(own, id)) return;
+    const next = setEscort(own, Number(own.lead) === id ? 0 : id, playerId());
+    if (!next) return;
+    writeOwnSnapshot(mine, next, { broadcast: true });
+    syncTietieLeash();
+    ui.message = Number(next.lead) === id
+        ? t("customTietie.escort_set", [memberName(id)])
+        : t("customTietie.escort_clear");
 }
 
 function resetSelectedFrame(item) {

@@ -121,6 +121,42 @@ test("latestSnapshot 按 (v, by) 取最大", () => {
     assert.equal(snap.latestSnapshot([]), null);
 });
 
+test("createSnapshot 默认没有带队者", () => {
+    const s = snap.createSnapshot(10001, "g");
+    assert.equal(s.lead, 0);
+    assert.equal(snap.escortOf(s), null);
+});
+
+test("setEscort 设置/取消带队者并拒绝非法成员", () => {
+    let s = snap.createSnapshot(1, "g");
+    s = snap.withMember(s, 2, 2);
+    const set = snap.setEscort(s, 2, 1);
+    assert.equal(set.lead, 2);
+    assert.equal(set.v, s.v + 1);
+    assert.equal(set.by, 1);
+    assert.equal(snap.setEscort(s, 99, 1), null, "不能设置不在组里的成员");
+    assert.equal(snap.setEscort(s, 2, 1).lead, 2);
+    assert.equal(snap.setEscort(set, 2, 1), null, "同值不重复涨版本");
+    const cleared = snap.setEscort(set, 0, 2);
+    assert.equal(cleared.lead, 0);
+    assert.equal(cleared.by, 2);
+});
+
+test("parseSnapshot 过滤非法带队者，removeMember 清掉被移除的带队者", () => {
+    const raw = JSON.stringify({
+        gid: "g-lead", lead: 2,
+        members: [{ id: 1 }, { id: 2 }],
+    });
+    assert.equal(snap.parseSnapshot(raw).lead, 2);
+    assert.equal(snap.parseSnapshot(JSON.stringify({
+        gid: "g-lead", lead: 99, members: [{ id: 1 }],
+    })).lead, 0);
+    let s = snap.createSnapshot(1, "g");
+    s = snap.withMember(s, 2, 2);
+    s = snap.setEscort(s, 2, 1);
+    assert.equal(snap.removeMember(s, 2, 1).lead, 0, "带队者退出后清空");
+});
+
 test("leaderOf 按在场成员顺位", () => {
     let s = snap.createSnapshot(1, "g");
     s = snap.withMember(s, 2, 2);

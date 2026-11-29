@@ -22,6 +22,8 @@ export function createSnapshot(myId, name) {
         by: myId,
         name: typeof name === "string" && name ? name.slice(0, 32) : "Cuddle group",
         leader: myId,
+        // 带队者：0 = 未设置；与组长分离，任何组员都能改
+        lead: 0,
         nextSeq: 1,
         members: [defaultMember(myId, 0, 0)],
         defaults: { dx: 0, dy: 0, zoom: 1 },
@@ -76,6 +78,8 @@ export function parseSnapshot(raw) {
     const ids = new Set(members.map(m => m.id));
     const leader = Number.isInteger(Number(data.leader)) && ids.has(Number(data.leader))
         ? Number(data.leader) : members[0].id;
+    const lead = Number.isInteger(Number(data.lead)) && ids.has(Number(data.lead))
+        ? Number(data.lead) : 0;
     return {
         gid: data.gid,
         v: Math.max(0, Math.trunc(Number(data.v) || 0)),
@@ -83,6 +87,7 @@ export function parseSnapshot(raw) {
         by: Math.max(0, Math.trunc(Number(data.by) || 0)),
         name: typeof data.name === "string" ? data.name.slice(0, 32) : "Cuddle group",
         leader,
+        lead,
         nextSeq: Math.max(members.length, Math.trunc(Number(data.nextSeq) || members.length)),
         members,
         defaults: {
@@ -152,7 +157,9 @@ export function removeMember(snap, id, byId = id, presentIds = null) {
         const pool = present.length ? present : members;
         leader = pool.reduce((a, b) => (b.seq < a.seq ? b : a)).id;
     }
-    return { ...snap, v: snap.v + 1, ts: Date.now(), by: byId, leader, members };
+    // 带队者被移除后不再自动顺位，避免“被踢的人还能带队”或空指针
+    const lead = members.some(m => m.id === Number(snap.lead)) ? Number(snap.lead) : 0;
+    return { ...snap, v: snap.v + 1, ts: Date.now(), by: byId, leader, lead, members };
 }
 
 /** 退出：默认只能删自己；保留旧签名供退出/离场路径使用 */
@@ -166,6 +173,24 @@ export function leaderOf(snap, presentIds) {
     if (present.length === 0) return snap.leader;
     if (present.some(m => m.id === snap.leader)) return snap.leader;
     return present.reduce((a, b) => (b.seq < a.seq ? b : a)).id;
+}
+
+/** 当前带队者；0/非法 id 返回 null */
+export function escortOf(snap) {
+    const id = Number(snap?.lead) || 0;
+    return id ? findMember(snap, id) : null;
+}
+
+/**
+ * 设置带队者。id = 0 表示取消；任何组员都能调用。
+ * 目标必须是当前成员；同值返回 null（不白涨版本）。
+ */
+export function setEscort(snap, id, byId) {
+    if (!snap) return null;
+    const next = Number(id) || 0;
+    if (next !== 0 && !findMember(snap, next)) return null;
+    if ((Number(snap.lead) || 0) === next) return null;
+    return { ...snap, v: snap.v + 1, ts: Date.now(), by: byId, lead: next };
 }
 
 /**
