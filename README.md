@@ -43,7 +43,7 @@
 3. 网址一栏粘贴下面这一整行：
 
 ```text
-javascript:(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-europe|bondageeurope|bondage-asia)/.test(h)){alert('请在 Bondage Club 游戏页面使用此书签');return}console.log('[ShuangCustomAssets] 正在加载...');const urls=['https://shuang-custom-assets.pages.dev/assets/main.js','https://awdrrawd.github.io/ShuangCustomAssets-Mirror/assets/main.js'];for(const u of urls){try{await import(u+'?t='+Date.now());return}catch(e){console.warn('[ShuangCustomAssets] 加载失败:',u,e?.message??e)}}alert('ShuangCustomAssets 加载失败，请检查网络或改用油猴安装')})()
+javascript:(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-europe|bondageeurope|bondage-asia)/.test(h)){alert('请在 Bondage Club 游戏页面使用此书签');return}console.log('[ShuangCustomAssets] 正在加载...');const urls=['https://shuang-custom-assets.pages.dev/assets/main.js','https://shuang-custom-assets.netlify.app/assets/main.js','https://awdrrawd.github.io/ShuangCustomAssets-Mirror/assets/main.js'];for(const u of urls){try{await import(u+'?t='+Date.now());return}catch(e){console.warn('[ShuangCustomAssets] 加载失败:',u,e?.message??e)}}alert('ShuangCustomAssets 加载失败，请检查网络或改用油猴安装')})()
 ```
 
 4. 打开 Bondage Club，点击书签栏里的 `ShuangCustomAssets`

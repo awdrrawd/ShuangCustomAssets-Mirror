@@ -97,7 +97,7 @@ export function renderTexture(data, originalFunction, drawData) {
         return;
     }
 
-    // 固定资源（插件自身 CDN）：主源加载失败时自动回退到 Netlify 备用源
+    // 固定资源（插件自身 CDN）：按镜像清单顺序解析，当前来源失败时自动换下一个
     imageUrl = resolveTextureImageUrl(imageUrl);
 
     // 内容导向的 GIF 检测：不管网址后缀写什么，一律先看档案实际内容是不是 GIF、

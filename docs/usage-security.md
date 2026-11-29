@@ -68,7 +68,7 @@
 
 点击「清空全部」按钮，经二次确认后移除所有可信域名。
 
-> ⚠ 清空后插件自身服务域名（`shuang-custom-assets.pages.dev`）仍始终允许，不影响内置资源加载。
+> ⚠ 清空后插件自身的镜像域名（Cloudflare Pages、Netlify、GitHub Pages）与当前加载入口域名仍始终允许，不影响内置资源加载。
 
 ### 翻页
 
@@ -134,9 +134,9 @@
 
 ## 始终允许的域名
 
-插件自身的服务域名（`shuang-custom-assets.pages.dev`）始终被允许，不受白名单限制。这确保了登录页标识和不可信域名警告图等内置资源始终能正常加载。
+插件自身的镜像域名（Cloudflare Pages、Netlify、GitHub Pages）与当前加载入口域名始终被允许，不受白名单限制。这确保了登录页标识和不可信域名警告图等内置资源始终能正常加载。
 
-> 主源（Cloudflare Pages）加载失败时，会自动回退到备用源（Netlify）。
+> 固定资源按入口源优先，失败时按清单顺序尝试其余镜像（Cloudflare Pages、Netlify、GitHub Pages）。
 
 ## 推荐图床
 

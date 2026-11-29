@@ -23,3 +23,18 @@ test("loader.user.js and bookmarklet.html stay in sync with the mirror list", ()
         assert.ok(bookmarklet.includes(origin), `bookmarklet.html is missing the '${id}' mirror (${origin}); update it alongside src/lib/mirrors.js`);
     }
 });
+
+test("README bookmarklet snippets stay in sync with the mirror list", () => {
+    for (const file of ["README.md", "README.en.md"]) {
+        const readme = fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+        const snippet = readme.match(/const urls=\[([^\]]*)\]/)?.[1] ?? "";
+        assert.ok(snippet, `${file} is missing the bookmarklet url list`);
+
+        for (const { id, origin } of MIRRORS) {
+            assert.ok(
+                snippet.includes(origin),
+                `${file} bookmarklet is missing the '${id}' mirror (${origin}); keep it in sync with bookmarklet.html`,
+            );
+        }
+    }
+});
