@@ -81,6 +81,9 @@ Make sure the item is in the Misc slot and open the panel by clicking the item.
 **Joined but the room looks unchanged?**
 At least 2 members must be in the same room; a one-person group does not rearrange. The other client may still be waiting for appearance sync; reopen the item or change rooms to refresh.
 
+**Can't remove the item while restrained by something else?**
+Custom Cuddle is not a restraint. When you cannot interact, its menu offers **Remove** instead of **Struggle**; clicking it takes the item off directly without starting the struggle minigame.
+
 **A player is missing from the Pull list?**
 They must equip Custom Cuddle first and not already be in a group.
 

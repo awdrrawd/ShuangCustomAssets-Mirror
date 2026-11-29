@@ -66,10 +66,7 @@ const asset = {
     AllowLock: true,       // 允许上锁
     AllowTighten: true,    // 允许调节松紧度
     DrawLocks: false,      // 不自动添加 Lock 图层（避免干扰多层贴图结构）
-    // BC 的挣扎难度直接取 Item.Difficulty（初始值 = Asset.Difficulty），
-    // 锁住且无法解锁时还会再 -4。贴图只是外观道具，默认取 0，避免被锁后
-    // 基础难度叠加到挑战值 6 以上、普通挣扎无法推进。
-    Difficulty: 0,
+    Difficulty: 2,         // 基础松紧度
     Layer: LAYER_NAMES.map(name => ({ Name: name, AllowColorize: false }))
 };
 
