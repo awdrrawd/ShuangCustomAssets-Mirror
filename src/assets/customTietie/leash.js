@@ -232,8 +232,8 @@ export function setupTietieLeash(hooks) {
         });
     }
 
-    // 设置了带队者后，只有带队者能用原生牵引；source 0 是 BC 检查“牵引是否还能维持”，
-    // 必须放行。手动离房由上面的 ChatRoomCanLeave hook 单独处理。
+    // 只限制「贴贴组员作为被牵引目标」：非贴贴玩家不受影响，非带队玩家仍可正常牵引他们。
+    // source 0 是 BC 检查“当前牵引是否还能维持”，必须放行；手动离房由 ChatRoomCanLeave 处理。
     hooks.hookFunction("ChatRoomCanBeLeashedBy", 0, (args, next) => {
         const [source, C] = args;
         const snap = snapshotOfCharacter(C);
