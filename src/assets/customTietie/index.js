@@ -11,7 +11,7 @@ import { openTietieDialog, drawTietieDialog, clickTietieDialog, resetTietieUi, h
 import { setupTietieRender, drawTietiePreview, refreshTietiePreviewActive, setTietiePreviewActive, debugTietieRoom } from "./render.js";
 import { setupTietieInteraction, consumeTietieDragClick, cancelTietieInteraction } from "./interaction.js";
 import { setupTietieNet } from "./net.js";
-import { setupTietieLeash, syncTietieLeash } from "./leash.js";
+import { setupTietieLeash, syncTietieLeash, debugTietieLeash } from "./leash.js";
 
 /**
  * 道具预览图：assets/SCA_tietie_logo.png 由 rollup 原样复制到 dist 根目录。
@@ -110,8 +110,9 @@ export default function register() {
     setupTietieInteraction(HookManager);
     setupTietieNet(HookManager);
     setupTietieLeash(HookManager);
-    // 临时排查入口：控制台执行 SCA_TietieDebug()
+    // 临时排查入口：控制台执行 SCA_TietieDebug() / SCA_TietieLeashDebug()
     globalThis.SCA_TietieDebug = debugTietieRoom;
+    globalThis.SCA_TietieLeashDebug = debugTietieLeash;
 
     // 贴贴对话框打开时，屏蔽角色预览区域（面板/退出按钮/左侧菜单之外）的点击。
     // 否则点到胸口等部位会命中外观界面的部位热区，直接退出贴贴设置。

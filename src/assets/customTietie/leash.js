@@ -13,7 +13,9 @@
  * 也会立刻把 ChatRoomLeashPlayer 清掉。
  */
 import { Logger } from "../../lib/utils.js";
-import { playerItem, readOwnSnapshot, snapshotOfCharacter } from "./group.js";
+import {
+    playerItem, readOwnSnapshot, snapshotOfCharacter, scanRoomGroups, latestSnapshot
+} from "./group.js";
 import { findMember } from "./snapshot.mjs";
 
 /** 我们主动加进 ChatRoomLeashList 的成员，避免误删玩家原有的原生牵引 */
@@ -103,7 +105,16 @@ export function syncTietieLeash() {
 
 function syncTietieLeashInner() {
     const me = playerId();
-    const snap = readOwnSnapshot(playerItem());
+    const own = readOwnSnapshot(playerItem());
+    // 房间内最新的一份可能比自己道具里的新（例如刚被别人设为带队者）。
+    // 用房间共识兜底，避免自己这份没及时采纳时列表/牵引不动。
+    let snap = own;
+    try {
+        const best = latestSnapshot(scanRoomGroups()
+            .filter(g => findMember(g.snap, me))
+            .map(g => g.snap));
+        if (best && (!own || best.v > own.v || (best.v === own.v && best.by > own.by))) snap = best;
+    } catch (e) { Logger.warn("[Tietie] 扫描带队快照失败:", e); }
     if (!me || !snap || !findMember(snap, me)) {
         clearHolder();
         removeManagedFromList();
@@ -138,11 +149,14 @@ function syncTietieLeashInner() {
         clearHolder();
     }
 
-    // 带队者：把同房间的其他组员加入自己的 ChatRoomLeashList
+    // 带队者：把所有组员加入自己的 ChatRoomLeashList。不要只加“当前同房间”
+    // 的人：进房过程中 ChatRoomCharacter 可能短暂为空，提前清空列表会让
+    // ChatRoomPingLeashedPlayers 发不出 beep；不同房间/离线的成员收到 beep
+    // 也会因为没有 ChatRoomLeashPlayer 而忽略。
     const wanted = new Set();
     if (leadMember && lead === me) {
         for (const m of snap.members) {
-            if (m.id !== me && present.has(m.id)) wanted.add(m.id);
+            if (m.id !== me) wanted.add(m.id);
         }
     }
     removeManagedFromList(wanted);
@@ -155,10 +169,53 @@ function syncTietieLeashInner() {
     }
 }
 
-/** 房间成员/外观/快照变化后同步；换房时不要挂 ChatRoomLeave，否则列表会被清空 */
+/** 控制台排查：SCA_TietieLeashDebug() */
+export function debugTietieLeash() {
+    const snap = readOwnSnapshot(playerItem());
+    const me = playerId();
+    const present = [...roomMemberIds()];
+    const lead = Number(snap?.lead) || 0;
+    return {
+        room: globalThis.ChatRoomData?.Name ?? null,
+        me,
+        lead,
+        leadPresent: !!lead && present.includes(lead),
+        present,
+        list: Array.isArray(globalThis.ChatRoomLeashList) ? [...globalThis.ChatRoomLeashList] : null,
+        managedList: [...managedListIds],
+        holder: globalThis.ChatRoomLeashPlayer,
+        managedHolder: managedHolderId,
+        allowLeashing: globalThis.Player?.OnlineSharedSettings?.AllowPlayerLeashing,
+    };
+}
+
 export function setupTietieLeash(hooks) {
+    // 带队只是“跟着走”，不能阻止组员自己出门。手动离房时先松开我们设置的
+    // ChatRoomLeashPlayer，再走 BC 原有检查（CanWalk/房间锁等仍然生效）。
+    if (typeof globalThis.ChatRoomAttemptLeave === "function") {
+        hooks.hookFunction("ChatRoomAttemptLeave", 0, (args, next) => {
+            if (managedHolderId && globalThis.ChatRoomLeashPlayer === managedHolderId) {
+                globalThis.ChatRoomLeashPlayer = null;
+                managedHolderId = 0;
+            }
+            return next(args);
+        });
+    }
+
+    // Exit 按钮的可用状态直接看 ChatRoomCanLeave()。临时拿掉我们设置的
+    // 牵引者再走原生检查，避免带队把「离开房间」按钮变成 Blocked。
+    if (typeof globalThis.ChatRoomCanLeave === "function") {
+        hooks.hookFunction("ChatRoomCanLeave", 0, (args, next) => {
+            if (!managedHolderId || globalThis.ChatRoomLeashPlayer !== managedHolderId) return next(args);
+            const holder = globalThis.ChatRoomLeashPlayer;
+            globalThis.ChatRoomLeashPlayer = null;
+            try { return next(args); }
+            finally { globalThis.ChatRoomLeashPlayer = holder; }
+        });
+    }
+
     // 设置了带队者后，只有带队者能用原生牵引；source 0 是 BC 检查“牵引是否还能维持”，
-    // 必须放行，否则 ChatRoomCanLeave() 会认为牵引已断，组员可以手动离房。
+    // 必须放行。手动离房由上面的 ChatRoomCanLeave hook 单独处理。
     hooks.hookFunction("ChatRoomCanBeLeashedBy", 0, (args, next) => {
         const [source, C] = args;
         const snap = snapshotOfCharacter(C);
@@ -185,6 +242,26 @@ export function setupTietieLeash(hooks) {
             try { syncTietieLeash(); }
             catch (e) { Logger.warn("[Tietie] 同步带队失败:", e); }
             return ret;
+        });
+    }
+
+    if (typeof globalThis.ChatRoomPingLeashedPlayers === "function") {
+        hooks.hookFunction("ChatRoomPingLeashedPlayers", 0, (args, next) => {
+            // 进房时先同步一次，确保 ChatRoomLeashList 在 BC 发 beep 之前已经填好
+            try { syncTietieLeash(); } catch (e) { Logger.warn("[Tietie] 进房同步带队失败:", e); }
+            const ret = next(args);
+            const list = leashList();
+            if (list?.length) Logger.info(`[Tietie] 发送 leash beep -> ${list.join(",")}`);
+            return ret;
+        });
+    }
+    if (typeof globalThis.ServerAccountBeep === "function") {
+        hooks.hookFunction("ServerAccountBeep", 0, (args, next) => {
+            const data = args?.[0];
+            if (data?.BeepType === "Leash") {
+                Logger.info(`[Tietie] 收到 leash beep #${data.MemberNumber} room=${data.ChatRoomName} holder=${globalThis.ChatRoomLeashPlayer}`);
+            }
+            return next(args);
         });
     }
 }
