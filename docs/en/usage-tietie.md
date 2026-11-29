@@ -41,6 +41,7 @@ Click any member on the Members page to open Edit; the whole group is previewed 
 |--------|--------|
 | Drag inside the character box | Adjust that member's X / Y offset |
 | Drag a corner of the box | Scale that member (0.1–5.0×) |
+| Drag the `↻` handle above the box | Rotate the member directly around its pivot |
 | Scroll over the character box | Scale by ±0.1 |
 | Scroll over the X / Y / Scale / Order / Rotation rows | Step that value |
 | `−` / `+` buttons | X and Y step by 10; scale steps by 0.1; rotation steps by 15° |

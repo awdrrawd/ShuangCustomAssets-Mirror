@@ -51,6 +51,19 @@ test("memberBox 围绕对齐点旋转后返回轴向包围盒", () => {
     near(box.h, 500);
 });
 
+test("normalizeAngle 归一化到 -180..180 并保留 180", () => {
+    assert.equal(layout.normalizeAngle(0), 0);
+    assert.equal(layout.normalizeAngle(180), 180);
+    assert.equal(layout.normalizeAngle(195), -165);
+    assert.equal(layout.normalizeAngle(-195), 165);
+    assert.equal(layout.normalizeAngle(540), 180);
+});
+
+test("rotationHandle 在选框上方，靠近顶部时夹住", () => {
+    assert.deepEqual(layout.rotationHandle({ x: 100, y: 400, w: 200, h: 300 }), { x: 200, y: 372, r: 11 });
+    assert.equal(layout.rotationHandle({ x: 0, y: 0, w: 100, h: 100 }).y, 18);
+});
+
 test("对齐点偏离脚底中心时反解位置", () => {
     const anchor = { X: 400, Y: 800, Zoom: 1 };
     const atChest = layout.frameOf(anchor, { dx: 0, dy: 0, zoom: 1, px: 250, py: 400 });

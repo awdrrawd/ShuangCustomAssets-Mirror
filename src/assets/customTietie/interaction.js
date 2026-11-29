@@ -9,6 +9,7 @@
 import { Logger } from "../../lib/utils.js";
 import { getTietieEditState, applyTietieMemberPatch, handleTietieWheelRows } from "./dialog.js";
 import { getTietiePreviewFrame, previewMemberBox, setTietiePreviewShiftLock } from "./render.js";
+import { normalizeAngle, pivotOf, rotationHandle } from "./layout.mjs";
 import { TIETIE_PANEL } from "./constants.js";
 
 const HANDLE_HIT = 22;
@@ -38,6 +39,11 @@ function cornerAt(box, x, y) {
         ["sw", box.x, box.y + box.h], ["se", box.x + box.w, box.y + box.h],
     ];
     return points.find(([, px, py]) => Math.abs(x - px) <= HANDLE_HIT && Math.abs(y - py) <= HANDLE_HIT)?.[0] ?? null;
+}
+
+function rotationAt(box, x, y) {
+    const handle = rotationHandle(box);
+    return distance(x, y, handle.x, handle.y) <= handle.r + 5;
 }
 
 function setCursor(value) {
@@ -80,18 +86,24 @@ function onDown() {
     const target = editTarget();
     if (!target) return;
     const { state, info, box } = target;
-    const corner = cornerAt(box, MouseX, MouseY);
-    if (!corner && !inside(box, MouseX, MouseY)) return;
+    const rotate = rotationAt(box, MouseX, MouseY);
+    const corner = rotate ? null : cornerAt(box, MouseX, MouseY);
+    if (!rotate && !corner && !inside(box, MouseX, MouseY)) return;
 
     const member = info.member;
+    const pivot = pivotOf(info.frame, member);
     drag = {
-        mode: corner ? "scale" : "move",
+        mode: rotate ? "rotate" : corner ? "scale" : "move",
         state,
         startX: MouseX,
         startY: MouseY,
         startDx: member.dx,
         startDy: member.dy,
         startZoom: member.zoom,
+        startRotation: Number(member.rotation) || 0,
+        pivotX: pivot.x,
+        pivotY: pivot.y,
+        startAngle: Math.atan2(MouseY - pivot.y, MouseX - pivot.x),
         anchorZoom: info.anchorZoom || 1,
         centerX: box.x + box.w / 2,
         centerY: box.y + box.h / 2,
@@ -100,7 +112,7 @@ function onDown() {
     };
     // 拖动期间冻结整组居中偏移，成员才能 1:1 跟手
     setTietiePreviewShiftLock(info.shiftX);
-    setCursor(corner ? "nwse-resize" : "grabbing");
+    setCursor(rotate || !corner ? "grabbing" : "nwse-resize");
 }
 
 function onMove() {
@@ -113,7 +125,14 @@ function onMove() {
     if (Math.abs(dxPix) > 2 || Math.abs(dyPix) > 2) drag.moved = true;
     if (!drag.moved) return;
 
-    if (drag.mode === "move") {
+    if (drag.mode === "rotate") {
+        let delta = Math.atan2(MouseY - drag.pivotY, MouseX - drag.pivotX) - drag.startAngle;
+        while (delta > Math.PI) delta -= Math.PI * 2;
+        while (delta < -Math.PI) delta += Math.PI * 2;
+        applyTietieMemberPatch({
+            rotation: normalizeAngle(drag.startRotation + delta * 180 / Math.PI),
+        });
+    } else if (drag.mode === "move") {
         const dx = Math.round(drag.startDx + dxPix / drag.anchorZoom);
         const dy = Math.round(drag.startDy + dyPix / drag.anchorZoom);
         applyTietieMemberPatch({ dx, dy });
@@ -166,7 +185,8 @@ function updateCursor() {
         setCursor(null);
         return;
     }
-    if (cornerAt(target.box, MouseX, MouseY)) setCursor("nwse-resize");
+    if (rotationAt(target.box, MouseX, MouseY)) setCursor("grab");
+    else if (cornerAt(target.box, MouseX, MouseY)) setCursor("nwse-resize");
     else if (inside(target.box, MouseX, MouseY)) setCursor("move");
     else setCursor(null);
 }

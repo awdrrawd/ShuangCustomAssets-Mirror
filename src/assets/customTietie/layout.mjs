@@ -35,6 +35,13 @@ export function frameCenterX(frame) {
     return frame.X + SPRITE_CX * frame.Zoom;
 }
 
+/** 归一化到 -180..180；180 保留为 180，不跳成 -180 */
+export function normalizeAngle(value) {
+    const n = Number(value) || 0;
+    const wrapped = ((Math.round(n) % 360) + 360) % 360;
+    return wrapped > 180 ? wrapped - 360 : wrapped;
+}
+
 /** 角色画布内某个对齐点在屏幕上的坐标（旋转中心） */
 export function pivotOf(frame, member) {
     const px = Number.isFinite(member?.px) ? member.px : SPRITE_CX;
@@ -72,6 +79,15 @@ export function memberBox(frame, member) {
         maxY = Math.max(maxY, ry);
     }
     return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
+/** 选框上方的旋转手柄位置；靠近屏幕顶部时夹住，避免手柄画到画布外 */
+export function rotationHandle(box) {
+    return {
+        x: box.x + box.w / 2,
+        y: Math.max(18, box.y - 28),
+        r: 11,
+    };
 }
 
 /** BC 房间格子的中心 X：CharX + Space / 2（不是角色画布中心） */

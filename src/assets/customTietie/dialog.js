@@ -17,6 +17,7 @@ import {
     playerItem, adoptLatestRoomSnapshot, pruneLostMembers, prunePlayerSnapshot, clearTietieLeftMarker
 } from "./group.js";
 import { syncTietieLeash } from "./leash.js";
+import { normalizeAngle } from "./layout.mjs";
 
 const P = TIETIE_PANEL;
 const ROWS_PER_PAGE = 5;
@@ -135,7 +136,7 @@ export function handleTietieWheelRows(x, y, delta) {
         if (!m) return false;
         if (row === 0) return applyTietieMemberPatch({ dx: m.dx + step * 10 });
         if (row === 1) return applyTietieMemberPatch({ dy: m.dy + step * 10 });
-        if (row === 6) return applyTietieMemberPatch({ rotation: normalizeRotation(m.rotation + step * 5) });
+        if (row === 6) return applyTietieMemberPatch({ rotation: normalizeAngle(m.rotation + step * 5) });
         return applyTietieMemberPatch({ zoom: Math.round((m.zoom + step * 0.1) * 100) / 100 });
     }
     return false;
@@ -764,18 +765,12 @@ function resetSelectedFrame(item) {
     return true;
 }
 
-function normalizeRotation(value) {
-    const n = Number(value) || 0;
-    const wrapped = ((Math.round(n) % 360) + 360) % 360;
-    return wrapped > 180 ? wrapped - 360 : wrapped;
-}
-
 function rotateSelected(item, direction) {
     const mine = ownItem() ?? item;
     const own = readOwnSnapshot(mine);
     const m = own && findMember(own, ui.selected);
     if (!m) return false;
-    patchSelected(item, { rotation: normalizeRotation((Number(m.rotation) || 0) + direction * 15) });
+    patchSelected(item, { rotation: normalizeAngle((Number(m.rotation) || 0) + direction * 15) });
     return true;
 }
 

@@ -12,7 +12,7 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
-import { frameOf, frameCenterX, slotCenterX, memberBox } from "./layout.mjs";
+import { frameOf, frameCenterX, slotCenterX, memberBox, rotationHandle } from "./layout.mjs";
 import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
@@ -612,6 +612,25 @@ function drawSelectionBox(frame, member = null) {
     for (const [hx, hy] of [[box.x, box.y], [box.x + box.w, box.y], [box.x, box.y + box.h], [box.x + box.w, box.y + box.h]]) {
         ctx.fillRect(hx - s / 2, hy - s / 2, s, s);
     }
+    // 选框上方的旋转手柄：拖动它围绕 pivot 旋转
+    const handle = rotationHandle(box);
+    ctx.strokeStyle = "#4DD0E1";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(box.x + box.w / 2, box.y);
+    ctx.lineTo(handle.x, handle.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(handle.x, handle.y, handle.r, 0, Math.PI * 2);
+    ctx.fillStyle = "#4DD0E1";
+    ctx.fill();
+    ctx.strokeStyle = "#10222A";
+    ctx.stroke();
+    ctx.fillStyle = "#10222A";
+    ctx.font = CommonGetFont(16);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("↻", handle.x, handle.y + 1);
     ctx.restore();
 }
 
