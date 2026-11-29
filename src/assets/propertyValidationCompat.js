@@ -6,16 +6,19 @@ import { sanitizeHideOverrides } from "./hideArray.js";
 /**
  * BC R134 起 ExtendedItemInit（以及非扩展道具的 ValidationSanitizeProperties）会调用
  * ItemPropertiesValidate：它用 PropertyData 里注册过的键重建 item.Property，未注册的键
- * 直接丢弃。SCA 的 Textures / Hide* 以及《自定义贴贴》的 SCTGroup 都是自定义属性，没有
- * （也不应该）注册进 BC 的 PropertyData，于是每个收到的道具都会被洗成默认值，表现为配置全丢。
+ * 直接丢弃。SCA 的 Textures / Hide* 以及《自定义贴贴》的 SCTGroup 都是自定义属性，于是
+ * 每个收到的道具都会被洗成默认值，表现为配置全丢。
+ *
+ * registerScaPropertyData（见下）会把这些字段注册进 BC 的 PropertyData，让它们走 BC 正规
+ * 的校验/压缩流程；注册时按资产名收口，其他 mod 的同名属性原样放行（见 scopeValidatorToAsset）。
+ *
+ * 下面的 hook 保留为注册不可用时的备援：注册成功后这些字段变成「已注册」，hook 的
+ * `registered[name]` 检查会让它们自动让位；例如 BC 把本插件字段升级为 PropertyData 条目时，
+ * 这里不会覆盖对方的校验结果。
  *
  * 这里只对本插件的道具做还原：validation 完成后，把输入里存在、但没有 PropertyData 条目
  * 的自定义字段放回输出。已注册字段（Hide / LockedBy / Effect 等）仍走 BC 校验，
  * 避免绕过原生安全逻辑；调用方显式 omit 的字段也不还原。
- *
- * registerScaPropertyData（见下）注册后，这些字段会变成「已注册」，本 hook 的
- * `registered[name]` 检查会让它们自动让位，此 hook 自然降级为备援（例如 BC 把本插件
- * 字段升级为 PropertyData 条目、或与其他 mod 字段同名时，这里不会覆盖对方的校验结果）。
  */
 const CUSTOM_PROPERTIES_BY_ASSET = new Map([
     [ASSET_NAME, Object.freeze(Object.keys(DEFAULT_PROPS))],
@@ -118,6 +121,29 @@ function validateSctGroup(prop, itemData, defaults) {
     return this.validateString(prop, defaults);
 }
 
+/**
+ * 注册是按属性名全局生效的：BC 的 ItemPropertiesValidate 只按名字查 PropertyData，
+ * 不区分字段属于哪个 asset。其他 mod 若也用了 Textures / HideOverrides 这类通用名，
+ * 不能拿本插件的格式去重建它们的数据。这里统一按 asset.Name 收口。
+ */
+function isScopedAsset(itemData, assetName) {
+    return itemData?.asset?.Name === assetName;
+}
+
+/**
+ * 包装校验器：只有本插件自己的资产才走 SCA 校验，其余原样放行。
+ * 注意 validateBooleanProp / validateSctGroup 依赖 this（BC 的 PropertyDataEntry 方法），
+ * 所以必须用 validate.call(this, ...)。
+ */
+function scopeValidatorToAsset(assetName, validate) {
+    return function (prop, itemData, defaults) {
+        if (!isScopedAsset(itemData, assetName)) {
+            return { status: "ok", value: prop };
+        }
+        return validate.call(this, prop, itemData, defaults);
+    };
+}
+
 const BOOLEAN_PROPERTY_NAMES = [
     "HideEmoticon", "HideCosplay", "HideFacial", "HideHead",
     "HideBodyUpper", "HideBodyLower", "HideClothing", "HideItems",
@@ -138,21 +164,29 @@ const BOOLEAN_PROPERTY_NAMES = [
 export function registerScaPropertyData() {
     if (typeof PropertyData !== "object" || PropertyData === null || typeof PropertyDataEntry !== "function") return;
 
-    const register = (name, validate) => {
+    const register = (name, assetName, validate) => {
         if (PropertyData[name]) return; // BC 或其他 mod 已登记，不覆盖
         // @ts-expect-error: 动态扩展 BC 封闭的 PropertyData 映射，加入本插件的自定义字段
         PropertyData[name] = new PropertyDataEntry(name, {}, {
-            validate,
+            validate: scopeValidatorToAsset(assetName, validate),
             // 默认 compare 是 `===`，Textures/HideOverrides 是对象/数组，需要深比较，
             // 否则 TypedItem/ModularItem 的子集比对（union/difference/isSubset）会误判。
-            compare(a, b) { return CommonDeepEqual(a, b); },
+            // 其他资产保持 BC 默认的 `===`，与注册前一致。
+            compare(a, b, itemData) {
+                return isScopedAsset(itemData, assetName) ? CommonDeepEqual(a, b) : a === b;
+            },
+            // 注册前未知键在 ItemPropertiesCompare 里会直接跳过（视为等价）；
+            // 对其他资产继续维持这个语义，避免影响它们的 TypeRecord/TypedItem 校验。
+            isSubset(a, b, itemData) {
+                return isScopedAsset(itemData, assetName) ? CommonDeepEqual(a, b) : true;
+            },
         });
     };
 
-    register("Textures", validateTextures);
+    register("Textures", ASSET_NAME, validateTextures);
     for (const name of BOOLEAN_PROPERTY_NAMES) {
-        register(name, validateBooleanProp);
+        register(name, ASSET_NAME, validateBooleanProp);
     }
-    register("HideOverrides", validateHideOverrides);
-    register(TIETIE_PROPERTY_KEY, validateSctGroup);
+    register("HideOverrides", ASSET_NAME, validateHideOverrides);
+    register(TIETIE_PROPERTY_KEY, TIETIE_ASSET_NAME, validateSctGroup);
 }

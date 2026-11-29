@@ -16,6 +16,7 @@ before(async () => {
         hide: 'assets/hideArray', shared: 'assets/state', constants: 'assets/constants', limits: 'lib/imageLimits',
         tutorial: 'assets/tutorial', tutorialPages: 'i18n/tutorial', images: 'lib/gifPlayer', i18n: 'i18n/index', catalog: 'i18n/messages', animation: 'lib/gifAnimationLoop', modTag: 'lib/modTag',
         propertyCompat: 'assets/propertyValidationCompat', refreshWidget: 'assets/refreshWidget',
+        tietieConstants: 'assets/customTietie/constants',
         serverSync: 'assets/serverSync'
     };
     const bundle = await rollup({
@@ -1266,6 +1267,85 @@ test('R134 property validation keeps SCA custom fields but leaves registered fie
     const omitted = hook([input, { Name: api.constants.ASSET_NAME }, { omit: ['Textures'] }], () => ({ value: {} }));
     assert.equal(omitted.value.Textures, undefined);
     assert.deepEqual(omitted.value.HideOverrides, { Clothes: true });
+});
+
+test('R1: registered property validators are scoped to SCA assets', () => {
+    class PropertyDataEntryStub {
+        constructor(name, metaData, functions) {
+            this.name = name;
+            Object.assign(this, functions);
+        }
+        validateBoolean(value, defaults) {
+            return typeof value === 'boolean'
+                ? { status: 'ok', value }
+                : { status: 'error', value: defaults, errorDescription: ['not boolean'] };
+        }
+        validateString(value, defaults) {
+            return typeof value === 'string'
+                ? { status: 'ok', value }
+                : { status: 'error', value: defaults, errorDescription: ['not string'] };
+        }
+    }
+
+    const { api, context } = session({
+        PropertyData: {},
+        PropertyDataEntry: PropertyDataEntryStub,
+        // compare/isSubset 会调用 BC 的全局深比较；只在本用例里提供最小实现
+        CommonDeepEqual: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    });
+    api.propertyCompat.registerScaPropertyData();
+    const data = context.PropertyData;
+    const own = { asset: { Name: api.constants.ASSET_NAME } };
+    const tietie = { asset: { Name: api.tietieConstants.TIETIE_ASSET_NAME } };
+    const foreign = { asset: { Name: 'OtherModItem' } };
+
+    // 其他 mod 的同名字段：原样放行，不按 SCA 格式重建
+    const foreignTextures = { front: 'a.png' };
+    const passthrough = data.Textures.validate(foreignTextures, foreign);
+    assert.equal(passthrough.status, 'ok');
+    assert.equal(passthrough.value, foreignTextures);
+
+    // SCA 自己的道具：仍然走数组校验
+    const invalid = data.Textures.validate(foreignTextures, own);
+    assert.equal(invalid.status, 'error');
+    assert.equal(Array.isArray(invalid.value), true);
+    assert.equal(invalid.value.length, 0);
+
+    const valid = data.Textures.validate(
+        [{ TextureURL: 'https://example.com/a.png', ScaleX: 100, ScaleY: 100 }],
+        own,
+    );
+    assert.equal(valid.status, 'ok');
+    assert.equal(valid.value.length, 1);
+    assert.equal(valid.value[0].OffsetX, 1);
+    assert.equal(valid.value[0].ScaleX, 100);
+
+    // compare/isSubset：SCA 深比较；其他资产保持注册前的 === / 忽略语义
+    assert.equal(data.Textures.compare([1], [1], own), true);
+    assert.equal(data.Textures.compare([1], [1], foreign), false);
+    assert.equal(data.Textures.isSubset([1], [2], foreign), true);
+
+    // 布尔字段同样按资产收口
+    assert.equal(data.HideHead.validate('yes', foreign, false).value, 'yes');
+    const ownBoolean = data.HideHead.validate('yes', own, false);
+    assert.equal(ownBoolean.status, 'error');
+    assert.equal(ownBoolean.value, false);
+
+    // SCTGroup 只对《自定义贴贴》资产生效
+    assert.equal(data.SCTGroup.validate(42, foreign, '').value, 42);
+    const ownSctGroup = data.SCTGroup.validate(42, tietie, '');
+    assert.equal(ownSctGroup.status, 'error');
+    assert.equal(ownSctGroup.value, '');
+
+    // DEFAULT_PROPS 的每个键都必须有校验器，避免布尔清单漏登记
+    for (const name of Object.keys(api.constants.DEFAULT_PROPS)) {
+        assert.ok(data[name], `missing PropertyData.${name}`);
+    }
+
+    // 重复注册不应覆盖已有条目
+    const before = data.Textures;
+    api.propertyCompat.registerScaPropertyData();
+    assert.equal(data.Textures, before);
 });
 
 test('refresh widget clamps to the viewport and docks on the nearest edge', () => {
