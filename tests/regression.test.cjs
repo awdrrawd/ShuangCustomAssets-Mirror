@@ -1418,6 +1418,28 @@ test('R4: receive-time texture validation preserves unknown fields', () => {
     assert.equal(result.value[0].PoseSettings['bad key!'], undefined);
 });
 
+test('R7: Textures validation caps layers and trims trailing nulls', () => {
+    const { api, context } = session({
+        PropertyData: {},
+        PropertyDataEntry: PropertyDataEntryStub,
+    });
+    api.propertyCompat.registerScaPropertyData();
+    const own = { asset: { Name: api.constants.ASSET_NAME } };
+    const max = api.constants.MAX_TEXTURE_COUNT;
+
+    const many = Array.from({ length: max + 2 }, (_, i) => ({ TextureURL: `https://example.com/${i}.png` }));
+    const capped = context.PropertyData.Textures.validate(many, own);
+    assert.equal(capped.status, 'error');
+    assert.equal(capped.value.length, max);
+
+    const valid = { TextureURL: 'https://example.com/a.png' };
+    const trimmed = context.PropertyData.Textures.validate([null, valid, null, null], own);
+    assert.equal(trimmed.status, 'ok');
+    assert.equal(trimmed.value.length, 2);
+    assert.equal(trimmed.value[0], null);
+    assert.equal(trimmed.value[1].TextureURL, 'https://example.com/a.png');
+});
+
 test('refresh widget clamps to the viewport and docks on the nearest edge', () => {
     const { api } = session();
     const widget = api.refreshWidget;

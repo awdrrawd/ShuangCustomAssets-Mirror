@@ -14,6 +14,7 @@ import { setupTransformCapture } from "./freeTransform.js";
  */
 
 import { ASSET_NAME, ALL_ITEM_GROUPS } from "./constants.js";
+import { shouldExemptTextureBlock } from "./textureBlock.mjs";
 import { state } from "./state.js";
 import { returnToListFromSubview } from "./listView.js";
 import { AssetManager } from "@sugarch/bc-asset-manager";
@@ -84,25 +85,14 @@ export function setupDialogHooks(HookManager) {
     // 看/操作这个自定义贴图槽位」（C.FocusGroup 对应这个组，或 Dialog 已经聚焦在这个贴图道具上）时豁免。
     if (typeof InventoryGroupIsBlockedForCharacter === "function") {
         HookManager.hookFunction("InventoryGroupIsBlockedForCharacter", 0, (args, next) => {
-            const result = next(args);
-            if (!result) return result;
-
-            const C = args[0];
-            const GroupName = args[1];
-            // 被其他角色 Enclose 时，非封闭道具一律维持 block，不为自定义贴图开特例
-            if (!C.IsPlayer() && C.IsEnclose()) return result;
-            if (!C?.Appearance || !TEXTURE_GROUPS.has(GroupName)) return result;
-
-            const hasTexture = C.Appearance.some(
-                i => i.Asset?.Group?.Name === GroupName && i.Asset?.Name === ASSET_NAME
-            );
-            if (!hasTexture) return result;
-
-            // 缩小豁免范围：只在当前确实聚焦这个槽位（即将打开/已经打开贴图编辑）时才豁免，
-            // 不影响 Activity/Struggle/PrivateBed/Pandora 等其他跟「能不能看这个槽位」无关的呼叫端
-            const isCurrentFocus = C.FocusGroup?.Name === GroupName ||
-                (DialogFocusItem?.Asset?.Name === ASSET_NAME && DialogFocusItem?.Asset?.Group?.Name === GroupName);
-            return isCurrentFocus ? false : result;
+            return shouldExemptTextureBlock({
+                originalResult: next(args),
+                C: args[0],
+                groupName: args[1],
+                dialogFocusItem: DialogFocusItem,
+                textureGroups: TEXTURE_GROUPS,
+                assetName: ASSET_NAME,
+            });
         });
     }
 
