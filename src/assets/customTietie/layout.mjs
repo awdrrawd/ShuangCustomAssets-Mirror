@@ -106,6 +106,40 @@ export function rotationHandle(frame, member) {
     return { ...point, r: 11 };
 }
 
+/** 从实际 DrawImageEx 目标矩形生成的几何：旋转中心、选框四边形 */
+export function geometryQuad(geo) {
+    const pivot = { x: geo.pivotX, y: geo.pivotY };
+    return [
+        [geo.x, geo.y],
+        [geo.x + geo.w, geo.y],
+        [geo.x + geo.w, geo.y + geo.h],
+        [geo.x, geo.y + geo.h],
+    ].map(([x, y]) => rotatePoint(x, y, pivot, geo.rotation || 0));
+}
+
+export function geometryLocalPoint(geo, x, y) {
+    return rotatePoint(x, y, { x: geo.pivotX, y: geo.pivotY }, -(geo.rotation || 0));
+}
+
+export function geometryCenter(geo) {
+    return rotatePoint(
+        geo.x + geo.w / 2,
+        geo.y + geo.h / 2,
+        { x: geo.pivotX, y: geo.pivotY },
+        geo.rotation || 0,
+    );
+}
+
+export function geometryHandle(geo) {
+    const point = rotatePoint(
+        geo.x + geo.w / 2,
+        geo.y - 28,
+        { x: geo.pivotX, y: geo.pivotY },
+        geo.rotation || 0,
+    );
+    return { ...point, r: 11 };
+}
+
 /** BC 房间格子的中心 X：CharX + Space / 2（不是角色画布中心） */
 export function slotCenterX(charX, charCount, viewWidth = 1000) {
     const space = charCount >= 2 ? viewWidth / Math.min(charCount, 5) : viewWidth / 2;

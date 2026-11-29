@@ -12,7 +12,10 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
-import { frameOf, frameCenterX, slotCenterX, memberQuad, rotationHandle } from "./layout.mjs";
+import {
+    frameOf, frameCenterX, slotCenterX, memberQuad, rotationHandle,
+    geometryQuad, geometryHandle
+} from "./layout.mjs";
 import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
@@ -28,6 +31,8 @@ let crossPagePlans = new Map();
 let suppressRoomNames = false;
 /** 只有真正处于 ChatRoomCharacterViewDraw 时才处理房间组员的位置/补画 */
 let inRoomCharacterViewDraw = false;
+/** 本帧实际 DrawImageEx 身体目标矩形，选框用它而不是 500×1000 的原始帧 */
+const bodyGeometries = new Map();
 /** 本帧模型：{groups: Map<gid,{leaderId}>, byMember: Map<id,{gid,member,leaderId}>} */
 let frameModel = null;
 let roomCharacters = [];
@@ -282,6 +287,7 @@ export function setupTietieRender(hooks) {
         }
         roomCharacters = Array.isArray(ChatRoomCharacter) ? ChatRoomCharacter : [];
         frameTransformByGid.clear();
+        bodyGeometries.clear();
         frameModel = buildFrameModel();
         if (!frameModel.groups.size) return next(args);
 
@@ -443,7 +449,6 @@ export function setupTietieRender(hooks) {
         args[4] = opts;
 
         const rotation = Number(node.member.rotation) || 0;
-        if (!rotation) return next(args);
 
         // 用最终 DrawImageEx 的目标矩形/裁剪反推角色画布里的对齐点，
         // 这样身高缩放、上下裁剪、mirror/invert 后的旋转中心都准确。
@@ -461,6 +466,12 @@ export function setupTietieRender(hooks) {
         if (opts.Mirror) localX = dw - localX;
         if (opts.Invert) localY = dh - localY;
         const pivot = { x: args[2] + localX, y: args[3] + localY };
+        bodyGeometries.set(Number(node.member.id), {
+            x: args[2], y: args[3], w: dw, h: dh,
+            pivotX: pivot.x, pivotY: pivot.y, rotation,
+        });
+        if (!rotation) return next(args);
+
         const ctx = MainCanvas;
         ctx.save();
         ctx.translate(pivot.x, pivot.y);
@@ -584,6 +595,7 @@ export function getTietiePreviewFrame(item, memberId) {
     if (!frame || !entry) return null;
     return {
         frame, member: entry.member, character: entry.C,
+        geometry: bodyGeometries.get(memberId) ?? null,
         anchorZoom: layout.anchorZoom, count: layout.present.length, shiftX: layout.shiftX,
     };
 }
@@ -592,8 +604,8 @@ export function getTietiePreviewFrame(item, memberId) {
  * 选框范围：BC 的 DrawCharacter(C, X, Y, Zoom) 把 X/Y 当角色画布左上角，
  * 画布固定 500×1000。现在直接画旋转后的四边形，框和身体一起转。
  */
-function drawSelectionBox(frame, member = null) {
-    const quad = memberQuad(frame, member);
+function drawSelectionBox(frame, member = null, geometry = null) {
+    const quad = geometry ? geometryQuad(geometry) : memberQuad(frame, member);
     const ctx = MainCanvas;
     ctx.save();
     ctx.beginPath();
@@ -611,7 +623,7 @@ function drawSelectionBox(frame, member = null) {
     const s = 12;
     for (const p of quad) ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
     // 选框上方的旋转手柄：跟着画布一起旋转
-    const handle = rotationHandle(frame, member);
+    const handle = geometry ? geometryHandle(geometry) : rotationHandle(frame, member);
     const topMid = {
         x: (quad[0].x + quad[1].x) / 2,
         y: (quad[0].y + quad[1].y) / 2,
@@ -641,6 +653,7 @@ function drawSelectionBox(frame, member = null) {
  * 只读本地 Property（编辑时每帧变化），不触发任何服务器同步。
  */
 export function drawTietiePreview(item, focusId = 0) {
+    bodyGeometries.clear();
     const layout = buildPreviewLayout(item);
     const wasActive = previewActive;
     previewActive = !!layout?.frames;
@@ -674,7 +687,7 @@ export function drawTietiePreview(item, focusId = 0) {
         if (focusId) {
             const focus = frames.get(focusId);
             const focusMember = present.find(p => p.member.id === focusId)?.member ?? null;
-            if (focus) drawSelectionBox(focus, focusMember);
+            if (focus) drawSelectionBox(focus, focusMember, bodyGeometries.get(focusId) ?? null);
         }
     } finally {
         previewDrawLock = false;

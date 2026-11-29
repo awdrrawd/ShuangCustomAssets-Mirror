@@ -46,6 +46,19 @@ test("memberQuad 围绕对齐点旋转四个角", () => {
     });
 });
 
+test("geometryQuad 使用实际 DrawImageEx 目标矩形和旋转中心", () => {
+    const geo = { x: 100, y: 200, w: 500, h: 1000, pivotX: 350, pivotY: 1200, rotation: 90 };
+    const quad = layout.geometryQuad(geo);
+    const expected = [[1350, 950], [1350, 1450], [350, 1450], [350, 950]];
+    quad.forEach((p, i) => {
+        assert.ok(Math.abs(p.x - expected[i][0]) < 1e-9, `geometry corner ${i} x`);
+        assert.ok(Math.abs(p.y - expected[i][1]) < 1e-9, `geometry corner ${i} y`);
+    });
+    const local = layout.geometryLocalPoint(geo, 1350, 950);
+    assert.ok(Math.abs(local.x - 100) < 1e-9);
+    assert.ok(Math.abs(local.y - 200) < 1e-9);
+});
+
 test("memberCenter 是旋转后的画布中心", () => {
     const center = layout.memberCenter(
         { X: 100, Y: 200, Zoom: 1 },

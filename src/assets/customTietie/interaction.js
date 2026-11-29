@@ -10,7 +10,8 @@ import { Logger } from "../../lib/utils.js";
 import { getTietieEditState, applyTietieMemberPatch, handleTietieWheelRows } from "./dialog.js";
 import { getTietiePreviewFrame, setTietiePreviewShiftLock } from "./render.js";
 import {
-    normalizeAngle, pivotOf, rotationHandle, memberQuad, memberCenter, memberLocalPoint
+    normalizeAngle, pivotOf, rotationHandle, memberQuad, memberCenter, memberLocalPoint,
+    geometryQuad, geometryLocalPoint, geometryCenter, geometryHandle
 } from "./layout.mjs";
 import { TIETIE_PANEL } from "./constants.js";
 
@@ -27,6 +28,12 @@ function distance(ax, ay, bx, by) {
 }
 
 function insideMember(info, x, y) {
+    if (info.geometry) {
+        const g = info.geometry;
+        const point = geometryLocalPoint(g, x, y);
+        return point.x >= g.x && point.x <= g.x + g.w
+            && point.y >= g.y && point.y <= g.y + g.h;
+    }
     const point = memberLocalPoint(info.frame, info.member, x, y);
     const w = 500 * info.frame.Zoom;
     const h = 1000 * info.frame.Zoom;
@@ -40,14 +47,14 @@ function overPanel(x, y) {
 }
 
 function cornerAt(info, x, y) {
-    const quad = memberQuad(info.frame, info.member);
+    const quad = info.geometry ? geometryQuad(info.geometry) : memberQuad(info.frame, info.member);
     const names = ["nw", "ne", "se", "sw"];
     const idx = quad.findIndex(p => Math.abs(x - p.x) <= HANDLE_HIT && Math.abs(y - p.y) <= HANDLE_HIT);
     return idx >= 0 ? names[idx] : null;
 }
 
 function rotationAt(info, x, y) {
-    const handle = rotationHandle(info.frame, info.member);
+    const handle = info.geometry ? geometryHandle(info.geometry) : rotationHandle(info.frame, info.member);
     return distance(x, y, handle.x, handle.y) <= handle.r + 5;
 }
 
@@ -96,8 +103,10 @@ function onDown() {
     if (!rotate && !corner && !insideMember(info, MouseX, MouseY)) return;
 
     const member = info.member;
-    const pivot = pivotOf(info.frame, member);
-    const center = memberCenter(info.frame, member);
+    const pivot = info.geometry
+        ? { x: info.geometry.pivotX, y: info.geometry.pivotY }
+        : pivotOf(info.frame, member);
+    const center = info.geometry ? geometryCenter(info.geometry) : memberCenter(info.frame, member);
     drag = {
         mode: rotate ? "rotate" : corner ? "scale" : "move",
         state,
