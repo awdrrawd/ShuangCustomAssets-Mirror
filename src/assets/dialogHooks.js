@@ -83,6 +83,8 @@ export function setupDialogHooks(HookManager) {
     // 且无视「被其他角色 Enclose 时只有封闭道具可用」的规则。这里改为：先呼叫 next 取得原始结果；
     // 只有在原本会被 block、且不是「被别人 Enclose」这种任何道具都不该豁免的情况下，才在「当前确实在
     // 看/操作这个自定义贴图槽位」（C.FocusGroup 对应这个组，或 Dialog 已经聚焦在这个贴图道具上）时豁免。
+    // 注意：豁免不区分调用端——聚焦组内的 Activity / Struggle 等检查也会拿到 false；
+    // 只有与聚焦组无关的调用才恢复原有 Block。具体判断见 textureBlock.mjs。
     if (typeof InventoryGroupIsBlockedForCharacter === "function") {
         HookManager.hookFunction("InventoryGroupIsBlockedForCharacter", 0, (args, next) => {
             return shouldExemptTextureBlock({
