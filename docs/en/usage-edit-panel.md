@@ -73,6 +73,7 @@ Each layer can enable "Background removal" independently: it turns the solid bac
   - **Tolerance** 0–255: higher values remove more near-background pixels.
   - **Feather** 0–8: softens the cutout edge with a semi-transparent transition.
 - Only edge-connected areas are removed; enclosed same-color regions inside the subject are preserved. For enclosed background holes, use the texture studio's magic wand with "contiguous" off.
+- Images whose border already contains transparency are skipped, so subject colors touching the edge are not mistaken for background.
 - Processing runs once per image on the local machine and is cached; it does not repeat every frame. On failure the original image is shown instead of leaving a blank layer.
 - Complex backgrounds, gradients, shadows or hair edges are better handled by manual cutout in the texture studio and uploaded as a transparent PNG.
 - Per-pose overrides can also override this toggle.

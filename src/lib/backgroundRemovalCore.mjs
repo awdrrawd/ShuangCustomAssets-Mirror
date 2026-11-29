@@ -48,9 +48,13 @@ export function clampBackgroundOptions(options = {}) {
 export function sampleBorderColor(data, width, height) {
     if (!data || width <= 0 || height <= 0) return null;
     const buckets = new Map();
+    let transparent = 0;
     const add = (index) => {
         const p = index * 4;
-        if (data[p + 3] < BORDER_ALPHA_MIN) return;
+        if (data[p + 3] < BORDER_ALPHA_MIN) {
+            transparent++;
+            return;
+        }
         const r = data[p], g = data[p + 1], b = data[p + 2];
         const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
         let bucket = buckets.get(key);
@@ -72,6 +76,10 @@ export function sampleBorderColor(data, width, height) {
         add(y * width);
         if (width > 1) add(y * width + width - 1);
     }
+
+    // 已经带透明边缘的图不应再按“边缘主色”去背：透明区域被跳过之后，
+    // 主体颜色可能变成主色并被整块删除。让用户改用贴图工坊的魔棒处理。
+    if (transparent > 0) return null;
 
     let best = null;
     for (const bucket of buckets.values()) {

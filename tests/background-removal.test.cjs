@@ -104,6 +104,16 @@ test("keeps existing semi-transparency on subject pixels", () => {
     assert.equal(alphaAt(image, 0, 0), 0);
 });
 
+test("does nothing when the border already contains transparency", () => {
+    const image = makeImage(10, 10, (x, y) =>
+        y === 0 ? [0, 0, 0, 0] : [200, 20, 20, 255]);
+    const result = core.removeBackgroundPixels(image, { tolerance: 255, feather: 0 });
+
+    assert.equal(result.removed, 0);
+    assert.equal(result.color, null);
+    assert.equal(alphaAt(image, 5, 5), 255, "subject must not be removed just because it touches the border");
+});
+
 test("clamps tolerance and feather to supported ranges", () => {
     assert.deepEqual(core.clampBackgroundOptions({ tolerance: -5, feather: 99 }), { tolerance: 0, feather: 8 });
     assert.deepEqual(core.clampBackgroundOptions({ tolerance: "40", feather: "2" }), { tolerance: 40, feather: 2 });

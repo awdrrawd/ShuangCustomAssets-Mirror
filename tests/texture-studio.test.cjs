@@ -260,4 +260,17 @@ test("studio auto cutout matches the plugin edge behavior", () => {
     assert.equal(removed, 100 - 16);
     assert.equal(data[(0 * width + 0) * 4 + 3], 0);
     assert.equal(data[(5 * width + 5) * 4 + 3], 255);
+
+    const transparentBorder = new Uint8ClampedArray(width * height * 4);
+    for (let x = 0; x < width; x++) transparentBorder[(0 * width + x) * 4 + 3] = 0;
+    for (let i = width * 4; i < transparentBorder.length; i += 4) {
+        transparentBorder[i] = 200;
+        transparentBorder[i + 1] = 20;
+        transparentBorder[i + 2] = 20;
+        transparentBorder[i + 3] = 255;
+    }
+    assert.equal(pixels.removeEdgeBackgroundPixels(
+        { data: transparentBorder, width, height },
+        { tolerance: 255, feather: 0 }
+    ), 0);
 });

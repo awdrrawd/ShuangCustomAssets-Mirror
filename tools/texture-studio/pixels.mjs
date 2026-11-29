@@ -228,9 +228,13 @@ export function magicWand(canvas, x, y, options = {}) {
 /** Pick the most frequent border color; mirrors the plugin's backgroundRemovalCore.js. */
 function sampleEdgeColor(data, width, height) {
     const buckets = new Map();
+    let transparent = 0;
     const add = index => {
         const p = index * 4;
-        if (data[p + 3] < 8) return;
+        if (data[p + 3] < 8) {
+            transparent++;
+            return;
+        }
         const r = data[p], g = data[p + 1], b = data[p + 2];
         const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
         let bucket = buckets.get(key);
@@ -248,6 +252,7 @@ function sampleEdgeColor(data, width, height) {
         add(y * width);
         if (width > 1) add(y * width + width - 1);
     }
+    if (transparent > 0) return null;
     let best = null;
     for (const bucket of buckets.values()) if (!best || bucket[3] > best[3]) best = bucket;
     if (!best) return null;
