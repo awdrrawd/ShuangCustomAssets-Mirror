@@ -72,7 +72,7 @@ function editTarget() {
     if (!state) return null;
     const info = getTietiePreviewFrame(state.item, state.selected);
     if (!info) return null;
-    return { state, info, box: previewMemberBox(info.frame) };
+    return { state, info, box: previewMemberBox(info.frame, info.member) };
 }
 
 function onDown() {
@@ -145,7 +145,7 @@ function onWheel(event) {
     }
     const info = getTietiePreviewFrame(state.item, state.selected);
     if (info) {
-        const box = previewMemberBox(info.frame);
+        const box = previewMemberBox(info.frame, info.member);
         if (inside(box, MouseX, MouseY)) {
             const step = delta < 0 ? 1 : -1;
             const zoom = Math.round(clamp(info.member.zoom + step * 0.1, 0.1, 5) * 100) / 100;

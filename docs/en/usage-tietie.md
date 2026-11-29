@@ -42,12 +42,13 @@ Click any member on the Members page to open Edit; the whole group is previewed 
 | Drag inside the character box | Adjust that member's X / Y offset |
 | Drag a corner of the box | Scale that member (0.1–5.0×) |
 | Scroll over the character box | Scale by ±0.1 |
-| Scroll over the X / Y / Scale / Order rows | Step that value |
-| `−` / `+` buttons | X and Y step by 10; scale steps by 0.1 |
+| Scroll over the X / Y / Scale / Order / Rotation rows | Step that value |
+| `−` / `+` buttons | X and Y step by 10; scale steps by 0.1; rotation steps by 15° |
 | Order `▲` / `▼` | Change draw order; list numbers stay contiguous 1..N |
-| Pivot: Feet / Chest / Head | Choose which body point the member is positioned and scaled around |
+| Pivot: Feet / Chest / Head | Choose which body point the member is positioned, rotated and scaled around |
 | Flip `⇔` / `⇕` | Mirror the member horizontally / vertically |
-| Reset position | Restore default offset, scale, feet pivot and no flip |
+| Rotation `−` / `+` | Rotate the member around its pivot (-180° to 180°) |
+| Reset position | Restore default offset, scale, feet pivot, no rotation and no flip |
 
 Edits are previewed locally and do not send network requests immediately. Clicking **Confirm & back**, the top-right back button, or closing the dialog commits the whole edit once and broadcasts it.
 

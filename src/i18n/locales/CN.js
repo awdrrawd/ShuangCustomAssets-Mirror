@@ -392,6 +392,7 @@ export default {
     "customTietie.pivot_chest": "胸口",
     "customTietie.pivot_head": "头顶",
     "customTietie.mirror": "翻转",
+    "customTietie.rotation": "旋转",
     "customTietie.back_list": "确认并返回",
     "customTietie.reset_position": "重置位置",
     "customTietie.pull": "拉人",

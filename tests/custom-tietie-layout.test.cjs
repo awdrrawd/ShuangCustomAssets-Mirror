@@ -34,6 +34,23 @@ test("房间格子中心是 CharX + Space / 2", () => {
     assert.equal(layout.slotCenterX(100, 3, 1000), 100 + 1000 / 6);
 });
 
+test("memberBox 未旋转时就是 500×1000 画布矩形", () => {
+    const box = layout.memberBox({ X: 100, Y: 200, Zoom: 2 }, { px: 250, py: 1000, rotation: 0 });
+    assert.deepEqual(box, { x: 100, y: 200, w: 1000, h: 2000 });
+});
+
+test("memberBox 围绕对齐点旋转后返回轴向包围盒", () => {
+    const box = layout.memberBox(
+        { X: 100, Y: 200, Zoom: 1 },
+        { px: 250, py: 1000, rotation: 90 },
+    );
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≈ ${b}`);
+    near(box.x, 350);
+    near(box.y, 950);
+    near(box.w, 1000);
+    near(box.h, 500);
+});
+
 test("对齐点偏离脚底中心时反解位置", () => {
     const anchor = { X: 400, Y: 800, Zoom: 1 };
     const atChest = layout.frameOf(anchor, { dx: 0, dy: 0, zoom: 1, px: 250, py: 400 });

@@ -12,7 +12,7 @@
  */
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
-import { frameOf, frameCenterX, slotCenterX } from "./layout.mjs";
+import { frameOf, frameCenterX, slotCenterX, memberBox } from "./layout.mjs";
 import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 
@@ -436,12 +436,41 @@ export function setupTietieRender(hooks) {
         if (destCanvas !== MainCanvas) return next(args);
         if (!frameModel && !previewNodes) return next(args);
         const node = nodeOfCanvas(source);
-        if (!node || (!node.member.mirror && !node.member.invert)) return next(args);
+        if (!node) return next(args);
         const opts = { ...(args[4] ?? {}) };
         if (node.member.mirror) opts.Mirror = true;
         if (node.member.invert) opts.Invert = true;
         args[4] = opts;
-        return next(args);
+
+        const rotation = Number(node.member.rotation) || 0;
+        if (!rotation) return next(args);
+
+        // 用最终 DrawImageEx 的目标矩形/裁剪反推角色画布里的对齐点，
+        // 这样身高缩放、上下裁剪、mirror/invert 后的旋转中心都准确。
+        const sourcePos = opts.SourcePos;
+        const sw = sourcePos?.[2] ?? (Number(source.width) || 500);
+        const sh = sourcePos?.[3] ?? (Number(source.height) || 1000);
+        const dw = Number.isFinite(opts.Width) ? opts.Width : sw;
+        const dh = Number.isFinite(opts.Height) ? opts.Height : sh;
+        const sx = sourcePos?.[0] ?? 0;
+        const sy = sourcePos?.[1] ?? 0;
+        const px = Number.isFinite(node.member.px) ? node.member.px : 250;
+        const py = Number.isFinite(node.member.py) ? node.member.py : 1000;
+        let localX = (px - sx) / sw * dw;
+        let localY = (py - sy) / sh * dh;
+        if (opts.Mirror) localX = dw - localX;
+        if (opts.Invert) localY = dh - localY;
+        const pivot = { x: args[2] + localX, y: args[3] + localY };
+        const ctx = MainCanvas;
+        ctx.save();
+        ctx.translate(pivot.x, pivot.y);
+        ctx.rotate(rotation * Math.PI / 180);
+        ctx.translate(-pivot.x, -pivot.y);
+        try {
+            return next(args);
+        } finally {
+            ctx.restore();
+        }
     });
 
     // 预览里不需要原生的身体区域网格、性奋条和角色名下标签；它们不在角色 canvas 里，
@@ -563,13 +592,12 @@ export function getTietiePreviewFrame(item, memberId) {
  * 选框范围：BC 的 DrawCharacter(C, X, Y, Zoom) 把 X/Y 当角色画布左上角，
  * 画布固定 500×1000；之前按“脚底中心”算，框会整体偏左上。
  */
-export function previewMemberBox(frame) {
-    const z = frame.Zoom;
-    return { x: frame.X, y: frame.Y, w: 500 * z, h: 1000 * z };
+export function previewMemberBox(frame, member = null) {
+    return memberBox(frame, member);
 }
 
-function drawSelectionBox(frame) {
-    const box = previewMemberBox(frame);
+function drawSelectionBox(frame, member = null) {
+    const box = previewMemberBox(frame, member);
     const ctx = MainCanvas;
     ctx.save();
     ctx.fillStyle = "rgba(77, 208, 225, 0.06)";
@@ -624,7 +652,8 @@ export function drawTietiePreview(item, focusId = 0) {
         for (const p of ordered) drawPreviewCharacter(p.C, frames.get(p.member.id));
         if (focusId) {
             const focus = frames.get(focusId);
-            if (focus) drawSelectionBox(focus);
+            const focusMember = present.find(p => p.member.id === focusId)?.member ?? null;
+            if (focus) drawSelectionBox(focus, focusMember);
         }
     } finally {
         previewDrawLock = false;
@@ -654,6 +683,7 @@ export function debugTietieRoom() {
         : [];
     const memberInfo = (m) => ({
         id: m.id, order: m.order, dx: m.dx, dy: m.dy, zoom: m.zoom, px: m.px, py: m.py,
+        rotation: m.rotation,
     });
     return {
         screen: typeof CurrentScreen === "undefined" ? null : CurrentScreen,

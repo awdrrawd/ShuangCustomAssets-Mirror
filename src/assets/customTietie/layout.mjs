@@ -35,6 +35,45 @@ export function frameCenterX(frame) {
     return frame.X + SPRITE_CX * frame.Zoom;
 }
 
+/** 角色画布内某个对齐点在屏幕上的坐标（旋转中心） */
+export function pivotOf(frame, member) {
+    const px = Number.isFinite(member?.px) ? member.px : SPRITE_CX;
+    const py = Number.isFinite(member?.py) ? member.py : SPRITE_CY;
+    return { x: frame.X + px * frame.Zoom, y: frame.Y + py * frame.Zoom };
+}
+
+/**
+ * 成员在屏幕上的轴向包围盒。旋转后仍返回 AABB，供选框和命中测试使用；
+ * 旋转中心是对齐点 pivot，和实际绘制一致。
+ */
+export function memberBox(frame, member) {
+    const w = SPRITE_W * frame.Zoom;
+    const h = SPRITE_H * frame.Zoom;
+    const rotation = Number(member?.rotation) || 0;
+    if (!rotation) return { x: frame.X, y: frame.Y, w, h };
+    const pivot = pivotOf(frame, member);
+    const rad = rotation * Math.PI / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [x, y] of [
+        [frame.X, frame.Y],
+        [frame.X + w, frame.Y],
+        [frame.X, frame.Y + h],
+        [frame.X + w, frame.Y + h],
+    ]) {
+        const dx = x - pivot.x;
+        const dy = y - pivot.y;
+        const rx = pivot.x + dx * cos - dy * sin;
+        const ry = pivot.y + dx * sin + dy * cos;
+        minX = Math.min(minX, rx);
+        minY = Math.min(minY, ry);
+        maxX = Math.max(maxX, rx);
+        maxY = Math.max(maxY, ry);
+    }
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
 /** BC 房间格子的中心 X：CharX + Space / 2（不是角色画布中心） */
 export function slotCenterX(charX, charCount, viewWidth = 1000) {
     const space = charCount >= 2 ? viewWidth / Math.min(charCount, 5) : viewWidth / 2;

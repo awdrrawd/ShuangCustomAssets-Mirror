@@ -392,6 +392,7 @@ export default {
     "customTietie.pivot_chest": "Груди",
     "customTietie.pivot_head": "Голова",
     "customTietie.mirror": "Віддзеркалення",
+    "customTietie.rotation": "Обертання",
     "customTietie.back_list": "Підтвердити й назад",
     "customTietie.reset_position": "Скинути позицію",
     "customTietie.pull": "Запросити",
