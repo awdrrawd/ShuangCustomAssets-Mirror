@@ -188,6 +188,8 @@ export function debugTietieLeash() {
     return {
         room: globalThis.ChatRoomData?.Name ?? null,
         me,
+        gid: snap?.gid ?? null,
+        members: snap?.members?.map(m => m.id) ?? [],
         lead,
         leadPresent: !!lead && present.includes(lead),
         present,
