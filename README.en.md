@@ -41,7 +41,7 @@ Useful when userscripts are unavailable or on a temporary device. Create a `java
 3. Paste this entire line into the URL field:
 
 ```text
-javascript:(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-europe|bondageeurope|bondage-asia)/.test(h)){alert('Please run this bookmark on a Bondage Club page');return}console.log('[ShuangCustomAssets] loading...');const urls=['https://shuang-custom-assets.pages.dev/assets/main.js','https://awdrrawd.github.io/ShuangCustomAssets-Mirror/assets/main.js'];for(const u of urls){try{await import(u+'?t='+Date.now());return}catch(e){console.warn('[ShuangCustomAssets] failed:',u,e?.message??e)}}alert('ShuangCustomAssets failed to load. Check your network or use the Tampermonkey install.')})()
+javascript:(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-europe|bondageeurope|bondage-asia)/.test(h)){alert('Please run this bookmark on a Bondage Club page');return}console.log('[ShuangCustomAssets] loading...');const urls=['https://shuang-custom-assets.pages.dev/assets/main.js','https://shuang-custom-assets.netlify.app/assets/main.js','https://awdrrawd.github.io/ShuangCustomAssets-Mirror/assets/main.js'];for(const u of urls){try{await import(u+'?t='+Date.now());return}catch(e){console.warn('[ShuangCustomAssets] failed:',u,e?.message??e)}}alert('ShuangCustomAssets failed to load. Check your network or use the Tampermonkey install.')})()
 ```
 
 4. Open Bondage Club and click the `ShuangCustomAssets` bookmark

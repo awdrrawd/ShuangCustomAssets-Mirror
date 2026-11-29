@@ -1,4 +1,5 @@
 import { messages } from "../i18n/messages.js";
+import { MIRRORS, ASSET_BASES } from "../lib/mirrors.js";
 /**
  * 自定义贴图道具 - 常量定义
  * 所有常量集中管理，避免分散在各模块中
@@ -252,10 +253,16 @@ export const TEXTURE_REFRESH_INTERVAL = 200;
 // 这里用更短的间隔（约 20 次/秒）换取更跟手的拖拽手感，同时仍能避免每帧都刷新导致的性能问题
 export const TEXTURE_DRAG_REFRESH_INTERVAL = 50;
 
-// === 固定资源 CDN（Cloudflare Pages 主源 + Netlify 备用源）===
-// 两端部署相同资源，主源加载失败时自动回退到备用源（见 resolveFixedAssetUrl）
-export const ASSETS_CDN_PRIMARY = "https://shuang-custom-assets.pages.dev";
-export const ASSETS_CDN_FALLBACK = "https://shuang-custom-assets.netlify.app";
+// === 固定资源 CDN ===
+// 镜像清单在 @lib/mirrors.js 统一维护（cdnFallback.js / textureReadiness.js /
+// settingsStorage.js 都从那里取值）。
+// - BADGE_IMAGE_URL / UNTRUSTED_DOMAIN_IMAGE_URL：必须命中 MIRRORS 的来源，
+//   因为它们会经过 resolveTextureImageUrl（渲染管线）享有多源回退。
+// - BADGE_ICON_URL：设置页/玩家标签/道具预览的一次性图标，直接使用当前入口源，
+//   避免主源挂掉时裂图；main.js 能从该源加载，说明该源的静态资源可用。
+export const BADGE_IMAGE_URL = `${MIRRORS[0].origin}/SCA_logo.png`;
+export const UNTRUSTED_DOMAIN_IMAGE_URL = `${MIRRORS[0].origin}/SCA_untrusted_domain.png`;
+export const BADGE_ICON_URL = `${ASSET_BASES[0]}/SCA_logo.png`;
 
 /**
  * 隐藏分类配置
@@ -451,9 +458,6 @@ export const URL_BOX_H = 40;
 export const barDrag = {
     fieldId: null   // 当前正在拖动的 BAR 字段 id，未拖动时为 null
 };
-
-// === 登录页面加载标识贴图配置 ===
-export const BADGE_IMAGE_URL = "https://shuang-custom-assets.pages.dev/SCA_logo.png";
 
 export const LOGIN_BADGE_TEXTURE = {
     TextureURL: BADGE_IMAGE_URL,

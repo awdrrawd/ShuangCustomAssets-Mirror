@@ -4,7 +4,7 @@ import { drawCapturedTexture, captureTextureGeometry, clearTextureGeometry } fro
  * 提取自 extended.AfterDraw hook，每图层渲染自定义贴图
  */
 
-import { LAYER_NAMES } from "./constants.js";
+import { LAYER_NAMES, UNTRUSTED_DOMAIN_IMAGE_URL } from "./constants.js";
 import { updateHideArray } from "./hideArray.js";
 import { resolvePoseParams, getBlockedPlayers, isTextureBlocked, resolveTextureImageUrl } from "./textureReadiness.js";
 import { getCorsImage } from "@lib/utils.js";
@@ -84,7 +84,7 @@ export function renderTexture(data, originalFunction, drawData) {
         mirrorV = params.MirrorV === true;
     } else if (warnEnabled && !isDomainInWhitelist(params.TextureURL)) {
         // 不可信域名：使用固定参数显示警告图片
-        imageUrl = 'https://shuang-custom-assets.pages.dev/SCA_untrusted_domain.png';
+        imageUrl = UNTRUSTED_DOMAIN_IMAGE_URL;
         offsetX = 167;
         offsetY = -256;
         scaleX = scaleY = 50 / 100;
@@ -97,7 +97,7 @@ export function renderTexture(data, originalFunction, drawData) {
         return;
     }
 
-    // 固定资源（插件自身 CDN）：主源加载失败时自动回退到 Netlify 备用源
+    // 固定资源（插件自身 CDN）：按镜像清单顺序解析，当前来源失败时自动换下一个
     imageUrl = resolveTextureImageUrl(imageUrl);
 
     // 内容导向的 GIF 检测：不管网址后缀写什么，一律先看档案实际内容是不是 GIF、

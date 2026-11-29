@@ -41,17 +41,19 @@ Click any member on the Members page to open Edit; the whole group is previewed 
 |--------|--------|
 | Drag inside the character box | Adjust that member's X / Y offset |
 | Drag a corner of the box | Scale that member (0.1–5.0×) |
-| Drag the `↻` handle above the box | Rotate the member directly around its pivot |
+| Drag the `↻` handle above the box | Rotate the member directly around the canvas center |
 | Scroll over the character box | Scale by ±0.1 |
 | Scroll over the X / Y / Scale / Order / Rotation rows | Step that value |
 | `−` / `+` buttons | X and Y step by 10; scale steps by 0.1; rotation steps by 15° |
 | Order `▲` / `▼` | Change draw order; list numbers stay contiguous 1..N |
-| Pivot: Feet / Chest / Head | Choose which body point the member is positioned, rotated and scaled around |
+| Pivot: Feet / Chest / Head | Choose the member's alignment point in multi-member stacking; it does not change the scale or rotation center |
 | Flip `⇔` / `⇕` | Mirror the member horizontally / vertically |
-| Rotation `−` / `+` | Rotate the member around its pivot (-180° to 180°) |
+| Rotation `−` / `+` | Rotate the member around the canvas center (-180° to 180°) |
 | Reset position | Restore default offset, scale, feet pivot, no rotation and no flip |
 
-The selection box tilts with the body; dragging, corner scaling and wheel hit tests use the rotated quad.
+Rotation and corner scaling always use the center of the texture box; the pivot only affects multi-member stacking. The selection box tilts with the body; dragging, corner scaling and wheel hit tests use the rotated quad.
+
+> Upgrade note: rotations saved by older versions are rendered around the new canvas center, so their position may differ after upgrading.
 
 Edits are previewed locally and do not send network requests immediately. Clicking **Confirm & back**, the top-right back button, or closing the dialog commits the whole edit once and broadcasts it.
 

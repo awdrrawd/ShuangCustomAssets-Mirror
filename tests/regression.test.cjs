@@ -16,6 +16,8 @@ before(async () => {
         hide: 'assets/hideArray', shared: 'assets/state', constants: 'assets/constants', limits: 'lib/imageLimits',
         tutorial: 'assets/tutorial', tutorialPages: 'i18n/tutorial', images: 'lib/gifPlayer', i18n: 'i18n/index', catalog: 'i18n/messages', animation: 'lib/gifAnimationLoop', modTag: 'lib/modTag',
         propertyCompat: 'assets/propertyValidationCompat', refreshWidget: 'assets/refreshWidget',
+        tietieConstants: 'assets/customTietie/constants',
+        utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
         serverSync: 'assets/serverSync'
     };
     const bundle = await rollup({
@@ -1266,6 +1268,202 @@ test('R134 property validation keeps SCA custom fields but leaves registered fie
     const omitted = hook([input, { Name: api.constants.ASSET_NAME }, { omit: ['Textures'] }], () => ({ value: {} }));
     assert.equal(omitted.value.Textures, undefined);
     assert.deepEqual(omitted.value.HideOverrides, { Clothes: true });
+});
+
+class PropertyDataEntryStub {
+    constructor(name, metaData, functions) {
+        this.name = name;
+        Object.assign(this, functions);
+    }
+    validateBoolean(value, defaults) {
+        return typeof value === 'boolean'
+            ? { status: 'ok', value }
+            : { status: 'error', value: defaults, errorDescription: ['not boolean'] };
+    }
+    validateString(value, defaults) {
+        return typeof value === 'string'
+            ? { status: 'ok', value }
+            : { status: 'error', value: defaults, errorDescription: ['not string'] };
+    }
+}
+
+test('R1: registered property validators are scoped to SCA assets', () => {
+    const { api, context } = session({
+        PropertyData: {},
+        PropertyDataEntry: PropertyDataEntryStub,
+        // compare/isSubset 会调用 BC 的全局深比较；只在本用例里提供最小实现
+        CommonDeepEqual: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    });
+    api.propertyCompat.registerScaPropertyData();
+    const data = context.PropertyData;
+    const own = { asset: { Name: api.constants.ASSET_NAME } };
+    const tietie = { asset: { Name: api.tietieConstants.TIETIE_ASSET_NAME } };
+    const foreign = { asset: { Name: 'OtherModItem' } };
+
+    // 其他 mod 的同名字段：原样放行，不按 SCA 格式重建
+    const foreignTextures = { front: 'a.png' };
+    const passthrough = data.Textures.validate(foreignTextures, foreign);
+    assert.equal(passthrough.status, 'ok');
+    assert.equal(passthrough.value, foreignTextures);
+
+    // SCA 自己的道具：仍然走数组校验
+    const invalid = data.Textures.validate(foreignTextures, own);
+    assert.equal(invalid.status, 'error');
+    assert.equal(Array.isArray(invalid.value), true);
+    assert.equal(invalid.value.length, 0);
+
+    const valid = data.Textures.validate(
+        [{ TextureURL: 'https://example.com/a.png', ScaleX: 100, ScaleY: 100 }],
+        own,
+    );
+    assert.equal(valid.status, 'ok');
+    assert.equal(valid.value.length, 1);
+    assert.equal(valid.value[0].OffsetX, 1);
+    assert.equal(valid.value[0].ScaleX, 100);
+
+    // compare/isSubset：SCA 深比较；其他资产保持注册前的 === / 忽略语义
+    assert.equal(data.Textures.compare([1], [1], own), true);
+    assert.equal(data.Textures.compare([1], [1], foreign), false);
+    assert.equal(data.Textures.isSubset([1], [2], foreign), true);
+
+    // 布尔字段同样按资产收口
+    assert.equal(data.HideHead.validate('yes', foreign, false).value, 'yes');
+    const ownBoolean = data.HideHead.validate('yes', own, false);
+    assert.equal(ownBoolean.status, 'error');
+    assert.equal(ownBoolean.value, false);
+
+    // SCTGroup 只对《自定义贴贴》资产生效
+    assert.equal(data.SCTGroup.validate(42, foreign, '').value, 42);
+    const ownSctGroup = data.SCTGroup.validate(42, tietie, '');
+    assert.equal(ownSctGroup.status, 'error');
+    assert.equal(ownSctGroup.value, '');
+
+    // DEFAULT_PROPS 的每个键都必须有校验器，避免布尔清单漏登记
+    for (const name of Object.keys(api.constants.DEFAULT_PROPS)) {
+        assert.ok(data[name], `missing PropertyData.${name}`);
+    }
+
+    // 重复注册不应覆盖已有条目
+    const before = data.Textures;
+    api.propertyCompat.registerScaPropertyData();
+    assert.equal(data.Textures, before);
+});
+
+test('R2: property registration degrades instead of aborting startup', () => {
+    // 1) PropertyData 不可扩展：只告警，不新增键，也不抛
+    const frozen = session({ PropertyData: Object.freeze({}), PropertyDataEntry: PropertyDataEntryStub });
+    assert.doesNotThrow(() => frozen.api.propertyCompat.registerScaPropertyData());
+    assert.deepEqual(Object.keys(frozen.context.PropertyData), []);
+
+    // 2) 单个字段构造失败：其他字段仍继续注册，函数不抛
+    class PartiallyThrowingEntry extends PropertyDataEntryStub {
+        constructor(name, metaData, functions) {
+            if (name === 'Textures') throw new Error('PropertyDataEntry signature changed');
+            super(name, metaData, functions);
+        }
+    }
+    const partial = session({ PropertyData: {}, PropertyDataEntry: PartiallyThrowingEntry });
+    assert.doesNotThrow(() => partial.api.propertyCompat.registerScaPropertyData());
+    assert.equal(partial.context.PropertyData.Textures, undefined);
+    assert.ok(partial.context.PropertyData.HideHead, 'other boolean properties still register');
+    assert.ok(partial.context.PropertyData.SCTGroup, 'SCTGroup still registers');
+
+    // 3) CommonDeepEqual 缺失：注册成功，compare/isSubset 退回 ===，不抛
+    const noDeepEqual = session({ PropertyData: {}, PropertyDataEntry: PropertyDataEntryStub });
+    assert.doesNotThrow(() => noDeepEqual.api.propertyCompat.registerScaPropertyData());
+    const own = { asset: { Name: noDeepEqual.api.constants.ASSET_NAME } };
+    assert.equal(noDeepEqual.context.PropertyData.Textures.compare([1], [1], own), false);
+    assert.equal(noDeepEqual.context.PropertyData.Textures.isSubset([1], [1], own), false);
+});
+
+test('R4: receive-time texture validation preserves unknown fields', () => {
+    const { api, context } = session({
+        PropertyData: {},
+        PropertyDataEntry: PropertyDataEntryStub,
+    });
+    api.propertyCompat.registerScaPropertyData();
+    const own = { asset: { Name: api.constants.ASSET_NAME } };
+    const raw = {
+        TextureURL: 'https://example.com/a.png',
+        Scale: 150,
+        ScaleX: 100,
+        FutureTopLevel: { mode: 'multiply' },
+        PoseSettings: {
+            Yoked: { enabled: true, OffsetX: 5, Scale: 200, FuturePoseField: 'keep' },
+            Suspended: { enabled: true, OffsetX: 7, FuturePoseField: 'keep' },
+            'bad key!': { enabled: true },
+        },
+    };
+
+    // 显式导入/导出仍然严格：未知字段不进入结果
+    const strict = api.validation.sanitizeTexture(raw);
+    assert.equal(strict.FutureTopLevel, undefined);
+    assert.equal(strict.PoseSettings.Yoked.FuturePoseField, undefined);
+
+    // 收道具/打开编辑框：已知字段清洗，未知字段保留
+    const preserved = api.validation.sanitizeTexturePreservingUnknown(raw);
+    assert.equal(preserved.FutureTopLevel.mode, 'multiply');
+    assert.equal(preserved.Scale, undefined, 'legacy Scale is still migrated away');
+    assert.equal(preserved.ScaleX, 100);
+    assert.equal(preserved.PoseSettings.Yoked.FuturePoseField, 'keep');
+    assert.equal(preserved.PoseSettings.Yoked.OffsetX, 5);
+    assert.equal(preserved.PoseSettings.Yoked.Scale, undefined);
+    assert.equal(preserved.PoseSettings.Suspended.FuturePoseField, 'keep');
+    assert.equal(preserved.PoseSettings['bad key!'], undefined);
+
+    // 注册后的 Textures 校验器走同一条保留路径
+    const result = context.PropertyData.Textures.validate([raw], own);
+    assert.equal(result.status, 'ok');
+    assert.equal(result.value[0].FutureTopLevel.mode, 'multiply');
+    assert.equal(result.value[0].PoseSettings.Yoked.FuturePoseField, 'keep');
+    assert.equal(result.value[0].PoseSettings['bad key!'], undefined);
+});
+
+test('R11: over-limit Textures are preserved and trailing nulls are trimmed', () => {
+    const { api, context } = session({
+        PropertyData: {},
+        PropertyDataEntry: PropertyDataEntryStub,
+    });
+    api.propertyCompat.registerScaPropertyData();
+    const own = { asset: { Name: api.constants.ASSET_NAME } };
+    const max = api.constants.MAX_TEXTURE_COUNT;
+
+    const many = Array.from({ length: max + 2 }, (_, i) => ({ TextureURL: `https://example.com/${i}.png` }));
+    many[max].FutureField = 'keep';
+    const kept = context.PropertyData.Textures.validate(many, own);
+    assert.equal(kept.status, 'ok');
+    assert.equal(kept.value.length, max + 2);
+    assert.equal(kept.value[max].FutureField, 'keep');
+
+    const valid = { TextureURL: 'https://example.com/a.png' };
+    const trimmed = context.PropertyData.Textures.validate([null, valid, null, null], own);
+    assert.equal(trimmed.status, 'ok');
+    assert.equal(trimmed.value.length, 2);
+    assert.equal(trimmed.value[0], null);
+    assert.equal(trimmed.value[1].TextureURL, 'https://example.com/a.png');
+});
+
+test('R10: fixed assets use a shorter image timeout', () => {
+    const delays = [];
+    class FakeImage {
+        constructor() { this.listeners = {}; }
+        addEventListener(type, fn) { this.listeners[type] = fn; }
+        set src(value) { this._src = value; }
+        get src() { return this._src; }
+    }
+    const { api } = session({
+        Image: FakeImage,
+        setTimeout: (fn, delay) => { delays.push(delay); return delays.length; },
+        clearTimeout() {},
+    });
+
+    api.cdnFallback._resolvedAssetUrls.clear();
+    const url = api.cdnFallback.resolveFixedAssetUrl('fixed-timeout-test.png');
+    assert.ok(url.endsWith('/fixed-timeout-test.png'));
+    assert.deepEqual(delays, [api.cdnFallback.FIXED_ASSET_TIMEOUT_MS]);
+
+    api.utils.getCorsImage('https://example.com/user-texture.png');
+    assert.equal(delays[1], 15000);
 });
 
 test('refresh widget clamps to the viewport and docks on the nearest edge', () => {

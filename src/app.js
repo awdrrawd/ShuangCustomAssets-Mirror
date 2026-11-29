@@ -18,7 +18,7 @@ import { ASSET_NAME } from "./assets/constants.js";
 import { setupLoginBadge, setupDialogHooks } from "./assets/customTexture.js";
 import { initSettings, setupSettingsHooks } from "./assets/settings.js";
 import { setupItemEditBeacon } from "./assets/itemEditBeacon.js";
-import { setupPropertyValidationCompat, setupCraftingPropertyCompat } from "./assets/propertyValidationCompat.js";
+import { setupPropertyValidationCompat, setupCraftingPropertyCompat, registerScaPropertyData } from "./assets/propertyValidationCompat.js";
 import { overlayCraftingProperties } from "./assets/serverSync.js";
 import { setupRefreshWidget } from "./assets/refreshWidget.js";
 
@@ -94,6 +94,10 @@ export async function start() {
         setupSettingsHooks(HookManager);
         setupPropertyValidationCompat(HookManager);
         setupCraftingPropertyCompat(HookManager);
+        // 先装兜底 hook，再尝试把自定义属性注册进 BC 的 PropertyData：
+        // 注册失败时（BC 内部结构变化/PropertyData 不可扩展）只告警，兜底 hook 仍然生效。
+        // 这一步仍早于任何道具载入，注册时机不受影响。见 propertyValidationCompat.js。
+        registerScaPropertyData();
 
         // Hook CraftingDeserialize：修复空名称的自制道具被丢弃的问题
         // BC 的 CraftingDeserialize 在 Name 为空时返回 null，导致无名称的自制道具在重新登录后丢失

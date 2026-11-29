@@ -1,6 +1,6 @@
 import { messages } from "../i18n/messages.js";
 import { t } from "../i18n/index.js";
-import { sanitizeTexture } from "./textureValidation.js";
+import { sanitizeTexturePreservingUnknown } from "./textureValidation.js";
 /**
  * 自定义贴图道具 - 游戏多图层版本
  * 每个贴图对应一个游戏图层
@@ -13,7 +13,7 @@ import {
     ASSET_NAME, LAYER_NAMES,
     ALL_ITEM_GROUPS, ALL_HIDEABLE_GROUPS,
     DEFAULT_PROPS, HIDE_CATEGORIES,
-    BADGE_IMAGE_URL, assetStrings, migrateScaleField
+    BADGE_ICON_URL, assetStrings, migrateScaleField
 } from "./constants.js";
 import { state, resetDragState } from "./state.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
@@ -143,7 +143,7 @@ const extended = {
 
             // 兼容旧数据：v6 及以前贴图用单一 Scale 字段，v7 拆分为 ScaleX/ScaleY（默认等比锁定，行为不变）
             item.Property.Textures = item.Property.Textures.map(texture => {
-                try { return texture == null ? null : sanitizeTexture(texture); } catch { return null; }
+                try { return texture == null ? null : sanitizeTexturePreservingUnknown(texture); } catch { return null; }
             });
 
             state.deleteMode = false;
@@ -298,7 +298,7 @@ export default function register(AssetManager) {
     // 由于道具注册到所有 ItemXxx 组，需要为每个组添加映射
     const previewMappings = {};
     for (const group of ALL_ITEM_GROUPS) {
-        previewMappings[`Assets/Female3DCG/${group}/Preview/${asset.Name}.png`] = BADGE_IMAGE_URL;
+        previewMappings[`Assets/Female3DCG/${group}/Preview/${asset.Name}.png`] = BADGE_ICON_URL;
     }
     AssetManager.addImageMapping(previewMappings);
 

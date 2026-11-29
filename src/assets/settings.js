@@ -5,7 +5,7 @@ import { t } from "../i18n/index.js";
  */
 import { Logger, cancelTextureImageLoads } from "@lib/utils.js";
 import { setTextureDownloadsEnabled } from "../lib/imageLimits.js";
-import { BADGE_IMAGE_URL, ASSET_NAME } from "./constants.js";
+import { BADGE_ICON_URL, ASSET_NAME, MAX_TEXTURE_COUNT } from "./constants.js";
 import ModInfo from "../modInfo.js";
 import { isScaUser } from "../lib/modTag.js";
 import { exportPlayerBackup, importPlayerBackup, CRAFT_KEY } from "../lib/persistence.js";
@@ -509,7 +509,7 @@ function collectUntrustedUrls() {
             const textures = item?.Property?.Textures;
             if (!Array.isArray(textures)) continue;
 
-            for (const texture of textures) {
+            for (const texture of textures.slice(0, MAX_TEXTURE_COUNT)) {
                 if (!texture) continue;
                 // 全局 URL
                 _addIfUntrusted(results, name, texture.TextureURL);
@@ -958,7 +958,7 @@ export function initSettings() {
     PreferenceRegisterExtensionSetting({
         Identifier: SETTINGS_KEY,
         ButtonText: t("settings.custom_texture_settings"),
-        Image: BADGE_IMAGE_URL,
+        Image: BADGE_ICON_URL,
         load: () => {
             settingsPage = "main";
             _pageHistory = [];

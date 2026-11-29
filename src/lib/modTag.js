@@ -11,7 +11,7 @@
  */
 
 import ModInfo from "../modInfo.js";
-import { BADGE_IMAGE_URL } from "../assets/constants.js";
+import { BADGE_ICON_URL } from "../assets/constants.js";
 import { Logger } from "./utils.js";
 
 // Hidden 消息标识符（需独特，避开 echo 的 "ECHO_INFO2" 及 BC 原生 Content）
@@ -159,7 +159,7 @@ export function setupModTagHooks(HookManager) {
                 const iconY = CharY + ICON_Y * Zoom;
                 const iconW = ICON_SIZE * Zoom;
                 const iconH = ICON_SIZE * Zoom;
-                DrawImageResize(BADGE_IMAGE_URL, iconX, iconY, iconW, iconH);
+                DrawImageResize(BADGE_ICON_URL, iconX, iconY, iconW, iconH);
                 // 鼠标悬停时显示简称+版本号：在图标正下方画一个小悬浮框（SCA v0.2.x）
                 // DrawHoverElements 在主绘制末尾统一渲染，保证悬浮框在最上层不被遮挡
                 if (typeof MouseIn === "function" && typeof MainCanvas !== "undefined"

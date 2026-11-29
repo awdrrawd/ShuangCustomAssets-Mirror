@@ -68,7 +68,7 @@ On the main settings page (in whitelist mode), click "Domain Whitelist >>>" to o
 
 Click the "Clear All" button; after a confirmation prompt, all trusted domains are removed.
 
-> ⚠ After clearing, the mod's own service domain (`shuang-custom-assets.pages.dev`) is still always allowed, so built-in resource loading is not affected.
+> ⚠ After clearing, the mod's own mirror domains (Cloudflare Pages, Netlify, GitHub Pages) and the current entry domain are still always allowed, so built-in resource loading is not affected.
 
 ### Pagination
 
@@ -134,9 +134,9 @@ Format example:
 
 ## Always-Allowed Domains
 
-The mod's own service domain (`shuang-custom-assets.pages.dev`) is always allowed, regardless of the whitelist. This ensures built-in resources like the login badge and the untrusted-domain warning image always load.
+The mod's own mirror domains (Cloudflare Pages, Netlify, GitHub Pages) and the current entry domain are always allowed, regardless of the whitelist. This ensures built-in resources like the login badge and the untrusted-domain warning image always load.
 
-> If the primary source (Cloudflare Pages) fails, it automatically falls back to the secondary source (Netlify).
+> Fixed assets use the entry source first, then try the remaining mirrors in list order (Cloudflare Pages, Netlify, GitHub Pages).
 
 ## Recommended Image Hosts
 

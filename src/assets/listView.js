@@ -168,7 +168,7 @@ export function drawTextureListMain(item, data, locked = false) {
     const textures = item.Property?.Textures || [];
 
     DrawText(t("listView.texture_manager"), 1500, 360, "White", "Gray");
-    const usedSlots = textures.filter(t => t != null).length;
+    const usedSlots = Math.min(MAX_TEXTURE_COUNT, textures.filter(t => t != null).length);
     DrawText(t("listView.slots_used", [usedSlots, MAX_TEXTURE_COUNT]), 1505, 410, "#ebfe58", "Gray");
 
     // 隐藏设置跳转（右上角图标按钮）

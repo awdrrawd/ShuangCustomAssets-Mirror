@@ -9,6 +9,7 @@ const SPRITE_W = 500;
 const SPRITE_H = 1000;
 const SPRITE_CX = SPRITE_W / 2;
 const SPRITE_CY = SPRITE_H;
+const BOX_CENTER_PY = SPRITE_H / 2;
 
 /**
  * @param {{X:number,Y:number,Zoom:number}} anchor 组长的自然绘制坐标（角色画布左上角）
@@ -42,11 +43,16 @@ export function normalizeAngle(value) {
     return wrapped > 180 ? wrapped - 360 : wrapped;
 }
 
-/** 角色画布内某个对齐点在屏幕上的坐标（旋转中心） */
-export function pivotOf(frame, member) {
-    const px = Number.isFinite(member?.px) ? member.px : SPRITE_CX;
-    const py = Number.isFinite(member?.py) ? member.py : SPRITE_CY;
-    return { x: frame.X + px * frame.Zoom, y: frame.Y + py * frame.Zoom };
+/**
+ * 旋转视觉上围绕的中心点：永远是贴图框自身的几何中心（500×1000 画布的正中间，
+ * 250,500），跟"对齐点"（脚底/胸口，见 dialog.js 的 PIVOTS，只用于 frameOf 决定
+ * 多人贴贴怎么堆叠对齐）是两个独立的概念。以前这里曾经复用对齐点当旋转中心，
+ * 导致贴图绕着脚底/胸口这类偏离几何中心的点旋转，视觉上像钟摆一样甩出去，而不是
+ * 绕自己的中心转——这里改为固定点，彻底跟对齐点脱钩，不接受 member 参数。
+ * @param {{X:number,Y:number,Zoom:number}} frame
+ */
+export function rotationCenterOf(frame) {
+    return { x: frame.X + SPRITE_CX * frame.Zoom, y: frame.Y + BOX_CENTER_PY * frame.Zoom };
 }
 
 export function rotatePoint(x, y, pivot, degrees) {
@@ -62,45 +68,42 @@ export function rotatePoint(x, y, pivot, degrees) {
     };
 }
 
-/** 成员旋转后的四个角（左上、右上、右下、左下），选框跟随这个四边形 */
+/** 成员旋转后的四个角（左上、右上、右下、左下），选框跟随这个四边形；旋转始终围绕画布自身中心 */
 export function memberQuad(frame, member) {
     const w = SPRITE_W * frame.Zoom;
     const h = SPRITE_H * frame.Zoom;
-    const pivot = pivotOf(frame, member);
+    const center = rotationCenterOf(frame);
     const rotation = Number(member?.rotation) || 0;
     return [
         [frame.X, frame.Y],
         [frame.X + w, frame.Y],
         [frame.X + w, frame.Y + h],
         [frame.X, frame.Y + h],
-    ].map(([x, y]) => rotatePoint(x, y, pivot, rotation));
+    ].map(([x, y]) => rotatePoint(x, y, center, rotation));
 }
 
-/** 成员画布中心在屏幕上的位置（旋转后），用于缩放拖拽 */
-export function memberCenter(frame, member) {
-    const w = SPRITE_W * frame.Zoom;
-    const h = SPRITE_H * frame.Zoom;
-    return rotatePoint(
-        frame.X + w / 2,
-        frame.Y + h / 2,
-        pivotOf(frame, member),
-        Number(member?.rotation) || 0,
-    );
+/**
+ * 成员画布中心在屏幕上的位置，用于缩放拖拽。
+ * 旋转现在永远围绕这个点本身转，所以它不会随旋转角度或对齐点改变——
+ * 这里直接等于 rotationCenterOf(frame)，不再需要 member 参数或旋转计算。
+ */
+export function memberCenter(frame) {
+    return rotationCenterOf(frame);
 }
 
-/** 把屏幕坐标反向旋转回未旋转的角色画布坐标，用于旋转选框命中 */
+/** 把屏幕坐标反向旋转回未旋转的角色画布坐标，用于旋转选框命中；旋转中心同 memberQuad */
 export function memberLocalPoint(frame, member, x, y) {
-    return rotatePoint(x, y, pivotOf(frame, member), -(Number(member?.rotation) || 0));
+    return rotatePoint(x, y, rotationCenterOf(frame), -(Number(member?.rotation) || 0));
 }
 
-/** 选框上方的旋转手柄位置；随成员旋转，始终在画布上边缘外侧 */
+/** 选框上方的旋转手柄位置；随成员旋转，始终在画布上边缘外侧，围绕画布自身中心转 */
 export function rotationHandle(frame, member) {
     const w = SPRITE_W * frame.Zoom;
-    const pivot = pivotOf(frame, member);
+    const center = rotationCenterOf(frame);
     const point = rotatePoint(
         frame.X + w / 2,
         frame.Y - 28,
-        pivot,
+        center,
         Number(member?.rotation) || 0,
     );
     return { ...point, r: 11 };
@@ -144,6 +147,21 @@ export function geometryHandle(geo) {
 export function slotCenterX(charX, charCount, viewWidth = 1000) {
     const space = charCount >= 2 ? viewWidth / Math.min(charCount, 5) : viewWidth / 2;
     return charX + space / 2;
+}
+
+/**
+ * 多按钮等分一段总宽度：返回每个按钮的宽度，以及相邻按钮左边界之间的横向步进
+ * （宽度+间距）。用于排布数量可变的选项按钮（如对话框里的旋转对齐点预设），
+ * 保证整排正好占满 totalWidth、按钮数量变化时也不会互相重叠或超出边界。
+ * @param {number} totalWidth - 整排按钮可用的总宽度
+ * @param {number} count - 按钮数量
+ * @param {number} [gap] - 相邻按钮之间的间距（px）
+ * @returns {{btnW: number, step: number}}
+ */
+export function equalButtonLayout(totalWidth, count, gap = 14) {
+    if (!Number.isFinite(count) || count <= 0) return { btnW: 0, step: 0 };
+    const btnW = (totalWidth - gap * (count - 1)) / count;
+    return { btnW, step: btnW + gap };
 }
 
 

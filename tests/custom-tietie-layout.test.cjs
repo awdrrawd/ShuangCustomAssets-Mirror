@@ -34,16 +34,18 @@ test("房间格子中心是 CharX + Space / 2", () => {
     assert.equal(layout.slotCenterX(100, 3, 1000), 100 + 1000 / 6);
 });
 
-test("memberQuad 围绕对齐点旋转四个角", () => {
-    const quad = layout.memberQuad(
-        { X: 100, Y: 200, Zoom: 1 },
-        { px: 250, py: 1000, rotation: 90 },
-    );
-    const expected = [[1350, 950], [1350, 1450], [350, 1450], [350, 950]];
+test("memberQuad 围绕画布自身中心旋转四个角，跟对齐点(px/py)设置无关", () => {
+    const frame = { X: 100, Y: 200, Zoom: 1 };
+    const quad = layout.memberQuad(frame, { rotation: 90 });
+    const expected = [[850, 450], [850, 950], [-150, 950], [-150, 450]];
     quad.forEach((p, i) => {
         assert.ok(Math.abs(p.x - expected[i][0]) < 1e-9, `corner ${i} x`);
         assert.ok(Math.abs(p.y - expected[i][1]) < 1e-9, `corner ${i} y`);
     });
+    // 不管 member 选了哪个对齐点（脚底/胸口/头顶），旋转结果都应该一样——
+    // 旋转中心固定在画布自身几何中心，不受对齐点影响。
+    const withDifferentPivot = layout.memberQuad(frame, { px: 0, py: 0, rotation: 90 });
+    assert.deepEqual(withDifferentPivot, quad, "旋转不应受对齐点(px/py)影响");
 });
 
 test("geometryQuad 使用实际 DrawImageEx 目标矩形和旋转中心", () => {
@@ -59,13 +61,12 @@ test("geometryQuad 使用实际 DrawImageEx 目标矩形和旋转中心", () => 
     assert.ok(Math.abs(local.y - 200) < 1e-9);
 });
 
-test("memberCenter 是旋转后的画布中心", () => {
-    const center = layout.memberCenter(
-        { X: 100, Y: 200, Zoom: 1 },
-        { px: 250, py: 1000, rotation: 90 },
-    );
-    assert.ok(Math.abs(center.x - 850) < 1e-9);
-    assert.ok(Math.abs(center.y - 1200) < 1e-9);
+test("memberCenter 是画布自身几何中心，旋转角度和对齐点都不影响它", () => {
+    const frame = { X: 100, Y: 200, Zoom: 1 };
+    assert.deepEqual(layout.memberCenter(frame), { x: 350, y: 700 });
+    // 旋转永远围绕这个点本身转，所以旋转多少度它都不该挪动位置——
+    // memberCenter 不再接收 member 参数，这一点本身就是行为保证。
+    assert.deepEqual(layout.memberCenter({ X: 100, Y: 200, Zoom: 2 }), { x: 100 + 500, y: 200 + 1000 });
 });
 
 test("normalizeAngle 归一化到 -180..180 并保留 180", () => {
@@ -76,13 +77,18 @@ test("normalizeAngle 归一化到 -180..180 并保留 180", () => {
     assert.equal(layout.normalizeAngle(540), 180);
 });
 
-test("rotationHandle 跟随成员旋转", () => {
+test("rotationHandle 跟随成员旋转，围绕画布自身中心而不是对齐点", () => {
     const frame = { X: 100, Y: 200, Zoom: 1 };
-    const member = { px: 250, py: 1000, rotation: 0 };
+    const member = { rotation: 0 };
     assert.deepEqual(layout.rotationHandle(frame, member), { x: 350, y: 172, r: 11 });
     const rotated = layout.rotationHandle(frame, { ...member, rotation: 90 });
-    assert.ok(Math.abs(rotated.x - 1378) < 1e-9);
-    assert.ok(Math.abs(rotated.y - 1200) < 1e-9);
+    assert.ok(Math.abs(rotated.x - 878) < 1e-9);
+    assert.ok(Math.abs(rotated.y - 700) < 1e-9);
+});
+
+test("rotationCenterOf 始终是画布自身几何中心", () => {
+    assert.deepEqual(layout.rotationCenterOf({ X: 100, Y: 200, Zoom: 1 }), { x: 350, y: 700 });
+    assert.deepEqual(layout.rotationCenterOf({ X: 0, Y: 0, Zoom: 2 }), { x: 500, y: 1000 });
 });
 
 test("对齐点偏离脚底中心时反解位置", () => {
@@ -92,4 +98,21 @@ test("对齐点偏离脚底中心时反解位置", () => {
     assert.equal(atChest.Y, 800 - (400 - 1000) * 1, "对齐点抬高 600 → 画布下移补偿");
     const atLeft = layout.frameOf(anchor, { dx: 0, dy: 0, zoom: 1, px: 0, py: 1000 });
     assert.equal(atLeft.X, 400 + 250, "对齐点左移 250 → 画布右移补偿");
+});
+
+test("equalButtonLayout 按数量等分总宽度，不同数量都不重叠也不超界", () => {
+    for (const count of [1, 2, 3, 4, 5, 6]) {
+        const { btnW, step } = layout.equalButtonLayout(360, count, 14);
+        assert.ok(btnW > 0, `count=${count} 按钮宽度应为正数`);
+        // 相邻按钮左边界的步进 = 按钮宽度 + 间距
+        assert.ok(Math.abs(step - btnW - 14) < 1e-9, `count=${count} 步进应等于宽度+间距`);
+        // 最后一个按钮的右边界不应超出可用总宽度
+        const lastRight = (count - 1) * step + btnW;
+        assert.ok(lastRight <= 360 + 1e-9, `count=${count} 最后一个按钮不应超界`);
+    }
+});
+
+test("equalButtonLayout 对非正数量返回零宽度而不是抛错或负值", () => {
+    assert.deepEqual(layout.equalButtonLayout(360, 0), { btnW: 0, step: 0 });
+    assert.deepEqual(layout.equalButtonLayout(360, NaN), { btnW: 0, step: 0 });
 });

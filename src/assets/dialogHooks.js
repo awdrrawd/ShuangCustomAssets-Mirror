@@ -14,6 +14,7 @@ import { setupTransformCapture } from "./freeTransform.js";
  */
 
 import { ASSET_NAME, ALL_ITEM_GROUPS } from "./constants.js";
+import { shouldExemptTextureBlock } from "./textureBlock.mjs";
 import { state } from "./state.js";
 import { returnToListFromSubview } from "./listView.js";
 import { AssetManager } from "@sugarch/bc-asset-manager";
@@ -77,21 +78,23 @@ export function setupDialogHooks(HookManager) {
     // BC 的 InventoryGroupIsBlockedForCharacter 检查角色身上所有 restraints 的 Asset.Block /
     // Property.Block，如果其中任何一个包含目标 GroupName，就返回 true（该组被 block，无法装备/使用）。
     // 这会导致例如头套 Block 了 ItemMouth 后，ItemMouth 组里的自定义贴图也用不了。
-    // 这里在目标组（GroupName）是自定义贴图注册的组、且角色身上该组确实装备了自定义贴图时，
-    // 跳过 block 检查返回 false，让贴图所在组始终可用。
+    // 直接 return false（不呼叫 next）会把范围放大到这个函数的所有呼叫端（Dialog、Activity、
+    // Struggle 难度、绘图红框、PrivateBed、Pandora 等），也会跳过其他 mod 挂在同一函数上的 hook，
+    // 且无视「被其他角色 Enclose 时只有封闭道具可用」的规则。这里改为：先呼叫 next 取得原始结果；
+    // 只有在原本会被 block、且不是「被别人 Enclose」这种任何道具都不该豁免的情况下，才在「当前确实在
+    // 看/操作这个自定义贴图槽位」（C.FocusGroup 对应这个组，或 Dialog 已经聚焦在这个贴图道具上）时豁免。
+    // 注意：豁免不区分调用端——聚焦组内的 Activity / Struggle 等检查也会拿到 false；
+    // 只有与聚焦组无关的调用才恢复原有 Block。具体判断见 textureBlock.mjs。
     if (typeof InventoryGroupIsBlockedForCharacter === "function") {
         HookManager.hookFunction("InventoryGroupIsBlockedForCharacter", 0, (args, next) => {
-            const C = args[0];
-            const GroupName = args[1];
-            // 只处理自定义贴图注册的 Item 组
-            if (C?.Appearance && TEXTURE_GROUPS.has(GroupName)) {
-                // 目标组里装备了自定义贴图时，豁免 block
-                const hasTexture = C.Appearance.some(
-                    i => i.Asset?.Group?.Name === GroupName && i.Asset?.Name === ASSET_NAME
-                );
-                if (hasTexture) return false;
-            }
-            return next(args);
+            return shouldExemptTextureBlock({
+                originalResult: next(args),
+                C: args[0],
+                groupName: args[1],
+                dialogFocusItem: DialogFocusItem,
+                textureGroups: TEXTURE_GROUPS,
+                assetName: ASSET_NAME,
+            });
         });
     }
 

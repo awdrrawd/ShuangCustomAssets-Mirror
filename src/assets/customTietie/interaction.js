@@ -10,7 +10,7 @@ import { Logger } from "../../lib/utils.js";
 import { getTietieEditState, applyTietieMemberPatch, handleTietieWheelRows } from "./dialog.js";
 import { getTietiePreviewFrame, setTietiePreviewShiftLock } from "./render.js";
 import {
-    normalizeAngle, pivotOf, rotationHandle, memberQuad, memberCenter, memberLocalPoint,
+    normalizeAngle, rotationCenterOf, rotationHandle, memberQuad, memberCenter, memberLocalPoint,
     geometryQuad, geometryLocalPoint, geometryCenter, geometryHandle
 } from "./layout.mjs";
 import { TIETIE_PANEL } from "./constants.js";
@@ -103,10 +103,11 @@ function onDown() {
     if (!rotate && !corner && !insideMember(info, MouseX, MouseY)) return;
 
     const member = info.member;
+    // 旋转永远围绕画布自身中心，跟成员选的对齐点（脚底/胸口）无关，见 layout.mjs 的 rotationCenterOf
     const pivot = info.geometry
         ? { x: info.geometry.pivotX, y: info.geometry.pivotY }
-        : pivotOf(info.frame, member);
-    const center = info.geometry ? geometryCenter(info.geometry) : memberCenter(info.frame, member);
+        : rotationCenterOf(info.frame);
+    const center = info.geometry ? geometryCenter(info.geometry) : memberCenter(info.frame);
     drag = {
         mode: rotate ? "rotate" : corner ? "scale" : "move",
         state,
