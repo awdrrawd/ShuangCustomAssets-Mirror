@@ -23,9 +23,10 @@ There are 8 categories, each toggled independently:
 
 ## Texture Failure Guard
 
-The "Texture Failure Guard" switch at the top of the page (off by default) controls whether the original outfit stays visible when textures fail:
+The "Texture Failure Guard" switch at the top of the page (on by default) controls whether the original outfit stays visible when textures fail:
 
 - When on, if any texture that should render is still loading, failed to load, is on a domain outside the whitelist / considered untrusted, or comes from a blocked player, no `Property.Hide` is written and the game's original body and clothing remain visible.
+- Textures the player hides (`Visible=false`) or leaves without a URL do not render anyway and are not part of the check, so they never trip the guard.
 - Hiding only takes effect once every texture renders successfully. The character is recalculated and refreshed when textures finish loading, fail, or change trust state.
 - With no renderable textures configured there is nothing to wait for, so hiding applies normally.
 - The switch is an item property (`HideOnlyWhenReady`) and syncs/exports with the item, but "is this texture visible?" is judged by each player's own network, whitelist, and block settings, so different players may see different hide results.

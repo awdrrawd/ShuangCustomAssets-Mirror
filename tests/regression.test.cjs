@@ -345,6 +345,28 @@ test('hide guard skips textures the player hides or leaves unconfigured', () => 
     assert.equal(target.Property.Hide, undefined);
 });
 
+test('hide guard is on by default, including imported legacy configs', async () => {
+    const { context, api, player } = session();
+    api.settings.getSettings().urlLoadMode = 'unrestricted';
+    const target = item([texture()]);
+    target.Property.HideHead = true;
+
+    // 字段缺失时默认开启：未就绪的贴图保留原服装
+    assert.equal(api.hide.updateHideArray(target, player), false);
+    assert.equal(target.Property.Hide, undefined);
+
+    // 字段缺失 + 只有玩家隐藏的贴图：保护不触发，隐藏照常生效
+    target.Property.Textures = [{ ...texture(), Visible: false }];
+    assert.equal(api.hide.updateHideArray(target, player), true);
+    assert.deepEqual(Array.from(target.Property.Hide), ['Head']);
+
+    // 覆盖导入缺少该字段的旧配置时同样默认开启
+    context.DialogFocusItem = target;
+    context.navigator.clipboard.readText = async () => JSON.stringify({ type: 'ShuangCustomAssets', textures: [] });
+    await api.importer.importConfig(target, 'overwrite');
+    assert.equal(target.Property.HideOnlyWhenReady, true);
+});
+
 test('per-group hide overrides refine category switches', () => {
     const { api } = session();
     const target = item([]);

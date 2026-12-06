@@ -118,8 +118,9 @@ export function updateHideArray(item, character) {
     /** @type {string[]} */
     const hide = [];
     const currentGroup = item.Asset?.Group?.Name;
-    const allowHiding = item.Property.HideOnlyWhenReady !== true ||
-        !character || allTexturesReadyForHide(item, character);
+    // 异常保护默认开启：只有玩家显式关闭（false）才跳过判定
+    const guardOn = item.Property.HideOnlyWhenReady !== false;
+    const allowHiding = !guardOn || !character || allTexturesReadyForHide(item, character);
 
     if (allowHiding) {
         for (const cat of HIDE_CATEGORIES) {

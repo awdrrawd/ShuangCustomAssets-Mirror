@@ -81,7 +81,7 @@ export function drawHideSettings(item) {
     DrawText(t("listView.choose_which_part_categories_to_hide"), 1505, 410, "#fff942", "Gray");
 
     // 异常保护总开关：开启后，贴图未就绪/失败/域名不可信时不隐藏任何已选部位
-    const guardOn = item.Property?.HideOnlyWhenReady === true;
+    const guardOn = item.Property?.HideOnlyWhenReady !== false;
     DrawText(t("listView.hide_guard"), 1100, HIDE_GUARD_Y + 20, "White");
     DrawButton(1620, HIDE_GUARD_Y, 100, 40, guardOn ? t("settings.on") : t("settings.off"),
         guardOn ? "#4CAF50" : "#666666", null, "", false);
@@ -123,7 +123,7 @@ export function handleHideSettingsClick(item) {
     // 异常保护总开关
     if (MouseIn(1620, HIDE_GUARD_Y, 100, 40)) {
         if (!item.Property) item.Property = { ...DEFAULT_PROPS };
-        item.Property.HideOnlyWhenReady = !(item.Property.HideOnlyWhenReady === true);
+        item.Property.HideOnlyWhenReady = item.Property.HideOnlyWhenReady === false;
         const C = CharacterGetCurrent();
         updateHideArray(item, C);
         Logger.info(`贴图异常保护切换为: ${item.Property.HideOnlyWhenReady}`);

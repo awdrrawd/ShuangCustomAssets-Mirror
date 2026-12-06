@@ -30,7 +30,7 @@ export function exportConfig(item) {
     for (const cat of HIDE_CATEGORIES) {
         config[cat.key.charAt(0).toLowerCase() + cat.key.slice(1)] = item.Property?.[cat.key] === true;
     }
-    config.hideOnlyWhenReady = item.Property?.HideOnlyWhenReady === true;
+    config.hideOnlyWhenReady = item.Property?.HideOnlyWhenReady !== false;
     config.hideOverrides = sanitizeHideOverrides(item.Property?.HideOverrides);
     const json = JSON.stringify(config, null, 2);
 
@@ -163,8 +163,8 @@ export function importConfig(item, mode) {
                 for (const cat of HIDE_CATEGORIES) {
                     item.Property[cat.key] = config[cat.key.charAt(0).toLowerCase() + cat.key.slice(1)] === true;
                 }
-                // 兼容旧版配置：没有该字段时保持关闭
-                item.Property.HideOnlyWhenReady = config.hideOnlyWhenReady === true;
+                // 兼容旧版配置：没有该字段时按默认开启处理
+                item.Property.HideOnlyWhenReady = config.hideOnlyWhenReady !== false;
                 item.Property.HideOverrides = sanitizeHideOverrides(config.hideOverrides);
                 // 兼容 v5 及以前配置：旧 hideBody=true 等价于 头部+上半身+下半身 全部隐藏
                 if (config.hideBody === true) {
