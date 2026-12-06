@@ -367,6 +367,7 @@
   .shot { margin: 24px 0; }
   .shot-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
   .shot-pair .shot { margin: 0; }
+  .shot-frame.portrait { max-width: 620px; margin-left: auto; margin-right: auto; }
   .shot-frame {
     position: relative;
     aspect-ratio: var(--ratio, 16 / 9);
@@ -500,7 +501,6 @@
     .ui-row a { justify-self: start; }
     .doc-section { margin-bottom: 52px; }
     h3 { margin-top: 28px; }
-    .shot-frame { aspect-ratio: 4 / 3; }
     .shot-placeholder { padding: 12px; }
     .shot-placeholder p { font-size: 12px; }
   }
@@ -568,7 +568,6 @@
         <li><a href="#io">导入导出与备份</a></li>
         <li><a href="#refresh">贴图刷新悬浮球</a></li>
         <li><a href="#tietie">自定义贴贴</a></li>
-        <li><a href="#studio">贴图工坊</a></li>
         <li><a href="#faq">常见问题</a></li>
       </ul>
     </nav>
@@ -618,8 +617,8 @@
 
       <figure class="shot">
         <div class="shot-pair">
-          <div class="shot-frame" style="--ratio: 16 / 9">
-            <img src="tutorial-images/install-login.png" alt="Bondage Club 登录页上的 SCA 加载标识" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-frame" style="--ratio: 2.28 / 1">
+            <img src="tutorial-images/install-login.png" alt="Bondage Club 登录页上的 SCA 加载标识" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
             <div class="shot-placeholder">
               <span class="shot-kicker">截图待补</span>
               <strong>install-login.png</strong>
@@ -627,8 +626,8 @@
               <span class="shot-path">放入 docs/tutorial-images/install-login.png</span>
             </div>
           </div>
-          <div class="shot-frame" style="--ratio: 16 / 9">
-            <img src="tutorial-images/install-items.png" alt="物品栏中的自定义贴图与自定义贴贴入口" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-frame" style="--ratio: 2.5 / 1">
+            <img src="tutorial-images/install-items.png" alt="物品栏中的自定义贴图与自定义贴贴入口" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
             <div class="shot-placeholder">
               <span class="shot-kicker">截图待补</span>
               <strong>install-items.png</strong>
@@ -711,11 +710,6 @@
           <span class="ui-what">创建/加入最多 20 人的组，拉人、带队、逐人调整位置与顺序。</span>
           <a href="#tietie">看贴贴面板</a>
         </div>
-        <div class="ui-row">
-          <span class="ui-entry">浏览器本地 → 贴图工坊</span>
-          <span class="ui-what">独立网页工具：抠图、液化、500×1000 对齐、32 姿势矩阵、导出 v7 JSON。</span>
-          <a href="#studio">看贴图工坊</a>
-        </div>
       </div>
 
       <div class="callout info">
@@ -730,8 +724,8 @@
       <p class="lead">一个道具固定 18 个图层槽位，每页 6 个，共 3 页。槽位是固定的，删除中间图层不会让后面的图层前移。</p>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 16 / 9">
-          <img src="tutorial-images/list-overview.png" alt="贴图管理列表页总览" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+        <div class="shot-frame" style="--ratio: 3 / 2">
+          <img src="tutorial-images/list-overview.png" alt="贴图管理列表页总览" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>list-overview.png</strong>
@@ -783,8 +777,8 @@
       </div>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 5 / 3">
-          <img src="tutorial-images/list-slot-actions.png" alt="槽位行操作按钮特写" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+        <div class="shot-frame" style="--ratio: 4.7 / 1">
+          <img src="tutorial-images/list-slot-actions.png" alt="槽位行操作按钮特写" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>list-slot-actions.png</strong>
@@ -810,8 +804,8 @@
       <p class="lead">点击任一图层的「编辑」进入。左侧是角色预览，右侧是参数；所有修改先在本机实时预览，点右上角勾号「确认」才写回列表。</p>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 16 / 9">
-          <img src="tutorial-images/edit-panel.png" alt="编辑图层面板" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+        <div class="shot-frame" style="--ratio: 3 / 2">
+          <img src="tutorial-images/edit-panel.png" alt="编辑图层面板" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>edit-panel.png</strong>
@@ -843,7 +837,7 @@
       </div>
 
       <h3>背景移除怎么调</h3>
-      <p>算法只删除<strong>与图片四边连通</strong>的近似色像素，主体内部封闭的同色区域会保留。因此纯色背景、简单渐变边缘效果最好；复杂背景、阴影、发丝建议用贴图工坊手动抠图。</p>
+      <p>算法只删除<strong>与图片四边连通</strong>的近似色像素，主体内部封闭的同色区域会保留。因此纯色背景、简单渐变边缘效果最好；复杂背景、阴影、发丝建议用外部图像编辑器手动抠图。</p>
       <div class="grid-2">
         <div class="card plain">
           <h4>容差 0–255</h4>
@@ -858,7 +852,7 @@
 
       <div class="callout warn">
         <strong class="label">动图与背景移除</strong>
-        <p>GIF / APNG / 动态 WebP 暂不支持背景移除。开启后仍会播放原动画，并弹出一条提示；如果必须去背，请导出静态 PNG 或先在工坊处理首帧。</p>
+        <p>GIF / APNG / 动态 WebP 暂不支持背景移除。开启后仍会播放原动画，并弹出一条提示；如果必须去背，请导出静态 PNG，或用外部工具处理首帧后再上传。</p>
       </div>
 
       <h3>确认、删除与取消</h3>
@@ -894,8 +888,8 @@
       </div>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 4 / 1">
-          <img src="tutorial-images/pose-bar.png" alt="编辑面板底部姿势栏" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+        <div class="shot-frame" style="--ratio: 3.8 / 1">
+          <img src="tutorial-images/pose-bar.png" alt="编辑面板底部姿势栏" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>pose-bar.png</strong>
@@ -946,8 +940,8 @@
       <p class="lead">贴图被身体或衣服挡住时，用隐藏设置移除原部位。共 8 个分类，支持逐组覆盖，并且默认开启「贴图异常保护」。</p>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 16 / 9">
-          <img src="tutorial-images/hide-settings.png" alt="隐藏设置页" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+        <div class="shot-frame" style="--ratio: 1.07 / 1">
+          <img src="tutorial-images/hide-settings.png" alt="隐藏设置页" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>hide-settings.png</strong>
@@ -993,8 +987,8 @@
       <p>每个分类右侧都有「详细调整」。进入后按组列出该分类的全部部位，每组可单独设为隐藏或显示，覆盖外层分类开关。</p>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 16 / 9">
-          <img src="tutorial-images/hide-detail.png" alt="隐藏设置详细调整页" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+        <div class="shot-frame" style="--ratio: 1.06 / 1">
+          <img src="tutorial-images/hide-detail.png" alt="隐藏设置详细调整页" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>hide-detail.png</strong>
@@ -1041,8 +1035,8 @@
       <p class="lead">贴图从外部图床加载，因此插件提供域名白名单、不可信提示、玩家屏蔽，以及动图性能开关。全部入口在「游戏扩展设置 → 自定义贴图设置」。</p>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 16 / 9">
-          <img src="tutorial-images/settings-main.png" alt="SCA 扩展设置主页面" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+        <div class="shot-frame" style="--ratio: 2 / 1">
+          <img src="tutorial-images/settings-main.png" alt="SCA 扩展设置主页面" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>settings-main.png</strong>
@@ -1125,8 +1119,8 @@
       <p class="lead">配置可以复制成 JSON，在角色之间分享、备份，或从旧版本迁移。列表页底部三个按钮，分别对应导出、覆盖导入、追加导入。</p>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 5 / 2">
-          <img src="tutorial-images/import-export.png" alt="列表页底部导入导出按钮与提示" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+        <div class="shot-frame" style="--ratio: 4.7 / 1">
+          <img src="tutorial-images/import-export.png" alt="列表页底部导入导出按钮与提示" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>import-export.png</strong>
@@ -1166,8 +1160,8 @@
       <p class="lead">图床临时故障、请求超时或跨域失败时，图片缓存不会自己重试。聊天室右侧的悬浮球提供一个手动入口，能看清每张图卡在哪一步。</p>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 4 / 3">
-          <img src="tutorial-images/refresh-widget.png" alt="贴图刷新悬浮球与展开面板" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+        <div class="shot-frame portrait" style="--ratio: 0.9 / 1">
+          <img src="tutorial-images/refresh-widget.png" alt="贴图刷新悬浮球与展开面板" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>refresh-widget.png</strong>
@@ -1215,8 +1209,8 @@
       <p class="lead">「自定义贴贴」是独立的多人组队道具，不加载图片。它把同一房间最多 20 名玩家排成一组，共享位置、缩放和前后顺序，适合合影和摆造型。</p>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 16 / 9">
-          <img src="tutorial-images/tietie-panel.png" alt="自定义贴贴成员面板" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+        <div class="shot-frame portrait" style="--ratio: 0.94 / 1">
+          <img src="tutorial-images/tietie-panel.png" alt="自定义贴贴成员面板" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>tietie-panel.png</strong>
@@ -1251,8 +1245,8 @@
       </div>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 16 / 9">
-          <img src="tutorial-images/tietie-edit.png" alt="贴贴成员位置编辑页" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+        <div class="shot-frame" style="--ratio: 1.43 / 1">
+          <img src="tutorial-images/tietie-edit.png" alt="贴贴成员位置编辑页" loading="lazy" decoding="async" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>tietie-edit.png</strong>
@@ -1319,48 +1313,8 @@
     </section>
 
     <!-- 12 -->
-    <section class="doc-section" id="studio">
-      <div class="sec-head"><span class="sec-num">12</span><h2>贴图工坊</h2></div>
-      <p class="lead">游戏内面板只负责「把图片放到角色上」；真正要抠图、对齐 500×1000 画布、批量配 32 种姿势时，用独立的贴图工坊更快。</p>
-
-      <div class="grid-2">
-        <div class="card plain">
-          <h4>启动</h4>
-          <p>在项目目录运行 <code>npm run studio</code>，打开 <code>http://localhost:8081/</code>。页面是纯前端 ES 模块，不需要游戏客户端，也不能直接双击 HTML 打开。</p>
-        </div>
-        <div class="card plain">
-          <h4>能做什么</h4>
-          <p>裁剪、擦除、还原、魔棒、自动去背、液化（含袖子横向拉伸）；导入 BC 角色参考图 1:1 对齐；网格/中线/锚点/吸附；32 姿势矩阵；导出 v7 JSON。</p>
-        </div>
-      </div>
-
-      <figure class="shot">
-        <div class="shot-frame" style="--ratio: 16 / 9">
-          <img src="tutorial-images/studio.png" alt="SCA 贴图工坊界面" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
-          <div class="shot-placeholder">
-            <span class="shot-kicker">截图待补 · 可选</span>
-            <strong>studio.png</strong>
-            <p>打开贴图工坊，导入一张有透明背景的贴图和默认角色参考。截完整工作区：左侧原图与工具栏、中间 500×1000 画布、右侧位置/缩放/姿势矩阵、底部导出按钮。宽度建议 1600px 以上。</p>
-            <span class="shot-path">放入 docs/tutorial-images/studio.png</span>
-          </div>
-        </div>
-        <figcaption><strong>图 13</strong> · 贴图工坊：左边改图，中间对齐，右边配参数与姿势，最后导出 JSON。</figcaption>
-      </figure>
-
-      <h3>推荐流程</h3>
-      <ol class="steps">
-        <li>导入原图；需要精确对位时，再导入一张 500×1000 的游戏角色画布截图作为参考。</li>
-        <li>在左侧裁剪、擦除或魔棒去背；透明边缘的图不要重复自动去背，避免误删主体。</li>
-        <li>在右侧拖动/缩放/旋转，利用画布边缘、中线、网格吸附对齐。</li>
-        <li>设置 URL、别名、图层（Layer1–Layer18）和优先级；需要时在 32 姿势矩阵里加独立覆盖。</li>
-        <li>导出 PNG/WebP，上传到支持 CORS 的 HTTPS 图床；再生成/复制 SCA v7 JSON，导入游戏。</li>
-      </ol>
-      <p class="small">工坊预览复刻了游戏内的渲染公式与 500×1000 可视裁剪，但最终仍建议进游戏确认一次。</p>
-    </section>
-
-    <!-- 13 -->
     <section class="doc-section" id="faq">
-      <div class="sec-head"><span class="sec-num">13</span><h2>常见问题</h2></div>
+      <div class="sec-head"><span class="sec-num">12</span><h2>常见问题</h2></div>
       <p class="lead">按「症状 → 先查什么 → 怎么修」的顺序排查。</p>
 
       <div class="table-wrap">
@@ -1425,7 +1379,7 @@
             <tr>
               <td>背景移除把主体也删了</td>
               <td>容差过高，或背景与主体颜色接近</td>
-              <td>降低容差/羽化；复杂图改用贴图工坊魔棒手动抠图，上传透明 PNG。</td>
+              <td>降低容差/羽化；复杂图改用外部抠图工具处理，上传透明 PNG。</td>
             </tr>
           </tbody>
         </table>
