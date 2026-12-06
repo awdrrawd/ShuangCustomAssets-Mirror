@@ -365,6 +365,8 @@
 
   /* Screenshot placeholders */
   .shot { margin: 24px 0; }
+  .shot-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+  .shot-pair .shot { margin: 0; }
   .shot-frame {
     position: relative;
     aspect-ratio: var(--ratio, 16 / 9);
@@ -493,6 +495,7 @@
     .layout { padding: 18px 18px 64px; }
     .sidebar { margin: 0 -18px; padding-left: 12px; padding-right: 12px; }
     .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    .shot-pair { grid-template-columns: 1fr; }
     .ui-row { grid-template-columns: 1fr; gap: 4px; }
     .ui-row a { justify-self: start; }
     .doc-section { margin-bottom: 52px; }
@@ -577,7 +580,7 @@
     <!-- 01 -->
     <section class="doc-section" id="install">
       <div class="sec-head"><span class="sec-num">01</span><h2>安装与启用</h2></div>
-      <p class="lead">SCA 以「油猴脚本」或「书签」的方式加载，不修改游戏文件。安装后进入任意房间，物品栏里会出现专属道具。</p>
+      <p class="lead">SCA 以「油猴脚本」或「书签」的方式加载，不修改游戏文件。安装后先看登录页：出现 SCA 标识即加载成功；进入游戏后，物品栏里会出现专属道具。</p>
 
       <div class="grid-2">
         <div class="card">
@@ -595,12 +598,18 @@
       </div>
 
       <h3>确认安装成功</h3>
+      <p>以<strong>登录页能直接看到 SCA 标识</strong>为准，不需要打开控制台。</p>
       <ol class="steps">
-        <li>刷新 Bondage Club 页面，按 <kbd>F12</kbd> 打开控制台，应看到 <code>[ShuangAssets] … loaded</code> 字样。</li>
-        <li>打开任意角色的物品栏，在任意部位分类里找到并装备 <strong>「自定义贴图」</strong>。</li>
-        <li>切到「杂项」分类，可找到 <strong>「自定义贴贴」</strong>；两个道具互相独立。</li>
-        <li>点击已装备的道具，打开管理面板。第一次使用会先看到空白槽位。</li>
+        <li>打开或刷新 Bondage Club，停在登录页，先不要进入游戏。</li>
+        <li>登录角色身上会出现 SCA 的彩色标识：一个举着《叶霜的自定义贴图》看板的小人。看到它即表示插件已加载。<strong>首次加载或镜像回退时可能需要几秒</strong>，等标识出现再截图或进游戏。</li>
+        <li>登录后，在任意部位的物品栏里可找到并装备 <strong>「自定义贴图」</strong>；切到「杂项」分类，可找到 <strong>「自定义贴贴」</strong>。两个道具互相独立。</li>
+        <li>点击已装备的道具打开管理面板。第一次使用会先看到空白槽位。</li>
       </ol>
+
+      <div class="callout warn">
+        <strong class="label">登录页一直没有标识？</strong>
+        <p>先确认油猴里的 SCA 脚本处于启用状态；用书签加载的话，刷新后需要重新点一次书签。再检查网络能否访问 Cloudflare Pages / Netlify 等插件 CDN。仍然没有时，按 <kbd>F12</kbd> 看控制台是否有 <code>[ShuangAssets] … loaded</code> 或加载错误；日常判断以登录页标识为准即可。</p>
+      </div>
 
       <div class="callout info">
         <strong class="label">联机可见性</strong>
@@ -608,16 +617,27 @@
       </div>
 
       <figure class="shot">
-        <div class="shot-frame" style="--ratio: 16 / 9">
-          <img src="tutorial-images/install-items.png" alt="物品栏中的自定义贴图与自定义贴贴入口" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
-          <div class="shot-placeholder">
-            <span class="shot-kicker">截图待补</span>
-            <strong>install-items.png</strong>
-            <p>拍摄物品栏：同时露出「自定义贴图」道具图标和「杂项」里的「自定义贴贴」。最好让道具名称与图标都清晰可见，不需要打开面板。</p>
-            <span class="shot-path">放入 docs/tutorial-images/install-items.png</span>
+        <div class="shot-pair">
+          <div class="shot-frame" style="--ratio: 16 / 9">
+            <img src="tutorial-images/install-login.png" alt="Bondage Club 登录页上的 SCA 加载标识" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+            <div class="shot-placeholder">
+              <span class="shot-kicker">截图待补</span>
+              <strong>install-login.png</strong>
+              <p>刷新 BC 后停在登录页，等登录角色身上出现 SCA 标识（举着《叶霜的自定义贴图》看板的小人）再截图。保留登录角色和完整标识，不要只截 logo；能带一点登录界面背景更好。</p>
+              <span class="shot-path">放入 docs/tutorial-images/install-login.png</span>
+            </div>
+          </div>
+          <div class="shot-frame" style="--ratio: 16 / 9">
+            <img src="tutorial-images/install-items.png" alt="物品栏中的自定义贴图与自定义贴贴入口" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+            <div class="shot-placeholder">
+              <span class="shot-kicker">截图待补</span>
+              <strong>install-items.png</strong>
+              <p>拍摄物品栏：同时露出「自定义贴图」和「自定义贴贴」的道具图标与名称。不需要打开面板。</p>
+              <span class="shot-path">放入 docs/tutorial-images/install-items.png</span>
+            </div>
           </div>
         </div>
-        <figcaption><strong>图 1</strong> · 安装成功后的两个入口：任意部位的「自定义贴图」，以及杂项里的「自定义贴贴」。</figcaption>
+        <figcaption><strong>图 1</strong> · 左：登录页出现 SCA 标识即加载成功。右：登录后物品栏里的两个道具入口。</figcaption>
       </figure>
     </section>
 
