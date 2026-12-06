@@ -1,0 +1,1498 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="ShuangCustomAssets（SCA）霜自定义道具中文使用手册：安装、贴图管理、编辑面板、姿势配置、隐藏设置、安全白名单、导入导出、贴图刷新与自定义贴贴。">
+<title>SCA 使用手册 · 霜自定义道具</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f4ef;
+    --surface: #fffdf9;
+    --surface-2: #efebe3;
+    --surface-3: #e8e2d7;
+    --text: #242833;
+    --muted: #6f7480;
+    --border: #e1dbcf;
+    --border-strong: #cfc6b6;
+    --accent: #7c3aed;
+    --accent-2: #db2777;
+    --accent-soft: #f3e8ff;
+    --green: #157347;
+    --green-soft: #ecfdf3;
+    --amber: #a85a00;
+    --amber-soft: #fff7e6;
+    --red: #b42318;
+    --red-soft: #fef3f2;
+    --blue: #1d4ed8;
+    --blue-soft: #eff6ff;
+    --shot-bg: #141821;
+    --shadow: 0 1px 2px rgba(36, 40, 51, .04), 0 18px 42px -26px rgba(36, 40, 51, .3);
+    --radius: 16px;
+    --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+    --sans: "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121317;
+      --surface: #1a1c22;
+      --surface-2: #22252d;
+      --surface-3: #2b2f39;
+      --text: #ece9e3;
+      --muted: #a5a9b4;
+      --border: #30343d;
+      --border-strong: #454b57;
+      --accent: #b794ff;
+      --accent-2: #ff7ab0;
+      --accent-soft: #2a1f3d;
+      --green: #6ee7a8;
+      --green-soft: #15271f;
+      --amber: #f5c26b;
+      --amber-soft: #2b2216;
+      --red: #ff9b91;
+      --red-soft: #2d1919;
+      --blue: #9ab8ff;
+      --blue-soft: #171f33;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 22px 48px -30px rgba(0, 0, 0, .8);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: var(--accent); color: #fff; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:hover { color: var(--accent-2); }
+  code, kbd { font-family: var(--mono); font-size: .9em; }
+  code {
+    padding: .12em .38em;
+    border-radius: 6px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  kbd {
+    display: inline-block;
+    min-width: 1.6em;
+    padding: .12em .42em;
+    border: 1px solid var(--border-strong);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    background: var(--surface);
+    text-align: center;
+    line-height: 1.35;
+  }
+  .skip {
+    position: fixed; left: 12px; top: -80px; z-index: 100;
+    padding: 10px 16px; border-radius: 8px;
+    background: var(--accent); color: #fff; text-decoration: none;
+    transition: top .15s ease;
+  }
+  .skip:focus { top: 12px; }
+
+  /* Hero */
+  .hero {
+    position: relative;
+    overflow: hidden;
+    padding: 72px 24px 64px;
+    color: #fbf8f3;
+    background:
+      radial-gradient(900px 480px at 12% -10%, rgba(219, 39, 119, .34), transparent 62%),
+      radial-gradient(760px 480px at 88% 8%, rgba(124, 58, 237, .5), transparent 62%),
+      linear-gradient(135deg, #16121f 0%, #211430 46%, #33163f 100%);
+  }
+  .hero::after {
+    content: "";
+    position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: linear-gradient(to bottom, rgba(0,0,0,.8), transparent 78%);
+    pointer-events: none;
+  }
+  .hero-inner {
+    position: relative; z-index: 1;
+    max-width: 1160px; margin: 0 auto;
+    display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(260px, .55fr);
+    gap: 56px; align-items: center;
+  }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 12px;
+    border: 1px solid rgba(255,255,255,.2);
+    border-radius: 999px;
+    background: rgba(255,255,255,.07);
+    color: #e9ddff;
+    font-size: 12px; font-weight: 700; letter-spacing: .16em;
+  }
+  .eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #f472b6; box-shadow: 0 0 12px #f472b6; }
+  .hero h1 {
+    margin: 20px 0 14px;
+    font-size: clamp(38px, 5.6vw, 64px);
+    line-height: 1.04;
+    letter-spacing: -.045em;
+    font-weight: 800;
+  }
+  .hero h1 span {
+    display: block;
+    background: linear-gradient(92deg, #f9a8d4, #c4b5fd 58%, #93c5fd);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+  }
+  .hero p {
+    margin: 0;
+    max-width: 640px;
+    color: rgba(251,248,243,.76);
+    font-size: 17px; line-height: 1.9;
+  }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 46px; padding: 10px 20px;
+    border: 1px solid transparent; border-radius: 999px;
+    font-size: 14px; font-weight: 700; text-decoration: none;
+    transition: transform .15s ease, background .15s ease, border-color .15s ease;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn-primary { background: #f9a8d4; color: #2a1020; }
+  .btn-primary:hover { background: #fbcfe8; color: #2a1020; }
+  .btn-ghost { border-color: rgba(255,255,255,.24); background: rgba(255,255,255,.06); color: #fff; }
+  .btn-ghost:hover { background: rgba(255,255,255,.12); color: #fff; }
+  .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+  .chip {
+    padding: 5px 10px;
+    border: 1px solid rgba(255,255,255,.15);
+    border-radius: 8px;
+    background: rgba(255,255,255,.06);
+    color: rgba(255,255,255,.8);
+    font-size: 12px; letter-spacing: .02em;
+  }
+  .hero-art {
+    padding: 22px;
+    border: 1px solid rgba(255,255,255,.16);
+    border-radius: 26px;
+    background: rgba(255,255,255,.06);
+    box-shadow: 0 30px 80px -34px rgba(0,0,0,.7);
+    backdrop-filter: blur(10px);
+  }
+  .hero-art img { display: block; width: 100%; max-width: 230px; height: auto; margin: 0 auto; filter: drop-shadow(0 12px 24px rgba(0,0,0,.3)); }
+  .hero-art .divider { height: 1px; margin: 18px 0; background: rgba(255,255,255,.14); }
+  .hero-art .art-row { display: flex; align-items: center; gap: 14px; }
+  .hero-art .art-row img { width: 74px; max-width: 74px; margin: 0; }
+  .hero-art .art-row p { margin: 0; font-size: 13px; line-height: 1.55; color: rgba(255,255,255,.72); }
+  .hero-art .art-row strong { display: block; color: #fff; font-size: 14px; }
+
+  /* Layout */
+  .layout {
+    max-width: 1160px; margin: 0 auto;
+    display: grid; grid-template-columns: 232px minmax(0, 1fr);
+    gap: 52px; align-items: start;
+    padding: 42px 24px 96px;
+  }
+  .sidebar {
+    position: sticky; top: 22px;
+    min-width: 0;
+    max-height: calc(100vh - 44px);
+    overflow-y: auto;
+    padding-right: 4px;
+    scrollbar-width: thin;
+  }
+  .toc-title {
+    margin: 0 0 10px 12px;
+    color: var(--muted);
+    font-size: 11px; font-weight: 800; letter-spacing: .16em;
+  }
+  .toc { margin: 0; padding: 0; list-style: none; }
+  .toc a {
+    display: block;
+    padding: 7px 12px;
+    border-left: 2px solid transparent;
+    border-radius: 0 8px 8px 0;
+    color: var(--muted);
+    font-size: 13.5px;
+    line-height: 1.45;
+    text-decoration: none;
+    transition: color .12s ease, background .12s ease, border-color .12s ease;
+  }
+  .toc a:hover { color: var(--text); background: var(--surface-2); }
+  .toc a.active { border-left-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .toc .toc-sub { padding-left: 24px; font-size: 12.5px; }
+  .sidebar-note {
+    margin: 18px 0 0;
+    padding: 12px;
+    border: 1px dashed var(--border-strong);
+    border-radius: 10px;
+    color: var(--muted);
+    font-size: 12px; line-height: 1.65;
+  }
+  main { min-width: 0; max-width: 900px; }
+
+  /* Sections */
+  .doc-section { scroll-margin-top: 22px; margin-bottom: 68px; }
+  .doc-section:last-child { margin-bottom: 0; }
+  .sec-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 10px; }
+  .sec-num {
+    flex: 0 0 auto;
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .12em;
+    padding-top: 5px;
+  }
+  h2 {
+    margin: 0;
+    font-size: clamp(24px, 3.2vw, 34px);
+    line-height: 1.2;
+    letter-spacing: -.025em;
+  }
+  h3 {
+    margin: 34px 0 10px;
+    font-size: 19px;
+    line-height: 1.4;
+    letter-spacing: -.01em;
+  }
+  h4 { margin: 0 0 6px; font-size: 15px; line-height: 1.5; }
+  p { margin: 10px 0; }
+  .lead { color: var(--muted); font-size: 16.5px; line-height: 1.9; }
+  .small { color: var(--muted); font-size: 13px; }
+  .muted { color: var(--muted); }
+  .nowrap { white-space: nowrap; }
+  .accent { color: var(--accent); }
+  .accent-2 { color: var(--accent-2); }
+
+  /* Cards */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .card {
+    padding: 18px 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .card p { margin: 6px 0 0; color: var(--muted); font-size: 14px; line-height: 1.75; }
+  .card .card-kicker {
+    display: block; margin-bottom: 6px;
+    color: var(--accent); font-family: var(--mono);
+    font-size: 11px; font-weight: 700; letter-spacing: .1em;
+  }
+  .card.plain { box-shadow: none; }
+  .feature-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  .feature-list li { position: relative; padding-left: 24px; color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .feature-list li::before {
+    content: ""; position: absolute; left: 3px; top: .62em;
+    width: 7px; height: 7px; border-radius: 2px;
+    background: var(--accent); transform: rotate(45deg);
+  }
+  .feature-list strong { color: var(--text); }
+
+  /* Callouts */
+  .callout {
+    margin: 18px 0;
+    padding: 14px 16px 14px 18px;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--muted);
+    border-radius: 10px;
+    background: var(--surface);
+    font-size: 14px;
+    line-height: 1.78;
+  }
+  .callout p { margin: 4px 0 0; }
+  .callout strong.label { display: inline-block; margin-bottom: 2px; font-size: 13px; letter-spacing: .02em; }
+  .callout.tip { border-left-color: var(--green); background: var(--green-soft); }
+  .callout.tip strong.label { color: var(--green); }
+  .callout.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+  .callout.warn strong.label { color: var(--amber); }
+  .callout.danger { border-left-color: var(--red); background: var(--red-soft); }
+  .callout.danger strong.label { color: var(--red); }
+  .callout.info { border-left-color: var(--blue); background: var(--blue-soft); }
+  .callout.info strong.label { color: var(--blue); }
+
+  /* Steps */
+  .steps { margin: 18px 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 10px; }
+  .steps li {
+    position: relative;
+    padding: 15px 18px 15px 58px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    font-size: 14.5px;
+    line-height: 1.75;
+  }
+  .steps li::before {
+    counter-increment: step; content: counter(step);
+    position: absolute; left: 16px; top: 14px;
+    display: grid; place-items: center;
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent);
+    font-family: var(--mono); font-size: 12px; font-weight: 800;
+  }
+  .steps strong { color: var(--text); }
+
+  /* Tables */
+  .table-wrap { margin: 16px 0; overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.65; }
+  th, td { padding: 10px 13px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { background: var(--surface-2); color: var(--text); font-size: 12.5px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td code { white-space: nowrap; }
+  .table-compact th, .table-compact td { padding: 8px 11px; }
+
+  /* UI map */
+  .ui-map { display: grid; gap: 10px; margin: 18px 0; }
+  .ui-row {
+    display: grid; grid-template-columns: 210px minmax(0, 1fr) auto;
+    gap: 14px; align-items: center;
+    padding: 12px 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    font-size: 14px;
+  }
+  .ui-row .ui-entry { color: var(--text); font-weight: 700; }
+  .ui-row .ui-what { color: var(--muted); }
+  .ui-row a { font-size: 12.5px; white-space: nowrap; }
+
+  /* Screenshot placeholders */
+  .shot { margin: 24px 0; }
+  .shot-frame {
+    position: relative;
+    aspect-ratio: var(--ratio, 16 / 9);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--shot-bg);
+  }
+  .shot-frame img {
+    position: absolute; inset: 0; z-index: 2;
+    width: 100%; height: 100%;
+    object-fit: contain;
+    background: var(--shot-bg);
+    cursor: zoom-in;
+  }
+  .shot-frame img[hidden] { display: none; }
+  .shot-placeholder {
+    position: absolute; inset: 10px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 7px; padding: 18px;
+    border: 1px dashed var(--border-strong);
+    border-radius: 9px;
+    background:
+      repeating-linear-gradient(135deg, transparent 0 13px, rgba(124, 58, 237, .035) 13px 26px),
+      var(--surface-2);
+    text-align: center;
+  }
+  .shot-frame.loaded .shot-placeholder { display: none; }
+  .shot-kicker {
+    color: var(--accent);
+    font-family: var(--mono); font-size: 11px; font-weight: 800;
+    letter-spacing: .12em;
+  }
+  .shot-placeholder strong { font-family: var(--mono); font-size: 15px; color: var(--text); word-break: break-all; }
+  .shot-placeholder p { margin: 0; max-width: 620px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+  .shot-placeholder .shot-path { margin-top: 2px; color: var(--muted); font-size: 11.5px; opacity: .78; }
+  figcaption { margin-top: 8px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+  figcaption strong { color: var(--text); }
+
+  /* Misc */
+  .pill-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0 0; }
+  .pill {
+    display: inline-block;
+    padding: 3px 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .kbd-inline { white-space: nowrap; }
+  .divider { height: 1px; margin: 36px 0; border: 0; background: var(--border); }
+  .hero-note {
+    max-width: 1160px; margin: 26px auto 0;
+    padding: 0 24px;
+    color: var(--muted); font-size: 12.5px;
+  }
+  .footer {
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .footer-inner {
+    max-width: 1160px; margin: 0 auto;
+    padding: 32px 24px 42px;
+    display: flex; flex-wrap: wrap; gap: 18px 32px; align-items: flex-start; justify-content: space-between;
+    color: var(--muted); font-size: 13px;
+  }
+  .footer-inner p { margin: 0; max-width: 640px; line-height: 1.8; }
+  .footer-links { display: flex; flex-wrap: wrap; gap: 14px; }
+  .footer-links a { color: var(--muted); }
+  .footer-links a:hover { color: var(--accent); }
+
+  /* Lightbox */
+  dialog#lightbox {
+    width: min(94vw, 1500px); max-width: none; max-height: 92vh;
+    padding: 0; border: 1px solid var(--border-strong); border-radius: 14px;
+    background: #0b0d12; color: #fff; box-shadow: 0 30px 100px rgba(0,0,0,.65);
+  }
+  dialog#lightbox::backdrop { background: rgba(6, 8, 12, .82); backdrop-filter: blur(4px); }
+  dialog#lightbox img { display: block; width: 100%; max-height: 84vh; object-fit: contain; }
+  dialog#lightbox form { position: absolute; top: 8px; right: 8px; }
+  dialog#lightbox button {
+    width: 38px; height: 38px; border: 0; border-radius: 50%;
+    background: rgba(255,255,255,.14); color: #fff;
+    font-size: 20px; line-height: 1; cursor: pointer;
+  }
+  dialog#lightbox button:hover { background: rgba(255,255,255,.24); }
+
+  @media (max-width: 1020px) {
+    .hero-inner { grid-template-columns: 1fr; gap: 34px; }
+    .hero-art { display: flex; align-items: center; gap: 20px; max-width: 520px; }
+    .hero-art .logo-main { width: 120px; max-width: 120px; }
+    .hero-art .divider { width: 1px; height: 92px; margin: 0; }
+    .layout { grid-template-columns: minmax(0, 1fr); gap: 18px; padding-top: 20px; }
+    .sidebar {
+      top: 0; z-index: 20;
+      width: 100%;
+      max-width: 100vw;
+      max-height: none; overflow: visible;
+      margin: 0 -24px; padding: 8px 16px 6px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      background: color-mix(in srgb, var(--bg) 92%, transparent);
+      backdrop-filter: blur(10px);
+    }
+    .toc-title, .sidebar-note { display: none; }
+    .toc { display: flex; gap: 5px; width: 100%; max-width: 100%; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+    .toc::-webkit-scrollbar { display: none; }
+    .toc a {
+      flex: 0 0 auto;
+      padding: 5px 10px;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      font-size: 12.5px;
+      white-space: nowrap;
+    }
+    .toc a.active { border-color: var(--border); background: var(--accent-soft); }
+    main { max-width: none; }
+  }
+  @media (max-width: 720px) {
+    body { font-size: 15px; }
+    .hero { padding: 50px 18px 44px; }
+    .hero h1 { font-size: clamp(34px, 11vw, 46px); }
+    .hero p { font-size: 15.5px; }
+    .hero-art { display: none; }
+    .layout { padding: 18px 18px 64px; }
+    .sidebar { margin: 0 -18px; padding-left: 12px; padding-right: 12px; }
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    .ui-row { grid-template-columns: 1fr; gap: 4px; }
+    .ui-row a { justify-self: start; }
+    .doc-section { margin-bottom: 52px; }
+    h3 { margin-top: 28px; }
+    .shot-frame { aspect-ratio: 4 / 3; }
+    .shot-placeholder { padding: 12px; }
+    .shot-placeholder p { font-size: 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; }
+  }
+  @media print {
+    .hero { background: #fff; color: #000; padding: 24px; }
+    .hero-art, .hero::after, .sidebar, .footer-links { display: none; }
+    .layout { display: block; max-width: none; padding: 20px; }
+    .doc-section { break-inside: avoid; }
+    .shot-frame { aspect-ratio: auto; min-height: 120px; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+
+<header class="hero">
+  <div class="hero-inner">
+    <div>
+      <span class="eyebrow">SCA · SHUANGCUSTOMASSETS</span>
+      <h1>霜自定义道具<span>使用手册</span></h1>
+      <p>用图床链接给 Bondage Club 角色加上任意贴图：最多 18 个图层、逐姿势独立参数、隐藏原身体与服饰，还有最多 20 人的「自定义贴贴」合影站位。本页按实际操作顺序，把道具界面、按钮和常见问题一次讲清。</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#install">开始安装</a>
+        <a class="btn btn-ghost" href="#quickstart">三分钟上手</a>
+        <a class="btn btn-ghost" href="#ui-map">界面导览</a>
+      </div>
+      <div class="hero-meta">
+        <span class="chip">18 个贴图图层</span>
+        <span class="chip">8 个隐藏分类</span>
+        <span class="chip">32 种姿势组合</span>
+        <span class="chip">20 人贴贴</span>
+        <span class="chip">GIF / APNG / WebP</span>
+        <span class="chip">中 · EN · DE · FR · RU · UA · TW</span>
+      </div>
+    </div>
+    <aside class="hero-art" aria-label="SCA 道具图标">
+      <img class="logo-main" src="../assets/SCA_logo.png" alt="自定义贴图道具图标">
+      <div class="divider"></div>
+      <div class="art-row">
+        <img src="../assets/SCA_tietie_logo.png" alt="自定义贴贴道具图标">
+        <p><strong>自定义贴图 + 自定义贴贴</strong>两个独立道具。贴图负责画面，贴贴负责多人站位。</p>
+      </div>
+    </aside>
+  </div>
+</header>
+<p class="hero-note">页面中的虚线框是待补截图位。每处都标了文件名、建议画面和存放路径；截图放进 <code>docs/tutorial-images/</code> 后，刷新本页即可自动显示，无需改 HTML。</p>
+
+<div class="layout">
+  <aside class="sidebar" aria-label="目录">
+    <p class="toc-title">目录</p>
+    <nav>
+      <ul class="toc">
+        <li><a href="#install">安装与启用</a></li>
+        <li><a href="#quickstart">三分钟上手</a></li>
+        <li><a href="#ui-map">界面导览</a></li>
+        <li><a href="#list">贴图管理列表</a></li>
+        <li><a href="#edit">编辑面板</a></li>
+        <li><a href="#pose">姿势独立配置</a></li>
+        <li><a href="#hide">隐藏设置</a></li>
+        <li><a href="#security">安全与动图</a></li>
+        <li><a href="#io">导入导出与备份</a></li>
+        <li><a href="#refresh">贴图刷新悬浮球</a></li>
+        <li><a href="#tietie">自定义贴贴</a></li>
+        <li><a href="#studio">贴图工坊</a></li>
+        <li><a href="#faq">常见问题</a></li>
+      </ul>
+    </nav>
+    <p class="sidebar-note">游戏内也有内置教程：贴图管理页右上角的 <strong>?</strong> 按钮。本页适合第一次安装、需要截图对照，或想系统了解全部功能时阅读。</p>
+  </aside>
+
+  <main id="main">
+
+    <!-- 01 -->
+    <section class="doc-section" id="install">
+      <div class="sec-head"><span class="sec-num">01</span><h2>安装与启用</h2></div>
+      <p class="lead">SCA 以「油猴脚本」或「书签」的方式加载，不修改游戏文件。安装后进入任意房间，物品栏里会出现专属道具。</p>
+
+      <div class="grid-2">
+        <div class="card">
+          <span class="card-kicker">推荐</span>
+          <h4>Tampermonkey 油猴安装</h4>
+          <p>浏览器先安装 Tampermonkey，再打开 <code>loader.user.js</code>。脚本管理器会弹出安装页，点「安装」后刷新游戏。</p>
+          <p><a href="https://shuang-custom-assets.pages.dev/loader.user.js">打开 loader.user.js</a> · <a href="https://shuang-custom-assets.netlify.app/loader.user.js">备用线路</a></p>
+        </div>
+        <div class="card">
+          <span class="card-kicker">无需油猴</span>
+          <h4>书签加载 Bookmarklet</h4>
+          <p>把 <code>javascript:</code> 书签拖到书签栏，在 BC 页面点一下即可注入插件。适合临时设备；<strong>刷新页面后要再点一次</strong>。</p>
+          <p><a href="https://shuang-custom-assets.pages.dev/bookmarklet.html">打开书签安装页</a></p>
+        </div>
+      </div>
+
+      <h3>确认安装成功</h3>
+      <ol class="steps">
+        <li>刷新 Bondage Club 页面，按 <kbd>F12</kbd> 打开控制台，应看到 <code>[ShuangAssets] … loaded</code> 字样。</li>
+        <li>打开任意角色的物品栏，在任意部位分类里找到并装备 <strong>「自定义贴图」</strong>。</li>
+        <li>切到「杂项」分类，可找到 <strong>「自定义贴贴」</strong>；两个道具互相独立。</li>
+        <li>点击已装备的道具，打开管理面板。第一次使用会先看到空白槽位。</li>
+      </ol>
+
+      <div class="callout info">
+        <strong class="label">联机可见性</strong>
+        <p>只有同样安装 SCA 的玩家，才能在物品列表里看到并操作你的贴图道具。未安装者的客户端无法识别这些自定义属性，因此插件会主动隐藏相关入口，避免道具被误穿、误删。</p>
+      </div>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 16 / 9">
+          <img src="tutorial-images/install-items.png" alt="物品栏中的自定义贴图与自定义贴贴入口" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>install-items.png</strong>
+            <p>拍摄物品栏：同时露出「自定义贴图」道具图标和「杂项」里的「自定义贴贴」。最好让道具名称与图标都清晰可见，不需要打开面板。</p>
+            <span class="shot-path">放入 docs/tutorial-images/install-items.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 1</strong> · 安装成功后的两个入口：任意部位的「自定义贴图」，以及杂项里的「自定义贴贴」。</figcaption>
+      </figure>
+    </section>
+
+    <!-- 02 -->
+    <section class="doc-section" id="quickstart">
+      <div class="sec-head"><span class="sec-num">02</span><h2>三分钟上手</h2></div>
+      <p class="lead">第一次做贴图，先跑通最小流程：一张图、一个图层、保存并让别人看到。</p>
+
+      <ol class="steps">
+        <li><strong>装备道具。</strong>在任意部位装备「自定义贴图」，点击道具打开「贴图管理」。</li>
+        <li><strong>添加图层。</strong>点击空槽位的「添加」，在「贴图」输入框粘贴图片网址。地址必须是 <code>https://</code>，图床要允许跨域（CORS）。</li>
+        <li><strong>信任域名。</strong>如果使用白名单模式，网址右侧会出现红色「信任」按钮。点它，阅读风险提示后确认添加。</li>
+        <li><strong>调整位置。</strong>点「移动」后在左侧角色预览里拖动，或用 X/Y 偏移、缩放、旋转精确微调。所有修改都会实时预览。</li>
+        <li><strong>保存图层。</strong>点右上角勾号「确认」回到列表；此时只写进本地道具属性，还没有同步给别人。</li>
+        <li><strong>同步服务器。</strong>在列表页点右上角勾号「确认并退出」。角色刷新后，房间里其他装了 SCA 的玩家就能看到贴图。</li>
+      </ol>
+
+      <div class="callout tip">
+        <strong class="label">先做对，再做美</strong>
+        <p>先用一张纯色或带透明背景的 PNG 验证位置，再换正式图。图片不显示时，优先检查三件事：<strong>https</strong>、<strong>CORS</strong>、<strong>域名是否被信任</strong>。三项都通过后，再排查图片尺寸与格式。</p>
+      </div>
+
+      <h3>最小配置检查表</h3>
+      <div class="table-wrap">
+        <table class="table-compact">
+          <thead><tr><th>检查项</th><th>正确状态</th><th>在哪里看</th></tr></thead>
+          <tbody>
+            <tr><td>图片地址</td><td>以 <code>https://</code> 开头，直接指向图片文件</td><td>编辑面板「贴图」输入框</td></tr>
+            <tr><td>域名</td><td>白名单模式下已加入可信域名，或右上角有「信任」可点</td><td>编辑面板 URL 行；设置 → 域名白名单管理</td></tr>
+            <tr><td>图层可见</td><td>列表行的开关为绿色「显示」</td><td>贴图管理列表</td></tr>
+            <tr><td>已同步</td><td>点过「确认并退出」，角色刷新</td><td>列表页右上角勾号</td></tr>
+            <tr><td>遮挡</td><td>必要时隐藏原身体/服饰，或调高图层优先级</td><td>隐藏设置；编辑面板「图层优先级」</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 03 -->
+    <section class="doc-section" id="ui-map">
+      <div class="sec-head"><span class="sec-num">03</span><h2>界面导览</h2></div>
+      <p class="lead">SCA 的入口分散在物品栏、扩展设置和聊天室三个位置。先认清「从哪里进、进去能做什么」，后面的章节就不会迷路。</p>
+
+      <div class="ui-map">
+        <div class="ui-row">
+          <span class="ui-entry">物品栏 → 任意部位 → 自定义贴图</span>
+          <span class="ui-what">点击道具打开「贴图管理」：图层列表、隐藏设置、教程、导入导出、确认同步。</span>
+          <a href="#list">看列表页</a>
+        </div>
+        <div class="ui-row">
+          <span class="ui-entry">贴图管理 → 点击图层</span>
+          <span class="ui-what">进入「编辑图层」：URL、偏移、缩放、旋转、透明度、优先级、镜射、背景移除、姿势栏。</span>
+          <a href="#edit">看编辑面板</a>
+        </div>
+        <div class="ui-row">
+          <span class="ui-entry">贴图管理 → 右上角「隐藏设置」</span>
+          <span class="ui-what">8 个部位分类开关、贴图异常保护、逐组「详细调整」。</span>
+          <a href="#hide">看隐藏设置</a>
+        </div>
+        <div class="ui-row">
+          <span class="ui-entry">游戏扩展设置 → 自定义贴图设置</span>
+          <span class="ui-what">主控制、显示管理、图片控制、缓存管理：白名单、动图、背景移除容差、备份。</span>
+          <a href="#security">看设置页</a>
+        </div>
+        <div class="ui-row">
+          <span class="ui-entry">聊天室右侧边缘 → 圆形悬浮球</span>
+          <span class="ui-what">查看房间内每张贴图的加载状态，单张或批量重试，隐藏/恢复悬浮球。</span>
+          <a href="#refresh">看悬浮球</a>
+        </div>
+        <div class="ui-row">
+          <span class="ui-entry">物品栏 → 杂项 → 自定义贴贴</span>
+          <span class="ui-what">创建/加入最多 20 人的组，拉人、带队、逐人调整位置与顺序。</span>
+          <a href="#tietie">看贴贴面板</a>
+        </div>
+        <div class="ui-row">
+          <span class="ui-entry">浏览器本地 → 贴图工坊</span>
+          <span class="ui-what">独立网页工具：抠图、液化、500×1000 对齐、32 姿势矩阵、导出 v7 JSON。</span>
+          <a href="#studio">看贴图工坊</a>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <strong class="label">两套「保存」不要混淆</strong>
+        <p><strong>图层级确认</strong>只把当前图层的参数写回本地道具；<strong>列表页「确认并退出」</strong>才把整份道具属性同步到服务器。姿势独立配置、隐藏详细调整也有各自的「确认」；看到「确认并同步」时，点下去才会广播给别人。</p>
+      </div>
+    </section>
+
+    <!-- 04 -->
+    <section class="doc-section" id="list">
+      <div class="sec-head"><span class="sec-num">04</span><h2>贴图管理列表</h2></div>
+      <p class="lead">一个道具固定 18 个图层槽位，每页 6 个，共 3 页。槽位是固定的，删除中间图层不会让后面的图层前移。</p>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 16 / 9">
+          <img src="tutorial-images/list-overview.png" alt="贴图管理列表页总览" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>list-overview.png</strong>
+            <p>打开任意角色的「自定义贴图」道具，停在贴图管理页。至少放 3 个图层，其中一层用未信任域名，让「信任」按钮出现；保留右侧整列图标（确认、教程、隐藏、删除、翻页）和底部三个导入导出按钮。截整个道具对话框，包含左侧角色预览。</p>
+            <span class="shot-path">放入 docs/tutorial-images/list-overview.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 2</strong> · 贴图管理页：左侧角色预览，中间槽位列表，右侧图标操作，底部导入导出。</figcaption>
+      </figure>
+
+      <h3>一行槽位里有什么</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>位置</th><th>内容</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr><td>最左</td><td>槽位编号 <code>01</code>–<code>18</code></td><td>仅标识，跨页连续</td></tr>
+            <tr><td>中间长条</td><td>图层别名；没有别名时显示图片 URL；空槽显示「空槽位」</td><td>点击可修改别名，留空清除别名；空槽位点击等于「添加」</td></tr>
+            <tr><td>操作列</td><td>显示/隐藏、编辑、信任或预览</td><td>空槽位只有「添加」；已用槽位按顺序显示</td></tr>
+            <tr><td>预览图标</td><td>已信任时是放大镜；加载失败时变成警告图标</td><td>悬停放大镜可看当前姿势的实际缩图；警告图标悬停看失败原因</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout tip">
+        <strong class="label">槽位顺序不等于渲染顺序</strong>
+        <p>槽位决定你编辑和管理的次序；真正覆盖在角色前面的层级由编辑面板里的「图层优先级」决定。两者可以完全不同。</p>
+      </div>
+
+      <h3>右侧图标与底部按钮</h3>
+      <div class="grid-2">
+        <div class="card plain">
+          <h4>右上角 / 右侧</h4>
+          <ul class="feature-list">
+            <li><strong>勾号</strong>：确认并退出。保存整份道具并同步服务器，然后关闭对话框。</li>
+            <li><strong>问号</strong>：打开游戏内置教程。第一次使用建议看一遍。</li>
+            <li><strong>人体图标</strong>：进入隐藏设置。</li>
+            <li><strong>垃圾桶</strong>：切换批量删除模式。开启后只显示「删除」，逐个点即可快速清理；再点一次退出。</li>
+            <li><strong>下箭头</strong>：翻到下一页，3 页循环。</li>
+          </ul>
+        </div>
+        <div class="card plain">
+          <h4>底部</h4>
+          <ul class="feature-list">
+            <li><strong>导出配置</strong>：把当前 18 层与隐藏开关复制为 JSON；剪贴板不可用时自动下载文件。</li>
+            <li><strong>覆盖导入</strong>：用剪贴板 JSON 替换当前全部图层与隐藏开关。</li>
+            <li><strong>追加导入</strong>：优先填进空槽位，再追加到末尾；超过 18 层会整体中止，不会写一半。</li>
+          </ul>
+        </div>
+      </div>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 5 / 3">
+          <img src="tutorial-images/list-slot-actions.png" alt="槽位行操作按钮特写" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>list-slot-actions.png</strong>
+            <p>放大截 2–3 行槽位，能看清别名/URL、绿色「显示」、编辑、红色「信任」或放大镜。最好一行是正常图片、一行是未信任域名、一行留空槽位，方便读者对照。</p>
+            <span class="shot-path">放入 docs/tutorial-images/list-slot-actions.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 3</strong> · 槽位行的四种典型状态：空槽、正常、未信任、加载失败。</figcaption>
+      </figure>
+
+      <h3>别名、删除与锁定</h3>
+      <ul>
+        <li><strong>别名</strong>只影响列表显示，不改变图片地址；适合把长 URL 改成「外套」「尾巴」这类短名。</li>
+        <li><strong>删除</strong>会保留中间空位，后续槽位和优先级不变；该槽位的优先级记录会一并清除。</li>
+        <li><strong>上锁</strong>的道具在无解锁权限时，不能用列表按钮修改或删除；先解锁再编辑。</li>
+        <li><strong>旧配置超过 18 层</strong>时会保留原始数据，但只显示和渲染前 18 层，不会自动截断回写服务器。</li>
+      </ul>
+    </section>
+
+    <!-- 05 -->
+    <section class="doc-section" id="edit">
+      <div class="sec-head"><span class="sec-num">05</span><h2>编辑面板</h2></div>
+      <p class="lead">点击任一图层的「编辑」进入。左侧是角色预览，右侧是参数；所有修改先在本机实时预览，点右上角勾号「确认」才写回列表。</p>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 16 / 9">
+          <img src="tutorial-images/edit-panel.png" alt="编辑图层面板" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>edit-panel.png</strong>
+            <p>进入一个已有贴图的图层编辑页。要露出：贴图 URL 与「信任」、移动/拖移/任意变形三个按钮、X/Y 偏移、缩放 X/Y、旋转、不透明度、图层优先级、镜射、背景移除、底部「视角 / 生效 / 批量配置」栏，以及右上角确认与删除。左侧角色身上最好能明显看到贴图。</p>
+            <span class="shot-path">放入 docs/tutorial-images/edit-panel.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 4</strong> · 编辑面板。参数很多，实际常用的只有 URL、位置、缩放、旋转和优先级。</figcaption>
+      </figure>
+
+      <h3>参数速查</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>控件</th><th>作用</th><th>操作要点</th></tr></thead>
+          <tbody>
+            <tr><td>贴图 URL</td><td>图片地址</td><td>必须是 <code>https://</code>；输入后自动预加载。未信任域名会在右侧出现「信任」。</td></tr>
+            <tr><td>移动</td><td>按鼠标位移直接拖动贴图</td><td>点成绿色后，在左侧预览按住拖动；X/Y 偏移实时更新。适合粗定位。</td></tr>
+            <tr><td>拖移</td><td>按像素拖动缩放</td><td>每像素约 0.5%；配合「等比」可同时缩放 X/Y，也可分别调。</td></tr>
+            <tr><td>任意变形</td><td>围绕中心缩放/旋转 + 平移</td><td>实验功能，带选框手柄；与「移动」「拖移」互斥。若图层原本是零/极小尺寸，启用时会先恢复到可见大小，避免选框看不见。</td></tr>
+            <tr><td>X 偏移 / Y 偏移</td><td>相对基准点的位移</td><td><code>[-]</code>/<code>[+]</code> 可点击、长按加速，也支持滚轮和直接输入。</td></tr>
+            <tr><td>缩放 X% / Y%</td><td>贴图尺寸百分比</td><td>100% 为原图尺寸；「等比」开启时改 X 会同步 Y。</td></tr>
+            <tr><td>旋转</td><td>角度，-360°–360°</td><td>正数顺时针。数值框 + 滑桿；长按步进会加速。</td></tr>
+            <tr><td>不透明度%</td><td>0–100</td><td>0 完全透明，100 完全不透明；滑桿与数值双向同步。</td></tr>
+            <tr><td>图层优先级</td><td>-99–99</td><td>越大越靠前；与 BC 原生 Layering 同步。独立于槽位编号。</td></tr>
+            <tr><td>镜射</td><td>水平 / 垂直翻转</td><td>分别切换，可同时开启；绿色为启用。</td></tr>
+            <tr><td>背景移除</td><td>删除静态图的边缘纯色背景</td><td>每层独立开关；容差/羽化在设置里全局调整。动图会提示不支持，仍显示原动画。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>背景移除怎么调</h3>
+      <p>算法只删除<strong>与图片四边连通</strong>的近似色像素，主体内部封闭的同色区域会保留。因此纯色背景、简单渐变边缘效果最好；复杂背景、阴影、发丝建议用贴图工坊手动抠图。</p>
+      <div class="grid-2">
+        <div class="card plain">
+          <h4>容差 0–255</h4>
+          <p>越大，越多接近背景色的像素被删掉。先从默认值开始，边缘残留再往上加。</p>
+        </div>
+        <div class="card plain">
+          <h4>羽化 0–8</h4>
+          <p>给抠图边缘加半透明过渡。数值越大越柔和，也越容易吃掉主体边缘。</p>
+        </div>
+      </div>
+      <p class="small">设置位置：扩展设置 → 图片控制 → 背景移除。处理在本机完成并缓存，不会每帧重算；失败时自动回退原图，不会显示空白。</p>
+
+      <div class="callout warn">
+        <strong class="label">动图与背景移除</strong>
+        <p>GIF / APNG / 动态 WebP 暂不支持背景移除。开启后仍会播放原动画，并弹出一条提示；如果必须去背，请导出静态 PNG 或先在工坊处理首帧。</p>
+      </div>
+
+      <h3>确认、删除与取消</h3>
+      <ul>
+        <li><strong>确认（右上角勾号）</strong>：保存当前图层的全部参数，返回列表。姿势独立配置也会在这一刻一起保存。</li>
+        <li><strong>删除（右侧垃圾桶）</strong>：删除该图层并返回列表。</li>
+        <li><strong>直接关闭对话框</strong>：放弃本次编辑，恢复进入前的配置。</li>
+      </ul>
+    </section>
+
+    <!-- 06 -->
+    <section class="doc-section" id="pose">
+      <div class="sec-head"><span class="sec-num">06</span><h2>姿势独立配置</h2></div>
+      <p class="lead">同一张贴图在站立、跪姿、举手时往往需要对不同位置。SCA 允许你为每个姿势组合保存一套独立参数，未配置的姿势继续使用全局配置。</p>
+
+      <h3>底部三个控件</h3>
+      <div class="grid-3">
+        <div class="card plain">
+          <span class="card-kicker">视角</span>
+          <h4>全局视角 / 当前视角</h4>
+          <p><strong>全局视角</strong>：角色不换姿势，编辑全局配置。<strong>当前视角</strong>：角色切到当前姿势预览，按「生效」状态决定编辑哪套配置。</p>
+        </div>
+        <div class="card plain">
+          <span class="card-kicker">生效</span>
+          <h4>全局 / 独特</h4>
+          <p><strong>全局</strong>：当前姿势使用全局参数。<strong>独特</strong>：为当前姿势创建独立配置，首次开启会从全局继承全部字段。</p>
+        </div>
+        <div class="card plain">
+          <span class="card-kicker">批量</span>
+          <h4>批量配置</h4>
+          <p>打开姿势选择页，多选手部 + 腿部组合（或全身姿势），进入统一配置页，一次改完所有选中组合。</p>
+        </div>
+      </div>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 4 / 1">
+          <img src="tutorial-images/pose-bar.png" alt="编辑面板底部姿势栏" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>pose-bar.png</strong>
+            <p>把角色摆成「举手 + 跪姿」，在编辑面板把「视角」切到当前视角、「生效」切到独特，截底部整条栏：两个小标签「视角」「生效」、两个开关和「批量配置」按钮。横向长条即可。</p>
+            <span class="shot-path">放入 docs/tutorial-images/pose-bar.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 5</strong> · 视角决定「预览什么」，生效决定「改哪套参数」。</figcaption>
+      </figure>
+
+      <h3>姿势清单</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>类别</th><th>姿势</th><th>规则</th></tr></thead>
+          <tbody>
+            <tr><td>手部（6）</td><td>基础手势、举手、高举双手、轻松背手、紧绷背手、背后手铐</td><td rowspan="2">手部与腿部可两两组合，形成 <code>举手+Kneel</code> 这样的组合键。</td></tr>
+            <tr><td>腿部（5）</td><td>站立、站立闭合、跪姿、跪地张腿、站立张腿</td></tr>
+            <tr><td>全身（2）</td><td>四肢背缚、四肢着地</td><td>覆盖手部 + 腿部，单独使用。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">姿势名称以游戏内编辑面板底部显示的中文标签为准；不同客户端语言会本地化。</p>
+
+      <h3>推荐操作顺序</h3>
+      <ol class="steps">
+        <li>先把角色摆到目标姿势，例如「举手 + 跪姿」。</li>
+        <li>把「视角」切到<strong>当前视角</strong>，确认预览里的角色就是该姿势。</li>
+        <li>把「生效」切到<strong>独特</strong>。此时参数从全局继承，不会突然跳空。</li>
+        <li>只改需要变的字段（通常只是 X/Y 偏移和旋转），其余保留继承值。</li>
+        <li>切换角色姿势时，面板会自动跟随：新姿势有独立配置就载入，没有就回到全局。</li>
+        <li>点右上角「确认」一次性保存全局和所有已开启的姿势配置。</li>
+      </ol>
+
+      <div class="callout tip">
+        <strong class="label">批量配置适合统一偏移</strong>
+        <p>如果你希望所有「跪姿」组合都往下移 20px，用「批量配置」一次选中全部腿部为跪姿的组合，改一次即可。批量页里的修改会同步到所有选中组合；各组合的「启用」状态保持各自原样。</p>
+      </div>
+
+      <div class="callout warn">
+        <strong class="label">全局视角会临时压制姿势配置</strong>
+        <p>切到全局视角时，预览会忽略所有姿势配置，方便你确认全局效果。这只影响预览，不会删除已保存的姿势配置；切回当前视角即可恢复。</p>
+      </div>
+    </section>
+
+    <!-- 07 -->
+    <section class="doc-section" id="hide">
+      <div class="sec-head"><span class="sec-num">07</span><h2>隐藏设置</h2></div>
+      <p class="lead">贴图被身体或衣服挡住时，用隐藏设置移除原部位。共 8 个分类，支持逐组覆盖，并且默认开启「贴图异常保护」。</p>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 16 / 9">
+          <img src="tutorial-images/hide-settings.png" alt="隐藏设置页" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>hide-settings.png</strong>
+            <p>打开「隐藏设置」页。让「贴图异常保护」保持开启；至少让一个分类显示橙色「部分」，其余分类有显示/隐藏两种状态。右侧「详细调整」按钮和右上角确认勾号要完整入镜。</p>
+            <span class="shot-path">放入 docs/tutorial-images/hide-settings.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 6</strong> · 隐藏设置：一行一个分类，右侧是分类开关与「详细调整」。</figcaption>
+      </figure>
+
+      <h3>8 个分类</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>分类</th><th>包含内容</th><th>典型用途</th></tr></thead>
+          <tbody>
+            <tr><td>表情图标</td><td>Emoticon</td><td>不想让表情符号叠在贴图上</td></tr>
+            <tr><td>cosplay</td><td>前发、后发、翅膀、尾巴、动物身体、额外身高等</td><td>换成非人外观、去掉发型和尾巴</td></tr>
+            <tr><td>五官</td><td>眼睛、眉毛、腮红、眼影、面部毛发、嘴巴等</td><td>用贴图替换整张脸</td></tr>
+            <tr><td>头部</td><td>Head</td><td>隐藏头部模型，避免与头套贴图冲突</td></tr>
+            <tr><td>上半身</td><td>上身、乳头、左/右手臂、左/右手</td><td>露肩、露臂的服装贴图</td></tr>
+            <tr><td>下半身</td><td>下身、阴部、身高、身体样式、代词、外观工具</td><td>全身替换、隐藏身高/体型</td></tr>
+            <tr><td>服饰</td><td>衣服、下装、外套、胸罩、内裤、套装、袜子、鞋子、手套、饰品等</td><td>让自制贴图衣服盖住原服装</td></tr>
+            <tr><td>拘束道具</td><td>ItemAddon、ItemArms、ItemBoots 等全部 Item 组</td><td>隐藏锁具、绳索等，保留贴图外观</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>贴图异常保护</h3>
+      <p>默认开启。只要有一张<strong>应当显示</strong>的贴图尚未加载完、加载失败、域名不可信，或来源玩家被屏蔽，就不写入 <code>Property.Hide</code>，游戏原本的身体和服饰照常显示。</p>
+      <ul>
+        <li>玩家手动隐藏（<code>Visible=false</code>）或没填 URL 的图层不算「异常」，不会触发保护。</li>
+        <li>所有贴图都成功后，所选分类的隐藏才生效；异步加载完成、失败或信任状态变化会自动重算。</li>
+        <li>没有配置任何可显示贴图时，不需要等待，隐藏照常生效。</li>
+        <li>该开关是道具属性，会随道具和导出配置同步；但「贴图是否正常显示」由每位玩家自己的网络、白名单和屏蔽设置判断，所以不同人看到的隐藏状态可能不同。</li>
+      </ul>
+
+      <div class="callout tip">
+        <strong class="label">典型用法</strong>
+        <p>用贴图做一套衣服并隐藏游戏原服装。开启保护后，如果图床临时失效，角色会保留原服装，而不是出现「衣服被隐藏、贴图又没显示」的空白状态。</p>
+      </div>
+
+      <h3>详细调整：逐组覆盖</h3>
+      <p>每个分类右侧都有「详细调整」。进入后按组列出该分类的全部部位，每组可单独设为隐藏或显示，覆盖外层分类开关。</p>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 16 / 9">
+          <img src="tutorial-images/hide-detail.png" alt="隐藏设置详细调整页" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>hide-detail.png</strong>
+            <p>从「服饰」或「上半身」进入详细调整。让页面里同时有绿色「显示」、灰色「隐藏」和灰色无物品的组；鼠标悬停在一行已穿戴部位上，截出「正在使用：物品名」的悬浮提示。顶部保留分类标签与右上角「确认并同步」。</p>
+            <span class="shot-path">放入 docs/tutorial-images/hide-detail.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 7</strong> · 详细调整：逐组开关，悬停可看当前部位穿的是什么。</figcaption>
+      </figure>
+
+      <ul>
+        <li>分类开启时可单独放行某些组；分类关闭时可单独隐藏某些组。未单独设置的组继续跟随分类。</li>
+        <li>有逐组例外时，外层按钮显示橙色「部分」；点击仍然切换整个分类。</li>
+        <li>修改先在本机预览，<strong>「确认并同步」</strong>才一次性上传并只触发一次编辑广播；点返回箭头或退出会放弃并还原。</li>
+        <li>每页 16 个组，底部可翻页；「清除本分类覆盖」删除当前分类的所有逐组例外。</li>
+        <li>逐组结果保存在 <code>HideOverrides</code>，随道具和导出配置保存。</li>
+      </ul>
+
+      <div class="callout warn">
+        <strong class="label">分类开关与详细调整的保存方式不同</strong>
+        <p>隐藏设置页上的分类开关和异常保护开关，点一下就会写入并同步、立即刷新角色；详细调整页则是「本机预览 → 确认并同步」。不要把两处的操作手感混为一谈。</p>
+      </div>
+
+      <h3>常见组合</h3>
+      <div class="grid-3">
+        <div class="card plain">
+          <h4>贴图被衣服挡住</h4>
+          <p>开启「服饰」；仍被身体挡住时，再加「上半身」「下半身」。必要时提高图层优先级。</p>
+        </div>
+        <div class="card plain">
+          <h4>完全替换外观</h4>
+          <p>开启「头部」「上半身」「下半身」「五官」「cosplay」，让贴图成为唯一外观。</p>
+        </div>
+        <div class="card plain">
+          <h4>只隐藏衣服</h4>
+          <p>只开「服饰」，身体保持显示。适合内衣、泳装类贴图。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 -->
+    <section class="doc-section" id="security">
+      <div class="sec-head"><span class="sec-num">08</span><h2>安全与动图</h2></div>
+      <p class="lead">贴图从外部图床加载，因此插件提供域名白名单、不可信提示、玩家屏蔽，以及动图性能开关。全部入口在「游戏扩展设置 → 自定义贴图设置」。</p>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 16 / 9">
+          <img src="tutorial-images/settings-main.png" alt="SCA 扩展设置主页面" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>settings-main.png</strong>
+            <p>打开扩展设置主页面，滚动到能同时看到「主控制 / 显示管理 / 图片控制 / 缓存管理」四个分区标题与右侧容量摘要。图片控制里最好露出「不可信域名提示」「启用动态图片」「动图帧率」「背景移除」「图片限制」。</p>
+            <span class="shot-path">放入 docs/tutorial-images/settings-main.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 8</strong> · 设置页四个分区：主控制、显示管理、图片控制、缓存管理。</figcaption>
+      </figure>
+
+      <h3>四个分区</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>分区</th><th>内容</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>主控制</td><td>总开关</td><td>关闭后插件停止工作，也会拒绝他人新增/修改你的贴图。</td></tr>
+            <tr><td>显示管理</td><td>加载贴图、贴图刷新悬浮球、加载模式设置、域名白名单管理、屏蔽玩家管理</td><td>控制「加不加载、信任谁、屏蔽谁、悬浮球显不显示」。</td></tr>
+            <tr><td>图片控制</td><td>不可信域名提示、启用动态图片、动图帧率、同步游戏帧率、背景移除容差/羽化、图片限制</td><td>控制显示行为与性能上限。</td></tr>
+            <tr><td>缓存管理</td><td>导出备份、导入备份、Craft 容量摘要</td><td>容量以 180 kB 为参照；冲突槽位保留当前资料。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>白名单与不限制模式</h3>
+      <div class="grid-2">
+        <div class="card">
+          <span class="card-kicker">推荐</span>
+          <h4>白名单模式</h4>
+          <p>只加载白名单里的域名。非白名单图片不加载、不渲染，列表里会显示「信任」按钮。</p>
+          <ul class="feature-list">
+            <li>从编辑面板点「信任」并确认</li>
+            <li>在白名单管理页手动输入域名</li>
+            <li>「添加推荐域名」批量加入常用图床</li>
+            <li>「扫描房间」列出当前房间所有不可信域名，逐个信任</li>
+          </ul>
+        </div>
+        <div class="card">
+          <span class="card-kicker">高风险</span>
+          <h4>不限制模式</h4>
+          <p>允许任意 HTTPS 域名加载，不做域名检查。首次开启要经过隐私风险确认。只有在你完全信任所有来源时使用。</p>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <strong class="label">始终允许的域名</strong>
+        <p>插件自身的镜像域名（Cloudflare Pages、Netlify、GitHub Pages）与当前加载入口域名始终允许，不受白名单清空影响；否则登录标识、警告图等内置资源会一起挂掉。</p>
+      </div>
+
+      <h3>不可信域名提示与屏蔽玩家</h3>
+      <ul>
+        <li><strong>提示开启</strong>：遇到非白名单域名时显示固定警告图，提醒该图不可信。</li>
+        <li><strong>提示关闭</strong>：直接跳过，不加载也不渲染，不占画面。</li>
+        <li><strong>屏蔽玩家</strong>：查看他人贴图道具时，列表页会出现公共/私密图标，可快捷封锁该玩家的所有贴图；也可在设置 → 屏蔽玩家管理中统一管理。</li>
+      </ul>
+
+      <h3>动图设置</h3>
+      <div class="table-wrap">
+        <table class="table-compact">
+          <thead><tr><th>选项</th><th>默认</th><th>行为</th></tr></thead>
+          <tbody>
+            <tr><td>启用动态图片</td><td>开</td><td>关闭后 GIF/APNG/动态 WebP 只显示第一帧，也不参与动图刷新轮询，明显省 CPU。</td></tr>
+            <tr><td>动图帧率</td><td>10 fps</td><td>范围 2–30。数值越高越流畅，开销越大；这是刷新间隔，不改变图片原始帧率。</td></tr>
+            <tr><td>同步游戏帧率</td><td>关</td><td>开启后跟随游戏 <code>MaxFPS</code>；游戏设为 0（无限制）时按 60 fps 处理。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>图片限制</h3>
+      <p>设置页可限制单文件大小、单帧像素、动图总像素与帧数、下载超时，避免一张巨图拖垮帧率。默认值已经比较宽松；低端设备或多人房间可以适当调低。</p>
+
+      <div class="callout warn">
+        <strong class="label">CORS 是硬门槛</strong>
+        <p>图床必须返回 <code>Access-Control-Allow-Origin</code>，否则图片即使能在浏览器里直接打开，也无法画进游戏 canvas。GitHub Pages、jsDelivr、Cloudflare Pages、Netlify、imgur、catbox 等通常可用；部分国内图床不支持。</p>
+      </div>
+    </section>
+
+    <!-- 09 -->
+    <section class="doc-section" id="io">
+      <div class="sec-head"><span class="sec-num">09</span><h2>导入导出与备份</h2></div>
+      <p class="lead">配置可以复制成 JSON，在角色之间分享、备份，或从旧版本迁移。列表页底部三个按钮，分别对应导出、覆盖导入、追加导入。</p>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 5 / 2">
+          <img src="tutorial-images/import-export.png" alt="列表页底部导入导出按钮与提示" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>import-export.png</strong>
+            <p>在列表页点一次「导出配置」，截底部三个按钮和成功提示「✔ 已复制到剪贴板，共 N 个图层」。横向截取按钮区域即可，确保三个按钮文字都清晰。</p>
+            <span class="shot-path">放入 docs/tutorial-images/import-export.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 9</strong> · 导出成功提示会显示层数；失败时自动改为下载 JSON 文件。</figcaption>
+      </figure>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>按钮</th><th>行为</th><th>注意</th></tr></thead>
+          <tbody>
+            <tr><td>导出配置</td><td>把当前图层、优先级、隐藏分类、异常保护、逐组覆盖复制为 JSON</td><td>剪贴板不可用时自动下载文件，界面会提示。</td></tr>
+            <tr><td>覆盖导入</td><td>用剪贴板 JSON 替换全部图层与隐藏开关</td><td>适合完整恢复或换一套外观。</td></tr>
+            <tr><td>追加导入</td><td>先填空槽，再追加到末尾；优先级按实际槽位重映射</td><td>超过 18 层会整体中止，不会只写一部分；已达上限时直接报错。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>JSON 里有什么</h3>
+      <p>当前格式版本为 <code>v7</code>。核心字段：<code>TextureURL</code>、<code>OffsetX/Y</code>、<code>ScaleX/Y</code>、<code>Rotation</code>、<code>Opacity</code>、<code>MirrorH/V</code>、<code>Visible</code>、<code>RemoveBackground</code>、<code>PoseSettings</code>、<code>overridePriority</code>、<code>hide*</code>、<code>hideOnlyWhenReady</code>、<code>hideOverrides</code>。</p>
+      <div class="callout tip">
+        <strong class="label">版本兼容</strong>
+        <p>导入旧配置时缺失字段自动用默认值；旧版 <code>hideBody=true</code> 会迁移成「头部 + 上半身 + 下半身」全部开启。追加导入不修改隐藏开关。</p>
+      </div>
+
+      <h3>整份备份</h3>
+      <p>设置 → 缓存管理 → 「导出备份 / 导入备份」会保存外观装备与 Craft 备份（不含已经下载的图片文件本身）。容量摘要以 180 kB 为参照，接近上限时优先精简贴图配置或清理不需要的层。</p>
+      <p class="small">备份导入遇到冲突槽位时会保留当前资料并提示，不会静默覆盖。</p>
+    </section>
+
+    <!-- 10 -->
+    <section class="doc-section" id="refresh">
+      <div class="sec-head"><span class="sec-num">10</span><h2>贴图刷新悬浮球</h2></div>
+      <p class="lead">图床临时故障、请求超时或跨域失败时，图片缓存不会自己重试。聊天室右侧的悬浮球提供一个手动入口，能看清每张图卡在哪一步。</p>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 4 / 3">
+          <img src="tutorial-images/refresh-widget.png" alt="贴图刷新悬浮球与展开面板" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>refresh-widget.png</strong>
+            <p>在聊天室截悬浮球展开后的面板。最好同时出现三种状态：已加载、加载中、加载失败或域名未信任；右上角「重试异常」和「隐藏」按钮要入镜。画面里保留一点房间背景，方便读者理解悬浮球位置。</p>
+            <span class="shot-path">放入 docs/tutorial-images/refresh-widget.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 10</strong> · 面板按玩家分组，每行右侧可单独重试；角标显示需要关注的贴图数。</figcaption>
+      </figure>
+
+      <h3>交互</h3>
+      <ul>
+        <li><strong>贴边半隐藏</strong>：平时只露出一半，鼠标移入展开，移开约 1.4 秒收回。</li>
+        <li><strong>拖拽</strong>：上下拖动后自动吸附最近的左/右边缘；位置保存在本机浏览器。</li>
+        <li><strong>开关</strong>：再次点击悬浮球、点击面板外或按 <kbd>Esc</kbd> 关闭。</li>
+      </ul>
+
+      <h3>状态与可重试性</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>状态</th><th>含义</th><th>可重试</th></tr></thead>
+          <tbody>
+            <tr><td>已加载</td><td>图片或动图已经可以绘制</td><td>可以，用于图床内容更新后强制重载</td></tr>
+            <tr><td>加载中</td><td>仍在下载/解析，或请求卡住</td><td>可以</td></tr>
+            <tr><td>加载失败</td><td>超时、404、跨域失败、解码失败等</td><td>可以</td></tr>
+            <tr><td>已隐藏</td><td>当前姿势下该图层的「显示」关闭</td><td>不可以</td></tr>
+            <tr><td>已屏蔽</td><td>玩家在屏蔽名单里</td><td>不可以</td></tr>
+            <tr><td>域名未信任</td><td>网址不在白名单内</td><td>不可以，先信任域名</td></tr>
+            <tr><td>加载已关闭</td><td>插件总开关或贴图加载关闭</td><td>不可以</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>重试会丢弃该网址的静态图、GIF/APNG/WebP 解析缓存，递增重绘代数使旧 canvas 失效，并且只重绘使用这张图的角色，不刷新整个房间。</p>
+
+      <div class="callout tip">
+        <strong class="label">隐藏后怎么找回</strong>
+        <p>展开面板点右上角「隐藏」，约 2.6 秒后收起，状态会写进插件设置。重新打开：设置 → 显示管理 → 打开「贴图刷新悬浮球」，悬浮球会立刻回到聊天室右侧，无需刷新页面。</p>
+      </div>
+    </section>
+
+    <!-- 11 -->
+    <section class="doc-section" id="tietie">
+      <div class="sec-head"><span class="sec-num">11</span><h2>自定义贴贴</h2></div>
+      <p class="lead">「自定义贴贴」是独立的多人组队道具，不加载图片。它把同一房间最多 20 名玩家排成一组，共享位置、缩放和前后顺序，适合合影和摆造型。</p>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 16 / 9">
+          <img src="tutorial-images/tietie-panel.png" alt="自定义贴贴成员面板" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>tietie-panel.png</strong>
+            <p>组内至少 3 人时打开成员页。要露出组名、人数、带队状态、成员行的组长/我标签与「带队」按钮，以及底部「管理 / 退出组 / 拉人」和分页箭头。</p>
+            <span class="shot-path">放入 docs/tutorial-images/tietie-panel.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 11</strong> · 成员页：序号、昵称、MemberNumber、组长/我标签，右侧是带队按钮。</figcaption>
+      </figure>
+
+      <h3>基本规则</h3>
+      <ul>
+        <li>在<strong>杂项</strong>物品栏装备「自定义贴贴」。装备道具就是组员身份，摘下立即退出并通知在场组员。</li>
+        <li>一个道具只属于一个组，组内最多 <strong>20 人</strong>。重新戴上的道具是全新空白道具，不会自动回到旧组。</li>
+        <li>组快照保存在每个人自己的道具里，随外观同步；换房、重登后仍保留。组长退出时自动顺位。</li>
+        <li>任何组员都能编辑任何成员；在场组员还能拉人，并踢出不在房间的成员。「组长」主要是列表标识。</li>
+      </ul>
+
+      <h3>面板页面</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>页面</th><th>内容</th></tr></thead>
+          <tbody>
+            <tr><td>首页</td><td>「创建组！」或「加入贴贴！」；不在组内时显示。</td></tr>
+            <tr><td>加入</td><td>列出房间内可加入的组：组名、组长、当前人数/20；超过 5 组可翻页。</td></tr>
+            <tr><td>成员</td><td>每页 10 人：序号、昵称、MemberNumber、组长/我标签；点击成员进入位置编辑。</td></tr>
+            <tr><td>拉人</td><td>列出房间里已装备贴贴但还没入组的人，点击拉进本组。</td></tr>
+            <tr><td>管理</td><td>列出不在房间内的成员（下线/换房），可逐个踢出。</td></tr>
+            <tr><td>编辑</td><td>调整选中成员的 X/Y、缩放、顺序、对齐点、翻转、旋转。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 16 / 9">
+          <img src="tutorial-images/tietie-edit.png" alt="贴贴成员位置编辑页" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>tietie-edit.png</strong>
+            <p>点击成员进入编辑页。要露出角色身上的选框、四角缩放手柄、上方 ↻ 旋转手柄，以及右侧/底部的 X、Y、缩放、顺序、对齐点、翻转、旋转行与「重置位置 / 确认并返回」。最好让整组 2–3 人同框。</p>
+            <span class="shot-path">放入 docs/tutorial-images/tietie-edit.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 12</strong> · 位置编辑：拖动框内移动，四角缩放，上方手柄旋转。</figcaption>
+      </figure>
+
+      <h3>位置编辑操作</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>操作</th><th>效果</th></tr></thead>
+          <tbody>
+            <tr><td>拖动角色框内部</td><td>调整该成员 X / Y 偏移</td></tr>
+            <tr><td>拖动四角</td><td>缩放该成员，范围 0.1–5.0 倍</td></tr>
+            <tr><td>拖动上方 <code>↻</code></td><td>围绕画布自身中心旋转，-180°–180°</td></tr>
+            <tr><td>在角色框上滚轮</td><td>缩放 ±0.1</td></tr>
+            <tr><td>在 X / Y / 缩放 / 顺序 / 旋转行上滚轮</td><td>步进调整对应数值</td></tr>
+            <tr><td><code>−</code> / <code>+</code></td><td>X/Y 每步 ±10；缩放 ±0.1；旋转 ±15°</td></tr>
+            <tr><td>顺序 <code>▲</code> / <code>▼</code></td><td>调整绘制层级，列表序号保持 1..N 连续</td></tr>
+            <tr><td>对齐点：脚底 / 胸口 / 头顶</td><td>多人堆叠时的定位基准；不改变缩放与旋转中心</td></tr>
+            <tr><td>翻转 <code>⇔</code> / <code>⇕</code></td><td>水平 / 垂直镜像</td></tr>
+            <tr><td>重置位置</td><td>恢复默认偏移、缩放、脚底对齐、无旋转、无翻转</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">旋转和四角缩放始终围绕贴图框自身中心；旋转后选框会跟着身体倾斜，拖拽与命中按旋转后的四边形计算。</p>
+
+      <h3>房间里的排列</h3>
+      <ul>
+        <li>组内至少 <strong>2 人在场</strong>才生效。组员在房间人物列表里连续成块，从顺序最小的在场成员槽位开始，块内按顺序排列；新成员追加在块尾。</li>
+        <li>顺序即绘制层级：<strong>1 号最先绘制（最靠后）</strong>，号码越大越靠前，后面的成员会遮住前面的。</li>
+        <li>整组以当前页最上排组员的槽位中心为锚点，再按所有在场组员的身体中心整体居中，避免下排被甩出屏幕。</li>
+        <li>房间里只改变绘制位置，不修改角色真实槽位；名字标签仍固定在原槽位。</li>
+        <li>双页房间（总人数超过 10）中，若当前页已有组员，另一页缺的组员会补画在本页组员之前或之后；补画只显示身体，不显示名字。整组都不在当前页时不补画。</li>
+        <li><code>/focus</code>、角色详情、物品详情和对话视图不会做跨页补画。</li>
+      </ul>
+
+      <h3>带队与同步</h3>
+      <div class="grid-2">
+        <div class="card plain">
+          <h4>带队</h4>
+          <p>成员行右侧的「带队」按钮，任何组员都能点。带队者换房时会给组内在线成员发牵引 beep，自动跟到新房间；先退到房间列表再进新房间也有效。</p>
+          <p class="small">离线、没戴贴贴、被 Tethered/Mounted/Enclose 困住、或关闭 leashing 的成员不会跟随。手动离房只解除本次牵引。</p>
+        </div>
+        <div class="card plain">
+          <h4>三条即时消息</h4>
+          <p><code>SCT_Group</code> 广播最新快照；<code>SCT_GroupSync</code> 进房/重连时请求同组快照；<code>SCT_Leave</code> 摘道具时即时退出。</p>
+          <p class="small">快照以版本号更大者为准，版本相同按操作者 MemberNumber 比较。外观同步仍是最终依据。</p>
+        </div>
+      </div>
+
+      <div class="callout tip">
+        <strong class="label">被拘束时怎么摘</strong>
+        <p>贴贴本身不是拘束。被其他道具拘束、<code>CanInteract()</code> 为 false 时，物品菜单会把贴贴的「挣扎」替换成「移除」，点击直接 <code>InventoryRemove</code>，不会进入挣扎小游戏。</p>
+      </div>
+
+      <div class="callout info">
+        <strong class="label">调试</strong>
+        <p>位置异常时，在浏览器控制台执行 <code>SCA_TietieDebug()</code>，会返回当前组的锚点、自然槽位和跨页补画计划。</p>
+      </div>
+    </section>
+
+    <!-- 12 -->
+    <section class="doc-section" id="studio">
+      <div class="sec-head"><span class="sec-num">12</span><h2>贴图工坊</h2></div>
+      <p class="lead">游戏内面板只负责「把图片放到角色上」；真正要抠图、对齐 500×1000 画布、批量配 32 种姿势时，用独立的贴图工坊更快。</p>
+
+      <div class="grid-2">
+        <div class="card plain">
+          <h4>启动</h4>
+          <p>在项目目录运行 <code>npm run studio</code>，打开 <code>http://localhost:8081/</code>。页面是纯前端 ES 模块，不需要游戏客户端，也不能直接双击 HTML 打开。</p>
+        </div>
+        <div class="card plain">
+          <h4>能做什么</h4>
+          <p>裁剪、擦除、还原、魔棒、自动去背、液化（含袖子横向拉伸）；导入 BC 角色参考图 1:1 对齐；网格/中线/锚点/吸附；32 姿势矩阵；导出 v7 JSON。</p>
+        </div>
+      </div>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 16 / 9">
+          <img src="tutorial-images/studio.png" alt="SCA 贴图工坊界面" loading="lazy" onerror="this.hidden=true" onload="this.closest('.shot-frame').classList.add('loaded')">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补 · 可选</span>
+            <strong>studio.png</strong>
+            <p>打开贴图工坊，导入一张有透明背景的贴图和默认角色参考。截完整工作区：左侧原图与工具栏、中间 500×1000 画布、右侧位置/缩放/姿势矩阵、底部导出按钮。宽度建议 1600px 以上。</p>
+            <span class="shot-path">放入 docs/tutorial-images/studio.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 13</strong> · 贴图工坊：左边改图，中间对齐，右边配参数与姿势，最后导出 JSON。</figcaption>
+      </figure>
+
+      <h3>推荐流程</h3>
+      <ol class="steps">
+        <li>导入原图；需要精确对位时，再导入一张 500×1000 的游戏角色画布截图作为参考。</li>
+        <li>在左侧裁剪、擦除或魔棒去背；透明边缘的图不要重复自动去背，避免误删主体。</li>
+        <li>在右侧拖动/缩放/旋转，利用画布边缘、中线、网格吸附对齐。</li>
+        <li>设置 URL、别名、图层（Layer1–Layer18）和优先级；需要时在 32 姿势矩阵里加独立覆盖。</li>
+        <li>导出 PNG/WebP，上传到支持 CORS 的 HTTPS 图床；再生成/复制 SCA v7 JSON，导入游戏。</li>
+      </ol>
+      <p class="small">工坊预览复刻了游戏内的渲染公式与 500×1000 可视裁剪，但最终仍建议进游戏确认一次。</p>
+    </section>
+
+    <!-- 13 -->
+    <section class="doc-section" id="faq">
+      <div class="sec-head"><span class="sec-num">13</span><h2>常见问题</h2></div>
+      <p class="lead">按「症状 → 先查什么 → 怎么修」的顺序排查。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>症状</th><th>常见原因</th><th>处理</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>图片完全不显示</td>
+              <td>地址不是 https；图床没有 CORS；域名未信任；图层被隐藏</td>
+              <td>先看列表右侧是「信任」还是警告图标；再看设置里的加载模式和白名单；最后确认图层开关为绿色。</td>
+            </tr>
+            <tr>
+              <td>自己能看见，别人看不见</td>
+              <td>对方没装 SCA；对方白名单没信任该域名；对方屏蔽了你；尚未同步</td>
+              <td>确认对方装了插件并信任域名；检查是否被屏蔽；你这边点过「确认并退出」。</td>
+            </tr>
+            <tr>
+              <td>贴图被身体/衣服挡住</td>
+              <td>原模型或服饰盖在上层</td>
+              <td>隐藏对应分类；或提高「图层优先级」。优先级独立于槽位序号。</td>
+            </tr>
+            <tr>
+              <td>隐藏了衣服，但贴图没出现</td>
+              <td>「贴图异常保护」开启，且贴图未就绪/失败/域名不可信</td>
+              <td>这是保护行为。先修好图片加载；确认全部贴图正常后隐藏才会生效。</td>
+            </tr>
+            <tr>
+              <td>切换姿势后位置不对</td>
+              <td>只改了全局，没开当前姿势的独立配置；或「视角/生效」选错</td>
+              <td>切到当前视角，把生效设为独特，再调参数；用「批量配置」统一多个组合。</td>
+            </tr>
+            <tr>
+              <td>刷新页面后插件消失</td>
+              <td>用的是书签加载</td>
+              <td>再点一次书签；长期使用建议装油猴版。</td>
+            </tr>
+            <tr>
+              <td>添加图层没反应 / 提示上限</td>
+              <td>18 层已满；追加导入超过上限</td>
+              <td>删除不用的层，或先导出备份再覆盖导入一套更少的配置。</td>
+            </tr>
+            <tr>
+              <td>贴贴只有自己一个人，房间没变化</td>
+              <td>组内不足 2 人在同一房间；对方外观还没同步</td>
+              <td>等对方同步或换房刷新；点击成员重新打开面板。</td>
+            </tr>
+            <tr>
+              <td>拉人列表里没有某人</td>
+              <td>对方没装备贴贴，或已在别的组</td>
+              <td>让对方先装备「自定义贴贴」并退出原组。</td>
+            </tr>
+            <tr>
+              <td>队友下线后一直占着成员位</td>
+              <td>离线成员默认保留，方便重登归队</td>
+              <td>在「管理」页踢出；被踢者回房后会清掉旧快照，不会被拉回。</td>
+            </tr>
+            <tr>
+              <td>动图很卡 / 发热</td>
+              <td>动图帧率高、图片大、房间人多</td>
+              <td>降低动图帧率或关闭动态图片；调低图片限制；用悬浮球确认没有卡住的请求。</td>
+            </tr>
+            <tr>
+              <td>背景移除把主体也删了</td>
+              <td>容差过高，或背景与主体颜色接近</td>
+              <td>降低容差/羽化；复杂图改用贴图工坊魔棒手动抠图，上传透明 PNG。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <hr class="divider">
+
+      <h3>几条容易忘的规则</h3>
+      <div class="grid-2">
+        <div class="card plain">
+          <h4>保存链路</h4>
+          <p>编辑图层 → 右上勾号（写本地）→ 列表页右上勾号（同步服务器）。隐藏详细调整和贴贴编辑则用自己的「确认并同步 / 确认并返回」。</p>
+        </div>
+        <div class="card plain">
+          <h4>优先级与槽位</h4>
+          <p>槽位是管理顺序，优先级是渲染顺序。想让贴图盖住衣服，调高优先级；想换管理位置，换槽位。</p>
+        </div>
+        <div class="card plain">
+          <h4>别人的客户端</h4>
+          <p>隐藏状态由每个人自己的加载结果决定。你看到衣服被隐藏，不代表别人也一定看到；图床故障时保护会保留原服装。</p>
+        </div>
+        <div class="card plain">
+          <h4>容量</h4>
+          <p>设置页容量摘要以 180 kB 为参照。贴图配置本身很小，真正占空间的是大量姿势独立配置和备份；接近上限时先导出备份再精简。</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <p><strong>SCA · 霜自定义道具</strong><br>本页是离线可读的中文使用手册。功能细节以游戏内实际界面为准；版本更新后如有按钮位置变化，以最新构建为准。</p>
+    <div class="footer-links">
+      <a href="../README.md">项目 README</a>
+      <a href="usage-overview.md">文档总览</a>
+      <a href="https://gitgud.io/yeshuang26/shuangcustomassets">Git 仓库</a>
+    </div>
+  </div>
+</footer>
+
+<dialog id="lightbox" aria-label="查看大图">
+  <form method="dialog"><button aria-label="关闭">×</button></form>
+  <img alt="">
+</dialog>
+
+<script>
+  (() => {
+    const links = Array.from(document.querySelectorAll('.toc a[href^="#"]'));
+    const sections = links
+      .map(a => document.getElementById(a.getAttribute('href').slice(1)))
+      .filter(Boolean);
+    const byId = new Map(links.map(a => [a.getAttribute('href').slice(1), a]));
+
+    function setActive(id) {
+      links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + id));
+    }
+    function spy() {
+      let current = sections[0];
+      for (const section of sections) {
+        if (section.getBoundingClientRect().top <= 150) current = section;
+      }
+      if (current) setActive(current.id);
+    }
+    let ticking = false;
+    window.addEventListener('scroll', () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => { spy(); ticking = false; });
+    }, { passive: true });
+    spy();
+
+    const dialog = document.getElementById('lightbox');
+    const large = dialog.querySelector('img');
+    document.querySelectorAll('.shot-frame img').forEach(img => {
+      img.addEventListener('click', () => {
+        if (!img.naturalWidth) return;
+        large.src = img.currentSrc || img.src;
+        large.alt = img.alt;
+        if (typeof dialog.showModal === 'function') dialog.showModal();
+      });
+    });
+    dialog.addEventListener('click', e => {
+      if (e.target === dialog) dialog.close();
+    });
+  })();
+</script>
+</body>
+</html>
