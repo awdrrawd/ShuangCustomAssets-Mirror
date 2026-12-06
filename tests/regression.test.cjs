@@ -328,6 +328,23 @@ test('hide guard keeps the original outfit until every texture is ready', () => 
     assert.deepEqual(Array.from(target.Property.Hide), ['Head']);
 });
 
+test('hide guard skips textures the player hides or leaves unconfigured', () => {
+    const { api, player } = session();
+    api.settings.getSettings().urlLoadMode = 'unrestricted';
+    const target = item([{ ...texture(), Visible: false }, { TextureURL: '', Visible: true }]);
+    target.Property.HideHead = true;
+    target.Property.HideOnlyWhenReady = true;
+
+    // 没有任何需要显示的贴图：异常保护不应触发，隐藏照常生效
+    assert.equal(api.hide.updateHideArray(target, player), true);
+    assert.deepEqual(Array.from(target.Property.Hide), ['Head']);
+
+    // 混入一张需要显示但未就绪的贴图：仍然撤销隐藏
+    target.Property.Textures = [{ ...texture(), Visible: false }, texture()];
+    assert.equal(api.hide.updateHideArray(target, player), true);
+    assert.equal(target.Property.Hide, undefined);
+});
+
 test('per-group hide overrides refine category switches', () => {
     const { api } = session();
     const target = item([]);

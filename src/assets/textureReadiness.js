@@ -132,9 +132,12 @@ export function allTexturesReadyForHide(item, character) {
     const blockedPlayers = getBlockedPlayers();
     for (const texture of textures.slice(0, MAX_TEXTURE_COUNT)) {
         if (!texture) continue;
+        const status = getTextureStatus(texture, character.DrawPose);
+        // 本来就不显示的贴图（未配置 URL、玩家手动隐藏）不参与保护：它们没有可等待的内容
+        if (status === "none") continue;
         // 被屏蔽的贴图同样不会显示：与加载失败一样保留原服装，避免衣服被隐藏却什么都没画出来
         if (isTextureBlocked(texture, character, blockedPlayers)) return false;
-        if (getTextureStatus(texture, character.DrawPose) !== "ready") return false;
+        if (status !== "ready") return false;
     }
     return true;
 }
