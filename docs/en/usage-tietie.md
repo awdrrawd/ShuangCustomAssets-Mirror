@@ -83,9 +83,9 @@ Clicks made while dragging do not trigger panel buttons or the top-right exit.
 - With **Click cuddled bodies** enabled (default), clicking a body that Cuddle moved or rotated selects that player; transparent pixels pass through to the player behind, and overlapping bodies resolve to the topmost opaque one.
 - Native room slots still work: clicking a member's original slot or their pinned name label selects them as before. Native behavior wins; the halo only previews who a click would select.
 - Only active in the chat room character view: character/item dialogs and `/focus` disable it. Members supplemented from the other page are not clickable.
-- Both toggles live under **Settings → Display management** and are independent: "Cuddle hover halo" and "Click cuddled bodies".
+- Both toggles live under **Settings → Cuddle settings** and are independent: "Cuddle hover halo" and "Click cuddled bodies".
 - While a member is highlighted, their name label (pinned at the native slot) gains a halo-colored outer outline while its fill keeps the original color; it returns to normal when the pointer moves away.
-- **Settings → Display management → Customize style** opens a separate page: a live preview of the halo on your current character on the left, and color / edge thickness / glow blur / opacity on the right. **Reset to defaults** restores cyan / 1px / 1px / 50%.
+- **Settings → Cuddle settings → Customize style** opens a separate page: a live preview of the halo on your current character on the left, and color / edge thickness / glow blur / opacity on the right. **Reset to defaults** restores cyan / 1px / 1px / 50%.
 - The halo only samples character bodies (furniture and background are always drawn before characters); while the pointer rests on one spot, the composed halo is cached instead of recomputed every frame.
 
 ## Sync Rules

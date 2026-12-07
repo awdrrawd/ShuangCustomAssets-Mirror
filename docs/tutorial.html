@@ -710,8 +710,8 @@
           <a href="#hide">看隐藏设置</a>
         </div>
         <div class="ui-row">
-          <span class="ui-entry">游戏扩展设置 → 自定义贴图设置</span>
-          <span class="ui-what">主控制、显示管理、图片控制、缓存管理：白名单、动图、背景移除容差、备份。</span>
+          <span class="ui-entry">游戏扩展设置 → 自定义道具设置</span>
+          <span class="ui-what">主控制、显示管理、贴贴设置、图片控制、缓存管理：白名单、动图、贴贴光圈、背景移除容差、备份。</span>
           <a href="#security">看设置页</a>
         </div>
         <div class="ui-row">
@@ -1046,7 +1046,7 @@
     <!-- 08 -->
     <section class="doc-section" id="security">
       <div class="sec-head"><span class="sec-num">08</span><h2>安全与动图</h2></div>
-      <p class="lead">贴图从外部图床加载，因此插件提供域名白名单、不可信提示、玩家屏蔽，以及动图性能开关。全部入口在「游戏扩展设置 → 自定义贴图设置」。</p>
+      <p class="lead">贴图从外部图床加载，因此插件提供域名白名单、不可信提示、玩家屏蔽，以及动图性能开关。全部入口在「游戏扩展设置 → 自定义道具设置」。</p>
 
       <figure class="shot">
         <div class="shot-frame" style="--ratio: 2 / 1">
@@ -1054,20 +1054,21 @@
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>settings-main.png</strong>
-            <p>打开扩展设置主页面，滚动到能同时看到「主控制 / 显示管理 / 图片控制 / 缓存管理」四个分区标题与右侧容量摘要。图片控制里最好露出「不可信域名提示」「启用动态图片」「动图帧率」「背景移除」「图片限制」。</p>
+            <p>打开扩展设置主页面，滚动到能同时看到「主控制 / 显示管理 / 贴贴设置 / 图片控制 / 缓存管理」五个分区标题与右侧容量摘要。图片控制里最好露出「不可信域名提示」「启用动态图片」「动图帧率」「背景移除」「图片限制」。</p>
             <span class="shot-path">放入 docs/tutorial-images/settings-main.png</span>
           </div>
         </div>
-        <figcaption><strong>图 8</strong> · 设置页四个分区：主控制、显示管理、图片控制、缓存管理。</figcaption>
+        <figcaption><strong>图 8</strong> · 设置页五个分区：主控制、显示管理、贴贴设置、图片控制、缓存管理。</figcaption>
       </figure>
 
-      <h3>四个分区</h3>
+      <h3>五个分区</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>分区</th><th>内容</th><th>说明</th></tr></thead>
           <tbody>
             <tr><td>主控制</td><td>总开关</td><td>关闭后插件停止工作，也会拒绝他人新增/修改你的贴图。</td></tr>
             <tr><td>显示管理</td><td>加载贴图、贴图刷新悬浮球、加载模式设置、域名白名单管理、屏蔽玩家管理</td><td>控制「加不加载、信任谁、屏蔽谁、悬浮球显不显示」。</td></tr>
+            <tr><td>贴贴设置</td><td>贴贴悬停光圈、光圈样式、点击贴贴角色身体</td><td>控制房间贴贴的高亮与点选。</td></tr>
             <tr><td>图片控制</td><td>不可信域名提示、启用动态图片、动图帧率、同步游戏帧率、背景移除容差/羽化、图片限制</td><td>控制显示行为与性能上限。</td></tr>
             <tr><td>缓存管理</td><td>导出备份、导入备份、Craft 容量摘要</td><td>容量以 180 kB 为参照；冲突槽位保留当前资料。</td></tr>
           </tbody>
