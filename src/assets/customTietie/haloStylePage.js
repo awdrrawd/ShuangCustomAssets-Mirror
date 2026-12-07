@@ -26,6 +26,7 @@ const PREVIEW_H = 480;
 
 let previewHaloBuffer = null;
 let previewPlaceholder = null;
+let previewObserver = null;
 let saveTimer = 0;
 
 function row(label, control, help = "") {
@@ -74,6 +75,15 @@ export function renderHaloStylePage() {
 
 export function initHaloStylePage() {
     drawHaloPreview();
+    // 设置面板会随游戏画布缩放改变尺寸；尺寸变化时重画，避免 canvas 被 CSS 拉伸变形
+    const wrap = document.getElementById("scaHaloPreviewWrap");
+    if (previewObserver) previewObserver.disconnect();
+    previewObserver = null;
+    if (!wrap || typeof ResizeObserver !== "function") return;
+    previewObserver = new ResizeObserver(() => {
+        if (wrap.isConnected) drawHaloPreview();
+    });
+    previewObserver.observe(wrap);
 }
 
 /** 拖动时只预览，提交时同步；input 也做一个短暂防抖保存，避免关页面丢值 */
