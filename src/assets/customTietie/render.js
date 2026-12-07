@@ -24,6 +24,7 @@ import {
 } from "./roomPick.mjs";
 import { composeHalo } from "./halo.js";
 import { getSettings, getHaloStyle } from "../../lib/settingsStorage.js";
+import { haloTextOutline } from "../../lib/haloStyle.mjs";
 import { readPixel } from "../../lib/canvasPixel.mjs";
 
 const ANCHOR_TTL_MS = 400;
@@ -495,6 +496,7 @@ export function setupTietieRender(hooks) {
             if (capture.name) {
                 const { text, color, offsetY } = capture.name;
                 const draw = {
+                    id: memberId,
                     text,
                     x: natural.X + 255 * natural.Zoom,
                     y: natural.Y + 980 * natural.Zoom + offsetY,
@@ -531,7 +533,19 @@ export function setupTietieRender(hooks) {
                 nameQueueActive = prevActive;
                 const pending = nameQueue;
                 nameQueue = prevQueue;
-                for (const item of pending) DrawText(item.text, item.x, item.y, item.color, "Black");
+                // 悬停目标的名字用光圈颜色重画（固定在原槽位），最后绘制避免被其他名字盖住
+                const hover = haloEnabled() ? hoveredRoomTarget() : null;
+                const highlightStyle = hover?.body?.displaced ? getHaloStyle() : null;
+                const outline = highlightStyle ? haloTextOutline(highlightStyle.color) : "Black";
+                for (const item of pending) {
+                    if (highlightStyle && item.id === hover.id) continue;
+                    DrawText(item.text, item.x, item.y, item.color, "Black");
+                }
+                if (highlightStyle) {
+                    for (const item of pending) {
+                        if (item.id === hover.id) DrawText(item.text, item.x, item.y, highlightStyle.color, outline);
+                    }
+                }
             }
             try { drawRoomHalo(); } catch (e) { Logger.warn("[Tietie] 悬停光圈失败:", e); }
             return ret;

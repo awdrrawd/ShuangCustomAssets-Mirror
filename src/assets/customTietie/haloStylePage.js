@@ -4,7 +4,7 @@
  */
 import { t } from "../../i18n/index.js";
 import { SETTINGS_KEY, getSettings, getHaloStyle } from "../../lib/settingsStorage.js";
-import { HALO_DEFAULTS, normalizeHaloStyle } from "../../lib/haloStyle.mjs";
+import { HALO_DEFAULTS, normalizeHaloStyle, haloTextOutline } from "../../lib/haloStyle.mjs";
 import { composeHalo } from "./halo.js";
 
 /** 与 settings.js 的 saveSettings 等价；此处独立实现避免设置页模块反向依赖 */
@@ -213,4 +213,38 @@ export function drawHaloPreview() {
     ctx.shadowBlur = style.blur;
     ctx.drawImage(halo.canvas, 0, 0, halo.bw, halo.bh, halo.bx, halo.by, halo.bw, halo.bh);
     ctx.restore();
+
+    drawPreviewName(ctx, { gx, gy, gw, gh, style });
+}
+
+/** 预览里的名字与房间里一致：用光圈颜色，深色自动换白描边 */
+function drawPreviewName(ctx, { gx, gy, gw, gh, style }) {
+    const name = previewCharacterName();
+    if (!name) return;
+    const size = Math.max(14, Math.round(gh * 0.04));
+    const x = gx + gw / 2;
+    const y = gy + gh * 0.98;
+    ctx.save();
+    ctx.font = `bold ${size}px Arial, "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.lineWidth = Math.max(2, Math.round(size / 6));
+    ctx.strokeStyle = haloTextOutline(style.color);
+    ctx.strokeText(name, x, y);
+    ctx.fillStyle = style.color;
+    ctx.fillText(name, x, y);
+    ctx.restore();
+}
+
+function previewCharacterName() {
+    try {
+        if (typeof Player === "undefined" || !Player) return "";
+        if (typeof CharacterNickname === "function") {
+            const nickname = CharacterNickname(Player);
+            if (nickname) return nickname;
+        }
+        return Player.Nickname || Player.Name || "";
+    } catch (_) {
+        return "";
+    }
 }
