@@ -160,3 +160,12 @@ test("旋转后的身体整点透明：仍按原格子回退，回退携带旋�
     assert.equal(hit.id, 1);
     assert.equal(hit.body.geometry.rotation, 90);
 });
+
+test("其他模组位移检测：偏离原生槽位才算，舍入误差不算", () => {
+    const slot = { id: 1, x: 100, y: 50, w: 400, h: 1000, zoom: 1 };
+    assert.equal(pick.bodyAwayFromSlot({ x: 101, y: 51 }, slot), false, "1px 舍入误差");
+    assert.equal(pick.bodyAwayFromSlot({ x: 103, y: 50 }, slot), true);
+    assert.equal(pick.bodyAwayFromSlot({ x: 100, y: 53 }, slot), true);
+    assert.equal(pick.bodyAwayFromSlot(null, slot), false, "没有身体");
+    assert.equal(pick.bodyAwayFromSlot({ x: 0, y: 0 }, null), false, "没有槽位");
+});
