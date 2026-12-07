@@ -29,6 +29,8 @@ const DEFAULTS = {
     pluginEnabled: true,
     imagesEnabled: true,
     refreshWidgetEnabled: true,
+    tietieHaloEnabled: true,
+    tietieBodyClickEnabled: true,
     allowedDomains: [...DEFAULT_ALLOWED_DOMAINS],
     domainWarningEnabled: true,
     animatedImageEnabled: true,
