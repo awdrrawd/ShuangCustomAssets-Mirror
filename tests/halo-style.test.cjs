@@ -34,10 +34,3 @@ test("非法颜色与 NaN 回落默认值", () => {
     // 大小写合法的 6 位十六进制原样保留
     assert.equal(style.normalizeHaloStyle({ color: "#4DD0E1" }).color, "#4DD0E1");
 });
-
-test("名字高亮描边随颜色明暗自适应", () => {
-    assert.equal(style.haloTextOutline("#4DD0E1"), "Black");
-    assert.equal(style.haloTextOutline("#FFFFFF"), "Black");
-    assert.equal(style.haloTextOutline("#000000"), "White");
-    assert.equal(style.haloTextOutline("not-a-color"), "Black");
-});

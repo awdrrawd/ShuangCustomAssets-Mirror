@@ -29,12 +29,3 @@ export function normalizeHaloStyle(raw = {}) {
         alpha: Math.round(clamp(raw.alpha, 0.1, 1, HALO_DEFAULTS.alpha) * 100) / 100,
     };
 }
-
-/** 名字跟随光圈高亮时的描边色：亮色用黑边，深色用白边，避免深色文字糊在一起 */
-export function haloTextOutline(color) {
-    const match = HEX_COLOR.exec(String(color ?? ""));
-    if (!match) return "Black";
-    const n = parseInt(match[1], 16);
-    const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-    return lum < 96 ? "White" : "Black";
-}

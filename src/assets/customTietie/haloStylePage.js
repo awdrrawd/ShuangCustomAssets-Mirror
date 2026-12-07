@@ -4,7 +4,7 @@
  */
 import { t } from "../../i18n/index.js";
 import { SETTINGS_KEY, getSettings, getHaloStyle } from "../../lib/settingsStorage.js";
-import { HALO_DEFAULTS, normalizeHaloStyle, haloTextOutline } from "../../lib/haloStyle.mjs";
+import { HALO_DEFAULTS, normalizeHaloStyle } from "../../lib/haloStyle.mjs";
 import { composeHalo } from "./halo.js";
 
 /** 与 settings.js 的 saveSettings 等价；此处独立实现避免设置页模块反向依赖 */
@@ -217,7 +217,7 @@ export function drawHaloPreview() {
     drawPreviewName(ctx, { gx, gy, gw, gh, style });
 }
 
-/** 预览里的名字与房间里一致：用光圈颜色，深色自动换白描边 */
+/** 预览里的名字与房间里一致：名字保持原色，外部描边用光圈颜色 */
 function drawPreviewName(ctx, { gx, gy, gw, gh, style }) {
     const name = previewCharacterName();
     if (!name) return;
@@ -229,9 +229,9 @@ function drawPreviewName(ctx, { gx, gy, gw, gh, style }) {
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
     ctx.lineWidth = Math.max(2, Math.round(size / 6));
-    ctx.strokeStyle = haloTextOutline(style.color);
+    ctx.strokeStyle = style.color;
     ctx.strokeText(name, x, y);
-    ctx.fillStyle = style.color;
+    ctx.fillStyle = "#FFFFFF";
     ctx.fillText(name, x, y);
     ctx.restore();
 }
