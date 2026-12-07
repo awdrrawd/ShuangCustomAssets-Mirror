@@ -22,6 +22,8 @@ export default {
     "settings.tietie_halo_help": "Leuchtet um die tatsächlich gezeichnete Figur, wenn der Zeiger sie auswählen würde",
     "settings.tietie_body_click": "Kuschel-Körper anklicken",
     "settings.tietie_body_click_help": "Die gezeichnete Figur direkt anklicken, um sie auszuwählen; der ursprüngliche Klickbereich funktioniert weiterhin",
+    "settings.tietie_other_mods": "Andere Kuschel-Mods",
+    "settings.tietie_other_mods_help": "Hover-Aura und Körperklick auch auf Figuren anderer Mods anwenden (z. B. Echos Kuscheln); standardmäßig aus, nur dieses Plugin",
     "settings.tietie_halo_style": "Kuschel-Aura-Stil",
     "settings.tietie_halo_style_help": "Farbe, Randstärke, Leuchtunschärfe und Deckkraft; Änderungen werden sofort angezeigt",
     "settings.tietie_halo_style_open": "Stil anpassen",

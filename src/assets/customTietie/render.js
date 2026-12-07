@@ -20,7 +20,7 @@ import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./g
 import { TIETIE_ASSET_NAME } from "./constants.js";
 import {
     resolveVisualTarget, nativeSlotAt, shouldRedirectClick, screenToSource, bodyLocalClick,
-    bodyTransformNode
+    bodyAwayFromSlot, bodyTransformNode
 } from "./roomPick.mjs";
 import { composeHalo } from "./halo.js";
 import { getSettings, getHaloStyle } from "../../lib/settingsStorage.js";
@@ -305,6 +305,8 @@ function bindCharacterViewDraw() {
 
 const haloEnabled = () => getSettings().tietieHaloEnabled !== false;
 const bodyClickEnabled = () => getSettings().tietieBodyClickEnabled !== false;
+/** 是否把高亮/点选扩展到其他模组摆出的身体（不限于本插件的贴贴组） */
+const otherBodiesEnabled = () => getSettings().tietieOtherModsEnabled === true;
 
 /** 滑鼠目前在房间角色视图内、且没有开着对话框（对话框期间不做任何房间点选） */
 function roomPointerActive() {
@@ -333,7 +335,7 @@ function resolveRoomTarget(x, y) {
  */
 let hoverCache = { x: NaN, y: NaN, at: 0, hit: null, frame: -1 };
 function hoveredRoomTarget() {
-    if (!frameModel?.groups.size || !roomSlots.length || !roomPointerActive()) return null;
+    if (!(frameModel?.groups.size || otherBodiesEnabled()) || !roomSlots.length || !roomPointerActive()) return null;
     const now = Date.now();
     if (hoverCache.x !== MouseX || hoverCache.y !== MouseY || now - hoverCache.at > 100) {
         hoverCache = { x: MouseX, y: MouseY, at: now, hit: resolveRoomTarget(MouseX, MouseY) };
@@ -581,9 +583,12 @@ export function setupTietieRender(hooks) {
         hooks.hookFunction("ChatRoomCharacterViewClick", 1000, (args, next) => {
             if (!bodyClickEnabled()) return next(args);
             try {
-                const hit = frameModel?.groups.size && roomPointerActive()
+                const scaGroups = !!frameModel?.groups.size;
+                const hit = (scaGroups || otherBodiesEnabled()) && roomPointerActive()
                     ? resolveRoomTarget(MouseX, MouseY) : null;
-                if (shouldRedirectClick(hit, nativeSlotAt(MouseX, MouseY, roomSlots))) {
+                // 本插件组员始终可点；其他模组的身体只有开关开启时才接管（普通身体保留原有的视觉优先行为）
+                if (hit && shouldRedirectClick(hit, nativeSlotAt(MouseX, MouseY, roomSlots))
+                    && (hit.body.displaced || (!hit.body.offSlot && scaGroups))) {
                     if (typeof OnlineGameClick === "function" && OnlineGameClick()) return;
                     const C = ChatRoomCharacterDrawlist?.find(c => Number(c.MemberNumber) === hit.id);
                     if (C && typeof ChatRoomCharacterViewClickCharacter === "function") {
@@ -645,7 +650,7 @@ export function setupTietieRender(hooks) {
         if (!previewNodes && !(frameModel && inRoomCharacterViewDraw)) return next(args);
         const node = nodeOfCanvas(source);
         // 房间绘制期间记录每个人实际画出的身体（含没被贴贴的人），点选才能按真实遮挡关系判断
-        const roomChar = inRoomCharacterViewDraw && !previewNodes && frameModel?.groups.size
+        const roomChar = inRoomCharacterViewDraw && !previewNodes && (frameModel?.groups.size || otherBodiesEnabled())
             ? roomCharacterOfBody(source) : null;
         if (!node && !roomChar) return next(args);
         const opts = { ...(args[4] ?? {}) };
@@ -671,8 +676,12 @@ export function setupTietieRender(hooks) {
         };
         if (node) bodyGeometries.set(Number(node.member.id), geometry);
         if (roomChar) {
+            const bodyId = Number(roomChar.MemberNumber);
+            const scaMember = !!node;
+            // 其他模组（如 Echo 的贴贴）把身体摆离原生槽位时，只有开关打开才纳入高亮/点选
+            const offSlot = scaMember ? false : bodyAwayFromSlot(geometry, roomSlots.find(s => s.id === bodyId));
             roomBodies.push({
-                id: Number(roomChar.MemberNumber),
+                id: bodyId,
                 // 蒙黑/染色时 BC 会借共用的 TempCanvas 画，内容随即被下一位覆盖；形状相同，改读角色自己的画布
                 source: {
                     canvas: source === (typeof TempCanvas !== "undefined" ? TempCanvas?.canvas : null)
@@ -682,7 +691,8 @@ export function setupTietieRender(hooks) {
                 geometry,
                 mirror: !!opts.Mirror,
                 invert: !!opts.Invert,
-                displaced: !!node,
+                displaced: scaMember || (offSlot && otherBodiesEnabled()),
+                offSlot,
             });
         }
         if (!node) return next(args);

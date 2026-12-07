@@ -22,6 +22,8 @@ export default {
     "settings.tietie_halo_help": "Підсвічує місце, де персонаж реально намальований, коли курсор вибере його",
     "settings.tietie_body_click": "Клік по тілу в обіймах",
     "settings.tietie_body_click_help": "Клікайте по намальованому тілу персонажа в обіймах, щоб вибрати його; початкова область кліку теж працює",
+    "settings.tietie_other_mods": "Інші моди Cuddle",
+    "settings.tietie_other_mods_help": "Застосовувати ауру та клік по тілу до персонажів, розміщених іншими модами (наприклад, Cuddle від Echo); типово вимкнено, лише цей плагін",
     "settings.tietie_halo_style": "Стиль аури Cuddle",
     "settings.tietie_halo_style_help": "Колір, товщина краю, розмиття світіння й прозорість; попередній перегляд оновлюється одразу",
     "settings.tietie_halo_style_open": "Налаштувати стиль",

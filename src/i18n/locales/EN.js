@@ -22,6 +22,8 @@ export default {
     "settings.tietie_halo_help": "Glows around where the character is actually drawn when your pointer would select them",
     "settings.tietie_body_click": "Click cuddled bodies",
     "settings.tietie_body_click_help": "Click the drawn body of a cuddled character to select them; the original click area still works",
+    "settings.tietie_other_mods": "Other cuddle mods",
+    "settings.tietie_other_mods_help": "Apply the hover halo and body click to bodies positioned by other mods (e.g., Echo's cuddle); off by default, limited to this plugin",
     "settings.tietie_halo_style": "Cuddle halo style",
     "settings.tietie_halo_style_help": "Color, edge thickness, glow blur and opacity; changes preview live",
     "settings.tietie_halo_style_open": "Customize style",

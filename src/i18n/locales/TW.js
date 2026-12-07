@@ -22,6 +22,8 @@ export default {
     "settings.tietie_halo_help": "滑鼠指到會被點選的貼貼角色時，沿著他實際畫出的位置亮起光圈",
     "settings.tietie_body_click": "點擊貼貼角色身體",
     "settings.tietie_body_click_help": "貼貼後可以直接點畫出來的身體來選取角色；原本的點擊範圍照常有效",
+    "settings.tietie_other_mods": "其他貼貼模組",
+    "settings.tietie_other_mods_help": "允許懸停光圈與點擊選取作用於其他模組擺出的身體（例如 Echo 的貼貼）；預設關閉，只作用於本插件",
     "settings.tietie_halo_style": "貼貼光圈樣式",
     "settings.tietie_halo_style_help": "顏色、邊緣粗細、發光模糊與不透明度，調整會即時預覽",
     "settings.tietie_halo_style_open": "調整樣式",

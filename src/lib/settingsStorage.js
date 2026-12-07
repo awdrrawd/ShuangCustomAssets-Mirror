@@ -32,6 +32,7 @@ const DEFAULTS = {
     refreshWidgetEnabled: true,
     tietieHaloEnabled: true,
     tietieBodyClickEnabled: true,
+    tietieOtherModsEnabled: false,
     tietieHaloColor: HALO_DEFAULTS.color,
     tietieHaloWidth: HALO_DEFAULTS.width,
     tietieHaloBlur: HALO_DEFAULTS.blur,

@@ -66,6 +66,15 @@ export function nativeSlotAt(x, y, slots) {
     return slots.find(s => insideSlot(s, x, y)) ?? null;
 }
 
+/**
+ * 身体实际画出的位置是否偏离原生槽位（其他模组摆出的贴贴/位移）。
+ * 只比较左上角：BC 正常绘制时 DrawCharacter 的 X/Y 就是槽位左上角。
+ */
+export function bodyAwayFromSlot(geometry, slot, tolerance = 2) {
+    return !!geometry && !!slot
+        && (Math.abs(geometry.x - slot.x) > tolerance || Math.abs(geometry.y - slot.y) > tolerance);
+}
+
 /** 這一下點擊要不要由我們接手：視覺上選到的人和 BC 原生會選的人不同時才接手 */
 export function shouldRedirectClick(target, nativeSlot) {
     return !!target && target.via === "pixel" && target.id !== (nativeSlot?.id ?? null);
