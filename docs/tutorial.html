@@ -596,6 +596,20 @@
         </div>
       </div>
 
+      <h3>Beta 测试版</h3>
+      <p>新功能会先发到测试服，想提前体验可以改用 Beta 加载器。它从 <code>test.shuang-custom-assets.pages.dev</code> 加载独立的构建，书签安装只有正式版。</p>
+      <p><a href="https://test.shuang-custom-assets.pages.dev/loader.beta.user.js">安装 loader.beta.user.js（Beta 测试服）</a></p>
+
+      <div class="callout warn">
+        <strong class="label">装 Beta 前先停用正式版</strong>
+        <p>正式版与 Beta 共用同一个启动守卫 <code>__ShuangAssetsStartup</code>：两者同时启用时先加载的那个生效，Beta 会被跳过并在控制台提示 <code>[SCA Beta] … 跳过 Beta</code>。在油猴里先把 <code>loader.user.js</code> 停用再刷新游戏；换回正式版时反过来停用 Beta。</p>
+      </div>
+
+      <div class="callout info">
+        <strong class="label">Beta 与正式服的关系</strong>
+        <p>Beta 只影响你自己的加载来源，不影响正式服；道具、配置与正式版完全通用，同房间的 SCA 玩家看到的是同一套数据。遇到问题反馈时请注明「Beta」。</p>
+      </div>
+
       <h3>确认安装成功</h3>
       <p>以<strong>登录页能直接看到 SCA 标识</strong>为准，不需要打开控制台。</p>
       <ol class="steps">

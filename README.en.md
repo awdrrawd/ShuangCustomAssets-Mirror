@@ -25,6 +25,17 @@ Load image-host URLs to achieve dynamic texture effects
 > Backup link 1: `https://shuang-custom-assets.pages.dev/loader.user.js`
 > Backup link 2: `https://shuang-custom-assets.netlify.app/loader.user.js`
 
+**Beta install** (optional, early access)
+
+New features ship to the test channel first: `https://test.shuang-custom-assets.pages.dev`
+
+1. In Tampermonkey, **disable** (don't delete) the production `loader.user.js`
+2. Open [`loader.beta.user.js`](https://test.shuang-custom-assets.pages.dev/loader.beta.user.js) and click **Install**
+3. Refresh the game page
+
+> Production and Beta share the `__ShuangAssetsStartup` guard: whichever loads first wins, and Beta is skipped with a console notice. To switch back, disable Beta and re-enable production.
+> Beta has no bookmarklet install; items and configs are fully compatible with production.
+
 **Option 2: Manual install**
 1. Download the script: [`loader.user.js`](loader.user.js)
 2. Open the Tampermonkey dashboard

@@ -25,7 +25,16 @@
 > 备用链接1 `https://shuang-custom-assets.pages.dev/loader.user.js`
 > 备用链接2 `https://shuang-custom-assets.netlify.app/loader.user.js`
 
+**Beta 测试版安装**（尝鲜，可选）
 
+新功能先发测试服：`https://test.shuang-custom-assets.pages.dev`
+
+1. 在油猴里先**停用**（不要删除）正式版 `loader.user.js`
+2. 打开 [`loader.beta.user.js`](https://test.shuang-custom-assets.pages.dev/loader.beta.user.js)，点 **安装**
+3. 刷新游戏页面
+
+> 正式版与 Beta 共用启动守卫 `__ShuangAssetsStartup`：同时启用时先加载的生效，Beta 会被跳过并在控制台提示。换回正式版时停用 Beta、启用正式版即可。
+> Beta 不提供书签安装，道具与配置和正式版完全通用。
 
 **方法二：手动安装**
 1. 点击这里下载脚本：[`loader.user.js`](loader.user.js)
