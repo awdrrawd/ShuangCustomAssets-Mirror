@@ -550,7 +550,7 @@
     </aside>
   </div>
 </header>
-<p class="hero-note">页面中的 13 张截图与 2 个道具图标已压缩成 WebP 并以内嵌 data URI 写入本文件。部署到 Cloudflare Pages 时只需上传 <code>docs/tutorial.html</code>，图片不再产生额外请求；原始 PNG 保留在 <code>docs/tutorial-images/</code> 与 <code>assets/</code>，便于以后替换。</p>
+<p class="hero-note">页面中的截图与 2 个道具图标已压缩成 WebP 并以内嵌 data URI 写入本文件。部署到 Cloudflare Pages 时只需上传 <code>docs/tutorial.html</code>，图片不再产生额外请求；原始 PNG 保留在 <code>docs/tutorial-images/</code> 与 <code>assets/</code>，便于以后替换。</p>
 
 <div class="layout">
   <aside class="sidebar" aria-label="目录">
@@ -1074,6 +1074,7 @@
           </tbody>
         </table>
       </div>
+      <p class="small">「贴贴设置」里的悬停光圈、身体点选和样式页效果见 <a href="#tietie">自定义贴贴 → 悬停高亮与身体点选</a>。</p>
 
       <h3>白名单与不限制模式</h3>
       <div class="grid-2">
@@ -1301,6 +1302,52 @@
         <li>双页房间（总人数超过 10）中，若当前页已有组员，另一页缺的组员会补画在本页组员之前或之后；补画只显示身体，不显示名字。整组都不在当前页时不补画。</li>
         <li><code>/focus</code>、角色详情、物品详情和对话视图不会做跨页补画。</li>
       </ul>
+
+      <h3>悬停高亮与身体点选</h3>
+      <p>房间里有贴贴组时，鼠标指到组员<strong>实际画出的身体</strong>（不是原生槽位）会沿轮廓亮起光圈，该成员固定在原槽位的名字也会加上同色外描边。点击被移动或旋转过的身体会选中这个玩家；身体透明处会穿透到后面的人，原本的槽位和名字标签仍然可用。</p>
+      <ul>
+        <li>默认只对本插件的贴贴组生效；打开「高亮显示全局应用」后，其他模组摆离原位的身体也会同样高亮、可以点击（例如 Echo 的贴贴）。</li>
+        <li>角色对话、物品详情、<code>/focus</code> 内不启用；跨页补画的组员不参与点选。</li>
+        <li>光圈样式在「设置 → 贴贴设置 → 调整样式」中调整，修改后退出设置立即生效，不需要重新进房。</li>
+      </ul>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 2 / 1">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>tietie-hover.png</strong>
+            <p>聊天室里把鼠标停在一名贴贴组员被移动过的身体上：同时拍到身体光圈和名字外描边；最好旁边有一个普通玩家作对比。</p>
+            <span class="shot-path">放入 docs/tutorial-images/tietie-hover.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 13</strong> · 悬停组员时身体出现光圈，名字同步加外描边。</figcaption>
+      </figure>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 1.5 / 1">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>tietie-settings.png</strong>
+            <p>设置 → 贴贴设置，拍全四个开关/入口：「贴贴悬停光圈」「调整样式」「点击贴贴角色身体」「高亮显示全局应用」。</p>
+            <span class="shot-path">放入 docs/tutorial-images/tietie-settings.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 14</strong> · 贴贴设置分区。</figcaption>
+      </figure>
+
+      <figure class="shot">
+        <div class="shot-frame" style="--ratio: 1.5 / 1">
+          <div class="shot-placeholder">
+            <span class="shot-kicker">截图待补</span>
+            <strong>tietie-halo-style.png</strong>
+            <p>点击「调整样式」：左侧是当前角色 + 光圈预览，右侧是颜色 / 边缘粗细 / 发光模糊 / 不透明度。截图时建议把粗细和不透明度调高，让光圈和名字效果清楚可见。</p>
+            <span class="shot-path">放入 docs/tutorial-images/tietie-halo-style.png</span>
+          </div>
+        </div>
+        <figcaption><strong>图 15</strong> · 光圈样式页：左侧实时预览，右侧调整参数。</figcaption>
+      </figure>
+
+      <p class="small">默认样式为青色、边缘粗细 1px、发光模糊 1px、不透明度 50%。名字外描边只使用光圈颜色，宽度固定，不跟随粗细 / 模糊 / 透明度。</p>
 
       <h3>带队与同步</h3>
       <div class="grid-2">
