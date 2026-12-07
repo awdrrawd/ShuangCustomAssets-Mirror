@@ -305,8 +305,8 @@ function bindCharacterViewDraw() {
 
 const haloEnabled = () => getSettings().tietieHaloEnabled !== false;
 const bodyClickEnabled = () => getSettings().tietieBodyClickEnabled !== false;
-/** 是否把高亮/点选扩展到其他模组摆出的身体（不限于本插件的贴贴组） */
-const otherBodiesEnabled = () => getSettings().tietieOtherModsEnabled === true;
+/** 高亮显示全局应用：不限于本插件的贴贴组，其他模组摆离原位的身体也纳入 */
+const globalHighlightEnabled = () => getSettings().tietieGlobalHighlightEnabled === true;
 
 /** 滑鼠目前在房间角色视图内、且没有开着对话框（对话框期间不做任何房间点选） */
 function roomPointerActive() {
@@ -335,7 +335,7 @@ function resolveRoomTarget(x, y) {
  */
 let hoverCache = { x: NaN, y: NaN, at: 0, hit: null, frame: -1 };
 function hoveredRoomTarget() {
-    if (!(frameModel?.groups.size || otherBodiesEnabled()) || !roomSlots.length || !roomPointerActive()) return null;
+    if (!(frameModel?.groups.size || globalHighlightEnabled()) || !roomSlots.length || !roomPointerActive()) return null;
     const now = Date.now();
     if (hoverCache.x !== MouseX || hoverCache.y !== MouseY || now - hoverCache.at > 100) {
         hoverCache = { x: MouseX, y: MouseY, at: now, hit: resolveRoomTarget(MouseX, MouseY) };
@@ -584,7 +584,7 @@ export function setupTietieRender(hooks) {
             if (!bodyClickEnabled()) return next(args);
             try {
                 const scaGroups = !!frameModel?.groups.size;
-                const hit = (scaGroups || otherBodiesEnabled()) && roomPointerActive()
+                const hit = (scaGroups || globalHighlightEnabled()) && roomPointerActive()
                     ? resolveRoomTarget(MouseX, MouseY) : null;
                 // 本插件组员始终可点；其他模组的身体只有开关开启时才接管（普通身体保留原有的视觉优先行为）
                 if (hit && shouldRedirectClick(hit, nativeSlotAt(MouseX, MouseY, roomSlots))
@@ -650,7 +650,7 @@ export function setupTietieRender(hooks) {
         if (!previewNodes && !(frameModel && inRoomCharacterViewDraw)) return next(args);
         const node = nodeOfCanvas(source);
         // 房间绘制期间记录每个人实际画出的身体（含没被贴贴的人），点选才能按真实遮挡关系判断
-        const roomChar = inRoomCharacterViewDraw && !previewNodes && (frameModel?.groups.size || otherBodiesEnabled())
+        const roomChar = inRoomCharacterViewDraw && !previewNodes && (frameModel?.groups.size || globalHighlightEnabled())
             ? roomCharacterOfBody(source) : null;
         if (!node && !roomChar) return next(args);
         const opts = { ...(args[4] ?? {}) };
@@ -691,7 +691,7 @@ export function setupTietieRender(hooks) {
                 geometry,
                 mirror: !!opts.Mirror,
                 invert: !!opts.Invert,
-                displaced: scaMember || (offSlot && otherBodiesEnabled()),
+                displaced: scaMember || (offSlot && globalHighlightEnabled()),
                 offSlot,
             });
         }
