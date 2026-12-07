@@ -84,6 +84,7 @@ Clicks made while dragging do not trigger panel buttons or the top-right exit.
 - Native room slots still work: clicking a member's original slot or their pinned name label selects them as before. Native behavior wins; the halo only previews who a click would select.
 - Only active in the chat room character view: character/item dialogs and `/focus` disable it. Members supplemented from the other page are not clickable.
 - Both toggles live under **Settings → Display management** and are independent: "Cuddle hover halo" and "Click cuddled bodies".
+- **Settings → Display management → Customize style** opens a separate page: a live preview of the halo on your current character on the left, and color / edge thickness / glow blur / opacity on the right. **Reset to defaults** restores cyan / 4px / 14px / 95%.
 - The halo only samples character bodies (furniture and background are always drawn before characters); while the pointer rests on one spot, the composed halo is cached instead of recomputed every frame.
 
 ## Sync Rules
