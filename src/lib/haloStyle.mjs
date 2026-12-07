@@ -4,9 +4,9 @@
  */
 export const HALO_DEFAULTS = Object.freeze({
     color: "#4DD0E1",
-    width: 4,
-    blur: 14,
-    alpha: 0.95,
+    width: 1,
+    blur: 1,
+    alpha: 0.5,
 });
 
 const HEX_COLOR = /^#([0-9a-fA-F]{6})$/;

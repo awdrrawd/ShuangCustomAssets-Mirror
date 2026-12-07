@@ -377,6 +377,18 @@ function haloSignature(body, style) {
     };
 }
 
+/** 高亮名字：先用光圈颜色铺一圈更宽的外轮廓，再把原色名字盖回最上层 */
+function drawHighlightedName(item, style) {
+    const glow = Math.max(2, Math.min(4, Number(style.width) || 1));
+    const d = glow / 2;
+    const offsets = [
+        [-glow, 0], [glow, 0], [0, -glow], [0, glow],
+        [-d, -d], [d, -d], [-d, d], [d, d],
+    ];
+    for (const [dx, dy] of offsets) DrawText(item.text, item.x + dx, item.y + dy, style.color, style.color);
+    DrawText(item.text, item.x, item.y, item.color, "Black");
+}
+
 /**
  * 悬停光圈：沿着目标人物实际画出的轮廓描边（与 AEE 外框同一做法）。
  * 只标贴贴成员（body.displaced）：普通角色点击本来就走原生格子，光圈只会造成干扰。
@@ -541,7 +553,7 @@ export function setupTietieRender(hooks) {
                 }
                 if (highlightStyle) {
                     for (const item of pending) {
-                        if (item.id === hover.id) DrawText(item.text, item.x, item.y, item.color, highlightStyle.color);
+                        if (item.id === hover.id) drawHighlightedName(item, highlightStyle);
                     }
                 }
             }

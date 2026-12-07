@@ -21,12 +21,14 @@ const STYLE_KEY_TO_PROP = {
     tietieHaloAlpha: "alpha",
 };
 
-const PREVIEW_W = 420;
+const PREVIEW_W = 360;
 const PREVIEW_H = 480;
 
 let previewHaloBuffer = null;
 let previewPlaceholder = null;
 let previewObserver = null;
+let previewBoundsCanvas = null;
+let previewBoundsCache = null;
 let saveTimer = 0;
 
 function row(label, control, help = "") {
@@ -48,7 +50,7 @@ export function renderHaloStylePage() {
         <div class="sca-title">${t("settings.tietie_halo_style")}</div>
         <div class="sca-subtitle">${t("settings.tietie_halo_style_help")}</div>
         <div style="display:flex;gap:20px;flex:1;min-height:0">
-            <div style="flex:0 0 420px;display:flex;flex-direction:column;gap:8px;min-height:0">
+            <div style="flex:0 0 360px;display:flex;flex-direction:column;gap:8px;min-height:0">
                 <div id="scaHaloPreviewWrap" style="position:relative;flex:1;min-height:0;border:1px solid var(--sca-card-border);border-radius:10px;overflow:hidden;background:#1b1d22">
                     <canvas id="scaHaloPreview" style="display:block;width:100%;height:100%"></canvas>
                 </div>
@@ -171,6 +173,48 @@ function placeholderCharacterCanvas() {
     return canvas;
 }
 
+/** 角色画布四周有大量透明边距；用缩小后的 alpha 包围盒裁掉，预览里人物才够大且比例不变 */
+function characterBounds(source) {
+    if (previewBoundsCache?.canvas === source) return previewBoundsCache.rect;
+    const full = { x: 0, y: 0, w: source.width, h: source.height };
+    try {
+        const step = 4;
+        const w = Math.max(1, Math.ceil(source.width / step));
+        const h = Math.max(1, Math.ceil(source.height / step));
+        previewBoundsCanvas ??= document.createElement("canvas");
+        previewBoundsCanvas.width = w;
+        previewBoundsCanvas.height = h;
+        const probe = previewBoundsCanvas.getContext("2d", { willReadFrequently: true });
+        if (!probe) return full;
+        probe.clearRect(0, 0, w, h);
+        probe.drawImage(source, 0, 0, source.width, source.height, 0, 0, w, h);
+        const data = probe.getImageData(0, 0, w, h).data;
+        let minX = w, minY = h, maxX = -1, maxY = -1;
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                if (data[(y * w + x) * 4 + 3] <= 8) continue;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+        if (maxX < minX || maxY < minY) return full;
+        const x = Math.min(source.width - 1, minX * step);
+        const y = Math.min(source.height - 1, minY * step);
+        const rect = {
+            x,
+            y,
+            w: Math.max(1, Math.min(source.width - x, (maxX + 1) * step - x)),
+            h: Math.max(1, Math.min(source.height - y, (maxY + 1) * step - y)),
+        };
+        previewBoundsCache = { canvas: source, rect };
+        return rect;
+    } catch (_) {
+        return full;
+    }
+}
+
 export function drawHaloPreview() {
     const wrap = document.getElementById("scaHaloPreviewWrap");
     const canvas = document.getElementById("scaHaloPreview");
@@ -190,17 +234,24 @@ export function drawHaloPreview() {
 
     const style = getHaloStyle();
     const source = previewCharacterCanvas() || placeholderCharacterCanvas();
-    if (!source) return;
-    const gh = Math.max(240, Math.min(cssH - 44, cssH * 0.9));
-    const gw = gh / 2;
-    const gx = (cssW - gw) / 2;
-    const gy = (cssH - gh) / 2;
-    ctx.drawImage(source, 0, 0, source.width, source.height, gx, gy, gw, gh);
+    if (!source || !source.width || !source.height) return;
+    const rect = characterBounds(source);
+    const nameSize = Math.max(14, Math.round(cssH * 0.036));
+    const marginTop = 14;
+    const marginBottom = nameSize + 30;
+    const maxW = Math.max(100, cssW - 32);
+    const maxH = Math.max(120, cssH - marginTop - marginBottom);
+    const scale = Math.min(maxW / rect.w, maxH / rect.h);
+    const dw = Math.max(1, rect.w * scale);
+    const dh = Math.max(1, rect.h * scale);
+    const dx = (cssW - dw) / 2;
+    const dy = marginTop + (maxH - dh) / 2;
+    ctx.drawImage(source, rect.x, rect.y, rect.w, rect.h, dx, dy, dw, dh);
 
     const body = {
         id: 0,
-        geometry: { x: gx, y: gy, w: gw, h: gh, pivotX: gx + gw / 2, pivotY: gy + gh / 2, rotation: 0 },
-        source: { canvas: source, x: 0, y: 0, w: source.width, h: source.height },
+        geometry: { x: dx, y: dy, w: dw, h: dh, pivotX: dx + dw / 2, pivotY: dy + dh / 2, rotation: 0 },
+        source: { canvas: source, x: rect.x, y: rect.y, w: rect.w, h: rect.h },
         mirror: false,
         invert: false,
     };
@@ -214,22 +265,29 @@ export function drawHaloPreview() {
     ctx.drawImage(halo.canvas, 0, 0, halo.bw, halo.bh, halo.bx, halo.by, halo.bw, halo.bh);
     ctx.restore();
 
-    drawPreviewName(ctx, { gx, gy, gw, gh, style });
+    drawPreviewName(ctx, {
+        x: dx + dw / 2,
+        y: Math.min(cssH - 6, dy + dh + nameSize * 1.15),
+        size: nameSize,
+        style,
+    });
 }
 
-/** 预览里的名字与房间里一致：名字保持原色，外部描边用光圈颜色 */
-function drawPreviewName(ctx, { gx, gy, gw, gh, style }) {
+/** 预览里的名字与房间里一致：名字保持原色，外部用光圈色加一圈更宽的高亮 */
+function drawPreviewName(ctx, { x, y, size, style }) {
     const name = previewCharacterName();
     if (!name) return;
-    const size = Math.max(14, Math.round(gh * 0.04));
-    const x = gx + gw / 2;
-    const y = gy + gh * 0.98;
+    const glow = Math.max(3, Math.min(5, Number(style.width) || 1));
     ctx.save();
     ctx.font = `bold ${size}px Arial, "Microsoft YaHei", sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
-    ctx.lineWidth = Math.max(2, Math.round(size / 6));
+    ctx.lineJoin = "round";
+    ctx.lineWidth = glow * 2;
     ctx.strokeStyle = style.color;
+    ctx.strokeText(name, x, y);
+    ctx.lineWidth = Math.max(1, Math.round(glow * 0.4));
+    ctx.strokeStyle = "Black";
     ctx.strokeText(name, x, y);
     ctx.fillStyle = "#FFFFFF";
     ctx.fillText(name, x, y);
