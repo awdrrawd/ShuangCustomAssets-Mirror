@@ -11,6 +11,10 @@ import { isScaUser } from "../lib/modTag.js";
 import { exportPlayerBackup, importPlayerBackup, CRAFT_KEY } from "../lib/persistence.js";
 import { packetBytes, extensionPacket, ACCOUNT_UPDATE_LIMIT } from "../lib/accountCapacity.js";
 import { clearCutoutCache } from "@lib/backgroundRemoval.js";
+import {
+    renderHaloStylePage, initHaloStylePage, setHaloStyle,
+    resetHaloStyle as resetHaloStyleSettings
+} from "./customTietie/haloStylePage.js";
 
 import { SETTINGS_KEY, getSettings, ALWAYS_ALLOWED_DOMAINS, DEFAULT_ALLOWED_DOMAINS } from "../lib/settingsStorage.js";
 export { getSettings } from "../lib/settingsStorage.js";
@@ -336,7 +340,7 @@ function _renderMainPage() {
         <nav class="sca-tabs">${sections.map(([id, label]) => `<button class="sca-btn" onclick="ShuangSettings.jump('${id}')">${t(label)}</button>`).join('')}<span data-sca-capacity title="${t('settings.backup_capacity_help')}" style="display:block;align-self:center;width:200px;flex:0 0 200px;padding:8px 10px;border:1px solid var(--sca-btn-border);border-radius:6px;background:var(--sca-card-bg);white-space:nowrap"></span></nav>
         <div data-sca-scroll style="overflow-y:auto;min-height:0;flex:1;padding-right:12px">
         ${section('main', 'settings.main_controls', settingsToggle('pluginEnabled', 'settings.plugin_enabled', 'settings.plugin_help'))}
-        ${section('display', 'settings.display_management', settingsToggle('imagesEnabled', 'settings.images_enabled', 'settings.images_help') + settingsToggle('refreshWidgetEnabled', 'settings.refresh_widget_enabled', 'settings.refresh_widget_help') + settingsToggle('tietieHaloEnabled', 'settings.tietie_halo', 'settings.tietie_halo_help') + settingsToggle('tietieBodyClickEnabled', 'settings.tietie_body_click', 'settings.tietie_body_click_help') + nav('modeSelect', 'settings.load_mode_settings', t(s.urlLoadMode === 'whitelist' ? 'settings.whitelist' : 'settings.unrestricted')) + nav('whitelist', 'settings.domain_whitelist', t('settings.domains', [s.allowedDomains?.length || 0])) + nav('blocked', 'settings.blocked_players', t('settings.players', [s.blockedPlayers?.length || 0])))}
+        ${section('display', 'settings.display_management', settingsToggle('imagesEnabled', 'settings.images_enabled', 'settings.images_help') + settingsToggle('refreshWidgetEnabled', 'settings.refresh_widget_enabled', 'settings.refresh_widget_help') + settingsToggle('tietieHaloEnabled', 'settings.tietie_halo', 'settings.tietie_halo_help') + nav('haloStyle', 'settings.tietie_halo_style', t('settings.tietie_halo_style_open')) + settingsToggle('tietieBodyClickEnabled', 'settings.tietie_body_click', 'settings.tietie_body_click_help') + nav('modeSelect', 'settings.load_mode_settings', t(s.urlLoadMode === 'whitelist' ? 'settings.whitelist' : 'settings.unrestricted')) + nav('whitelist', 'settings.domain_whitelist', t('settings.domains', [s.allowedDomains?.length || 0])) + nav('blocked', 'settings.blocked_players', t('settings.players', [s.blockedPlayers?.length || 0])))}
         ${section('images', 'settings.image_options',
             settingsToggle('domainWarningEnabled', 'settings.untrusted_domain_warning')
             + settingsToggle('animatedImageEnabled', 'settings.enable_animated_images')
@@ -728,6 +732,12 @@ window.ShuangSettings = {
     nav: (page) => _navigateTo(page),
     back: () => _goBack(),
 
+    haloStyle: (key, value, commit) => setHaloStyle(key, value, commit),
+    resetHaloStyle: () => {
+        resetHaloStyleSettings();
+        _renderCurrentPage();
+    },
+
     toggle: (key) => {
         const s = getSettings();
         s[key] = key === "gifFpsSyncGame" ? !s[key] : s[key] === false;
@@ -913,6 +923,7 @@ function _renderCurrentPage() {
         case "scan": _renderScanPage(); break;
         case "blocked": _renderBlockedPage(); break;
         case "roomPick": _renderRoomPickPage(); break;
+        case "haloStyle": container.innerHTML = renderHaloStylePage(); initHaloStylePage(); break;
         case "unrestrictedConfirm": _renderUnrestrictedConfirmPage(); break;
         default: container.innerHTML = ""; break;
     }

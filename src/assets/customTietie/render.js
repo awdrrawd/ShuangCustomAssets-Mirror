@@ -20,9 +20,10 @@ import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./g
 import { TIETIE_ASSET_NAME } from "./constants.js";
 import {
     resolveVisualTarget, nativeSlotAt, shouldRedirectClick, screenToSource, bodyLocalClick,
-    bodyDrawMatrix, bodyTransformNode
+    bodyTransformNode
 } from "./roomPick.mjs";
-import { getSettings } from "../../lib/settingsStorage.js";
+import { composeHalo } from "./halo.js";
+import { getSettings, getHaloStyle } from "../../lib/settingsStorage.js";
 
 const ANCHOR_TTL_MS = 400;
 
@@ -344,16 +345,14 @@ function hoveredRoomTarget() {
     return hoverCache.hit;
 }
 
-const HALO_SAMPLES = 16;
-const HALO_WIDTH = 4;
 /** 合成结果的重算上限：角色画布可能在原地重绘（换装/姿势），几何不变时也要定期刷新 */
 const HALO_CACHE_TTL_MS = 500;
 let haloCanvas = null;
 /** 当前描边目标的合成结果；输入不变时每帧只 blit 一次，不再重复 16 次整身叠加 */
 let haloCache = null;
 
-/** 影响描边结果的输入（几何、来源画布、画布尺寸），用于判断是否复用上一帧的合成 */
-function haloMatches(entry, body) {
+/** 影响描边结果的输入（几何、来源画布、画布尺寸、颜色/粗细），用于判断是否复用上一帧的合成 */
+function haloMatches(entry, body, style) {
     const s = entry?.sig;
     if (!s) return false;
     const g = body.geometry;
@@ -363,10 +362,11 @@ function haloMatches(entry, body) {
         && s.gx === g.x && s.gy === g.y && s.gw === g.w && s.gh === g.h
         && s.rotation === (g.rotation || 0)
         && s.mirror === !!body.mirror && s.invert === !!body.invert
+        && s.width === style.width && s.color === style.color
         && s.viewW === (MainCanvasWidth ?? 2000) && s.viewH === (MainCanvasHeight ?? 1000);
 }
 
-function haloSignature(body) {
+function haloSignature(body, style) {
     const g = body.geometry;
     const src = body.source;
     return {
@@ -376,69 +376,38 @@ function haloSignature(body) {
         gx: g.x, gy: g.y, gw: g.w, gh: g.h,
         rotation: g.rotation || 0,
         mirror: !!body.mirror, invert: !!body.invert,
+        width: style.width, color: style.color,
         viewW: MainCanvasWidth ?? 2000, viewH: MainCanvasHeight ?? 1000,
     };
 }
 
 /**
- * 悬停光圈：沿着目标人物实际画出的轮廓描边（与 AEE 外框同一做法）——
- * 把身体画布按实际绘制矩阵朝一圈方向各平移一次叠加，再减去原图，只剩一圈外缘，最后染色。
+ * 悬停光圈：沿着目标人物实际画出的轮廓描边（与 AEE 外框同一做法）。
  * 只标贴贴成员（body.displaced）：普通角色点击本来就走原生格子，光圈只会造成干扰。
+ * 颜色/粗细影响合成结果；发光模糊与透明度只影响每帧绘制，改了不需要重合成。
  */
-function composeHalo(body) {
-    const m = bodyDrawMatrix(body);
-    const { source } = body;
-    const w = source.w, h = source.h;
-    const corners = [[source.x, source.y], [source.x + w, source.y], [source.x + w, source.y + h], [source.x, source.y + h]]
-        .map(([px, py]) => [m[0] * px + m[2] * py + m[4], m[1] * px + m[3] * py + m[5]]);
-    const pad = HALO_WIDTH + 2;
-    const bx = Math.max(0, Math.floor(Math.min(...corners.map(c => c[0])) - pad));
-    const by = Math.max(0, Math.floor(Math.min(...corners.map(c => c[1])) - pad));
-    const bw = Math.min(MainCanvasWidth ?? 2000, Math.ceil(Math.max(...corners.map(c => c[0])) + pad)) - bx;
-    const bh = Math.min(MainCanvasHeight ?? 1000, Math.ceil(Math.max(...corners.map(c => c[1])) + pad)) - by;
-    if (bw <= 0 || bh <= 0) return null;
-    haloCanvas ??= document.createElement("canvas");
-    if (haloCanvas.width < bw) haloCanvas.width = bw;
-    if (haloCanvas.height < bh) haloCanvas.height = bh;
-    const off = haloCanvas.getContext("2d");
-    if (!off) return null;
-    off.setTransform(1, 0, 0, 1, 0, 0);
-    off.globalCompositeOperation = "source-over";
-    off.globalAlpha = 1;
-    off.clearRect(0, 0, haloCanvas.width, haloCanvas.height);
-    const blit = (dx, dy) => {
-        off.setTransform(m[0], m[1], m[2], m[3], m[4] - bx + dx, m[5] - by + dy);
-        off.drawImage(source.canvas, source.x, source.y, w, h, source.x, source.y, w, h);
-        off.setTransform(1, 0, 0, 1, 0, 0);
-    };
-    off.globalCompositeOperation = "lighter";
-    for (let i = 0; i < HALO_SAMPLES; i++) {
-        const angle = (i / HALO_SAMPLES) * Math.PI * 2;
-        blit(Math.cos(angle) * HALO_WIDTH, Math.sin(angle) * HALO_WIDTH);
-    }
-    off.globalCompositeOperation = "destination-out";
-    blit(0, 0);
-    off.globalCompositeOperation = "source-in";
-    off.fillStyle = "#4DD0E1";
-    off.fillRect(0, 0, bw, bh);
-    off.globalCompositeOperation = "source-over";
-    return { sig: haloSignature(body), canvas: haloCanvas, bx, by, bw, bh, at: Date.now() };
-}
-
 function drawRoomHalo() {
     if (!haloEnabled()) return;
     const hit = hoveredRoomTarget();
     if (!hit || typeof document === "undefined" || !hit.body.displaced) return;
+    const style = getHaloStyle();
+    haloCanvas ??= document.createElement("canvas");
     let entry = haloCache;
-    if (!haloMatches(entry, hit.body) || Date.now() - entry.at > HALO_CACHE_TTL_MS) {
-        entry = haloCache = composeHalo(hit.body);
+    if (!haloMatches(entry, hit.body, style) || Date.now() - entry.at > HALO_CACHE_TTL_MS) {
+        const halo = composeHalo(haloCanvas, hit.body, style, {
+            width: MainCanvasWidth ?? 2000,
+            height: MainCanvasHeight ?? 1000,
+        });
+        entry = haloCache = halo
+            ? { ...halo, sig: haloSignature(hit.body, style), at: Date.now() }
+            : null;
     }
     if (!entry) return;
     const ctx = MainCanvas;
     ctx.save();
-    ctx.globalAlpha = 0.95;
-    ctx.shadowColor = "#4DD0E1";
-    ctx.shadowBlur = 14;
+    ctx.globalAlpha = style.alpha;
+    ctx.shadowColor = style.color;
+    ctx.shadowBlur = style.blur;
     ctx.drawImage(entry.canvas, 0, 0, entry.bw, entry.bh, entry.bx, entry.by, entry.bw, entry.bh);
     ctx.restore();
 }

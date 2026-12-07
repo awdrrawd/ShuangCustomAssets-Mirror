@@ -1,4 +1,5 @@
 import { DEFAULT_CUTOUT_TOLERANCE, DEFAULT_CUTOUT_FEATHER } from "./backgroundRemovalCore.mjs";
+import { HALO_DEFAULTS, normalizeHaloStyle } from "./haloStyle.mjs";
 import { ASSET_BASES } from "./mirrors.js";
 
 export const SETTINGS_KEY = "ShuangCustomAssets";
@@ -31,6 +32,10 @@ const DEFAULTS = {
     refreshWidgetEnabled: true,
     tietieHaloEnabled: true,
     tietieBodyClickEnabled: true,
+    tietieHaloColor: HALO_DEFAULTS.color,
+    tietieHaloWidth: HALO_DEFAULTS.width,
+    tietieHaloBlur: HALO_DEFAULTS.blur,
+    tietieHaloAlpha: HALO_DEFAULTS.alpha,
     allowedDomains: [...DEFAULT_ALLOWED_DOMAINS],
     domainWarningEnabled: true,
     animatedImageEnabled: true,
@@ -59,4 +64,15 @@ export function getSettings() {
         if (s[k] === undefined) s[k] = k === "allowedDomains" ? [...DEFAULT_ALLOWED_DOMAINS] : v;
     }
     return s;
+}
+
+/** 房间光圈与设置页预览共用的规范化样式（颜色/粗细/发光/透明度） */
+export function getHaloStyle() {
+    const s = getSettings();
+    return normalizeHaloStyle({
+        color: s.tietieHaloColor,
+        width: s.tietieHaloWidth,
+        blur: s.tietieHaloBlur,
+        alpha: s.tietieHaloAlpha,
+    });
 }
