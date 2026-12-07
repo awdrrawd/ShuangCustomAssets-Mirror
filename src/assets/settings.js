@@ -11,6 +11,7 @@ import { isScaUser } from "../lib/modTag.js";
 import { exportPlayerBackup, importPlayerBackup, CRAFT_KEY } from "../lib/persistence.js";
 import { packetBytes, extensionPacket, ACCOUNT_UPDATE_LIMIT } from "../lib/accountCapacity.js";
 import { clearCutoutCache } from "@lib/backgroundRemoval.js";
+import { readPixel } from "@lib/canvasPixel.mjs";
 import {
     renderHaloStylePage, initHaloStylePage, setHaloStyle,
     resetHaloStyle as resetHaloStyleSettings
@@ -281,11 +282,14 @@ function _applyTheme() {
     _lastThemeCheck = now;
     let dark = false;
     try {
-        // 采样面板区域中心（逻辑坐标 1000,460）的背景像素
-        const px = MainCanvas.getImageData(1000, 460, 1, 1).data;
-        const lum = 0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2];
-        dark = lum < 128;
-        // ponytail: canvas 若被跨域贴图污染，getImageData 抛错 -> 回退亮色主题
+        // 采样面板区域中心（逻辑坐标 1000,460）的背景像素；中转画布避免反复读回游戏画布
+        const canvas = MainCanvas?.canvas;
+        const px = canvas ? readPixel(canvas, 1000, 460) : null;
+        if (px) {
+            const lum = 0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2];
+            dark = lum < 128;
+        }
+        // 读不到（被跨域贴图污染 / 无画布）时保持亮色主题
     } catch (_) { dark = false; }
     el.classList.toggle("sca-dark", dark);
 }

@@ -24,6 +24,7 @@ import {
 } from "./roomPick.mjs";
 import { composeHalo } from "./halo.js";
 import { getSettings, getHaloStyle } from "../../lib/settingsStorage.js";
+import { readPixel } from "../../lib/canvasPixel.mjs";
 
 const ANCHOR_TTL_MS = 400;
 
@@ -318,13 +319,8 @@ function roomPointerActive() {
 function bodyAlphaAt(body, x, y) {
     const pos = screenToSource(body, x, y);
     if (!pos) return false;
-    try {
-        const ctx = body.source.canvas.getContext?.("2d");
-        if (!ctx) return true;
-        const px = Math.min(body.source.canvas.width - 1, Math.max(0, Math.floor(pos.px)));
-        const py = Math.min(body.source.canvas.height - 1, Math.max(0, Math.floor(pos.py)));
-        return ctx.getImageData(px, py, 1, 1).data[3] > 8;
-    } catch { return true; }
+    const px = readPixel(body.source.canvas, pos.px, pos.py);
+    return px ? px[3] > 8 : true;
 }
 
 function resolveRoomTarget(x, y) {
