@@ -77,6 +77,15 @@ Clicks made while dragging do not trigger panel buttons or the top-right exit.
 - In two-page rooms (more than 10 players), if the current page contains part of the group, missing members are drawn in order before or after the visible block. Supplemented members draw bodies only, without names. A group entirely on the other page is not supplemented.
 - `/focus`, character details, item details and dialog views skip cross-page supplementation.
 
+## Room Hover Halo and Body Click
+
+- When a Cuddle group (2+ members) is in the room, hovering a Cuddle member's **actually drawn body** outlines it with a cyan halo. Ordinary players are not highlighted.
+- With **Click cuddled bodies** enabled (default), clicking a body that Cuddle moved or rotated selects that player; transparent pixels pass through to the player behind, and overlapping bodies resolve to the topmost opaque one.
+- Native room slots still work: clicking a member's original slot or their pinned name label selects them as before. Native behavior wins; the halo only previews who a click would select.
+- Only active in the chat room character view: character/item dialogs and `/focus` disable it. Members supplemented from the other page are not clickable.
+- Both toggles live under **Settings → Display management** and are independent: "Cuddle hover halo" and "Click cuddled bodies".
+- The halo only samples character bodies (furniture and background are always drawn before characters); while the pointer rests on one spot, the composed halo is cached instead of recomputed every frame.
+
 ## Sync Rules
 
 Each member stores a full group snapshot in their own Cuddle item (group ID, version, members and each member's own placement parameters). Three hidden messages speed up synchronization:
