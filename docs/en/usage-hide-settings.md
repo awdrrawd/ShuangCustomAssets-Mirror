@@ -37,7 +37,7 @@ The "Texture Failure Guard" switch at the top of the page (on by default) contro
 
 Every category row has its own "Details" button, opening per-group control for that category; tabs inside the page still let you switch categories:
 
-- Every part group in the selected category is listed (for example `Cloth`, `Bra`, `Panties`) with its own show/hide toggle.
+- Every part group in the selected category is listed with its localized name (for example "Top", "Bra", "Panties"; custom Luzi groups are tagged with their origin) and its own show/hide toggle.
 - A per-group choice overrides the category switch: you can allow one group while its category is hidden, or hide one group while its category is shown. Groups without an override keep following the category.
 - Changes are previewed locally only. Click "Confirm & sync" at the top-right to upload once; this sends a single edit broadcast instead of one per toggle.
 - Click the back arrow or leave the dialog to discard the session and restore the overrides from before you entered.

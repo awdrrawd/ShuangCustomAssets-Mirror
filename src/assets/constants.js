@@ -1,5 +1,6 @@
 import { messages } from "../i18n/messages.js";
 import { MIRRORS, ASSET_BASES } from "../lib/mirrors.js";
+import { HIDE_GROUPS } from "../lib/hideGroups.mjs";
 /**
  * 自定义贴图道具 - 常量定义
  * 所有常量集中管理，避免分散在各模块中
@@ -274,95 +275,54 @@ export const HIDE_CATEGORIES = [
         key: "HideEmoticon",
         label: messages.CN["constants.emoticon"],
         labelEn: messages.EN["constants.emoticon"],
-        groups: [
-            "Emoticon"
-        ]
+        groups: HIDE_GROUPS.emoticon
     },
     {
         key: "HideCosplay",
         label: messages.CN["constants.cosplay"],
         labelEn: messages.EN["constants.cosplay"],
-        groups: [
-            "HairFront", "HairBack", "新前发_Luzi", "新后发_Luzi", "额外头发_Luzi",
-            "新前发_Luzi_stack", "新后发_Luzi_stack",
-            "TailStraps", "Luzi_TailStraps_0",
-            "Wings", "Wings_笨笨蛋Luzi",
-            "动物身体_Luzi", "额外身高_Luzi"
-        ]
+        groups: HIDE_GROUPS.cosplay
     },
     {
         key: "HideFacial",
         label: messages.CN["constants.face"],
         labelEn: messages.EN["constants.face"],
-        groups: [
-            "Eyes", "Eyes2", "Eyebrows", "Blush", "EyeShadow",
-            "FacialHair", "Mouth", "左眼_Luzi", "右眼_Luzi"
-        ]
+        groups: HIDE_GROUPS.facial
     },
     {
         key: "HideHead",
         label: messages.CN["constants.head"],
         labelEn: messages.EN["constants.head"],
-        groups: [
-            "Head"
-        ]
+        groups: HIDE_GROUPS.head
     },
     {
         key: "HideBodyUpper",
         label: messages.CN["constants.body_upper"],
         labelEn: messages.EN["constants.body_upper"],
-        groups: [
-            "BodyUpper", "Nipples",
-            "ArmsLeft", "ArmsRight", "HandsLeft", "HandsRight"
-        ]
+        groups: HIDE_GROUPS.bodyUpper
     },
     {
         key: "HideBodyLower",
         label: messages.CN["constants.body_lower"],
         labelEn: messages.EN["constants.body_lower"],
-        groups: [
-            "BodyLower", "Pussy",
-            "Height", "BodyStyle", "Pronouns",
-            "外观工具"
-        ]
+        groups: HIDE_GROUPS.bodyLower
     },
     {
         key: "HideClothing",
         label: messages.CN["constants.clothing"],
         labelEn: messages.EN["constants.clothing"],
-        groups: [
-            "Fluids", "BodyMarkings", "Decals", "Liquid2_Luzi", "身体痕迹_Luzi", "BodyMarkings2_Luzi",
-            "Glasses", "Mask", "Hat", "FaceMarkings", "Mask_笨笨蛋Luzi", "Hat_笨笨蛋Luzi",
-            "Cloth", "ClothLower", "ClothOuter", "ClothAccessory",
-            "Suit", "SuitLower", "Corset", "Bra", "Panties",
-            "Cloth_笨笨蛋Luzi", "Cloth_笨笨笨蛋Luzi2", "ClothLower_笨笨蛋Luzi", "ClothLower_笨笨笨蛋Luzi2",
-            "Bra_笨笨蛋Luzi", "Panties_笨笨蛋Luzi", "Suit_笨笨蛋Luzi", "SuitLower_笨笨蛋Luzi",
-            "ClothAccessory_笨笨蛋Luzi", "ClothAccessory_笨笨笨蛋Luzi2", "长袖子_Luzi",
-            "HairAccessory1", "HairAccessory2", "HairAccessory3",
-            "HairAccessory3_笨笨蛋Luzi", "Luzi_HairAccessory3_1", "Luzi_HairAccessory3_2",
-            "Necklace", "Necklace_笨笨蛋Luzi",
-            "Gloves", "Bracelet", "HandAccessoryLeft", "HandAccessoryRight", "Gloves_笨笨蛋Luzi",
-            "Socks", "SocksLeft", "SocksRight", "Shoes", "AnkletLeft", "AnkletRight", "Garters", "Shoes_笨笨蛋Luzi",
-            "Jewelry", "Luzi_Jewelry_0"
-        ]
+        groups: HIDE_GROUPS.clothing
     },
     {
         key: "HideItems",
         label: messages.CN["constants.restraints"],
         labelEn: messages.EN["constants.restraints"],
-        groups: [
-            "ItemAddon", "ItemArms", "ItemBoots", "ItemBreast", "ItemButt",
-            "ItemDevices", "ItemEars", "ItemFeet", "ItemHands", "ItemHead",
-            "ItemHood", "ItemLegs", "ItemMisc", "ItemMouth", "ItemMouth2",
-            "ItemMouth3", "ItemNeck", "ItemNeckAccessories", "ItemNeckRestraints",
-            "ItemNipples", "ItemNipplesPiercings", "ItemNose", "ItemPelvis",
-            "ItemTorso", "ItemTorso2", "ItemVulva", "ItemVulvaPiercings", "ItemHandheld"
-        ]
+        groups: HIDE_GROUPS.restraints
     }
 ];
 
 // 所有可隐藏的组名（用于 AllowHide）
-export const ALL_HIDEABLE_GROUPS = HIDE_CATEGORIES.flatMap(c => c.groups);
+export { ALL_HIDEABLE_GROUPS } from "../lib/hideGroups.mjs";
 
 // 数值字段标识符（X偏移/Y偏移/缩放X/缩放Y/透明度：真实 DOM <input type="number">，可直接输入，
 // 旁边配自绘 +/- 步进按钮；同时用于 stepperPress 长按状态追踪的字段 id，
