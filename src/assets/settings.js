@@ -11,6 +11,11 @@ import { isScaUser } from "../lib/modTag.js";
 import { exportPlayerBackup, importPlayerBackup, CRAFT_KEY } from "../lib/persistence.js";
 import { packetBytes, extensionPacket, ACCOUNT_UPDATE_LIMIT } from "../lib/accountCapacity.js";
 import { clearCutoutCache } from "@lib/backgroundRemoval.js";
+import { readPixel } from "@lib/canvasPixel.mjs";
+import {
+    renderHaloStylePage, initHaloStylePage, setHaloStyle,
+    resetHaloStyle as resetHaloStyleSettings
+} from "./customTietie/haloStylePage.js";
 
 import { SETTINGS_KEY, getSettings, ALWAYS_ALLOWED_DOMAINS, DEFAULT_ALLOWED_DOMAINS } from "../lib/settingsStorage.js";
 export { getSettings } from "../lib/settingsStorage.js";
@@ -277,11 +282,14 @@ function _applyTheme() {
     _lastThemeCheck = now;
     let dark = false;
     try {
-        // 采样面板区域中心（逻辑坐标 1000,460）的背景像素
-        const px = MainCanvas.getImageData(1000, 460, 1, 1).data;
-        const lum = 0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2];
-        dark = lum < 128;
-        // ponytail: canvas 若被跨域贴图污染，getImageData 抛错 -> 回退亮色主题
+        // 采样面板区域中心（逻辑坐标 1000,460）的背景像素；中转画布避免反复读回游戏画布
+        const canvas = MainCanvas?.canvas;
+        const px = canvas ? readPixel(canvas, 1000, 460) : null;
+        if (px) {
+            const lum = 0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2];
+            dark = lum < 128;
+        }
+        // 读不到（被跨域贴图污染 / 无画布）时保持亮色主题
     } catch (_) { dark = false; }
     el.classList.toggle("sca-dark", dark);
 }
@@ -330,13 +338,14 @@ function _renderMainPage() {
     const s = getSettings();
     const section = (id, label, content) => `<section id="sca-section-${id}" class="sca-anchor"><h2 class="sca-section-title">${t(label)}</h2><div class="sca-card">${content}</div></section>`;
     const nav = (page, label, detail) => settingRow(label, `<button class="sca-btn" onclick="ShuangSettings.nav('${page}')">${detail}</button>`);
-    const sections = [['main', 'settings.main_controls'], ['display', 'settings.display_management'], ['images', 'settings.image_options'], ['cache', 'settings.cache_management']];
+    const sections = [['main', 'settings.main_controls'], ['display', 'settings.display_management'], ['tietie', 'settings.tietie_section'], ['images', 'settings.image_options'], ['cache', 'settings.cache_management']];
     _getContainer().innerHTML = `<div class="sca-page active sca-flex" style="padding:4px 16px 12px">
         <div class="sca-title">${t('settings.custom_texture_settings')} - v${ModInfo.version}</div>
         <nav class="sca-tabs">${sections.map(([id, label]) => `<button class="sca-btn" onclick="ShuangSettings.jump('${id}')">${t(label)}</button>`).join('')}<span data-sca-capacity title="${t('settings.backup_capacity_help')}" style="display:block;align-self:center;width:200px;flex:0 0 200px;padding:8px 10px;border:1px solid var(--sca-btn-border);border-radius:6px;background:var(--sca-card-bg);white-space:nowrap"></span></nav>
         <div data-sca-scroll style="overflow-y:auto;min-height:0;flex:1;padding-right:12px">
         ${section('main', 'settings.main_controls', settingsToggle('pluginEnabled', 'settings.plugin_enabled', 'settings.plugin_help'))}
-        ${section('display', 'settings.display_management', settingsToggle('imagesEnabled', 'settings.images_enabled', 'settings.images_help') + settingsToggle('refreshWidgetEnabled', 'settings.refresh_widget_enabled', 'settings.refresh_widget_help') + settingsToggle('tietieHaloEnabled', 'settings.tietie_halo', 'settings.tietie_halo_help') + settingsToggle('tietieBodyClickEnabled', 'settings.tietie_body_click', 'settings.tietie_body_click_help') + nav('modeSelect', 'settings.load_mode_settings', t(s.urlLoadMode === 'whitelist' ? 'settings.whitelist' : 'settings.unrestricted')) + nav('whitelist', 'settings.domain_whitelist', t('settings.domains', [s.allowedDomains?.length || 0])) + nav('blocked', 'settings.blocked_players', t('settings.players', [s.blockedPlayers?.length || 0])))}
+        ${section('display', 'settings.display_management', settingsToggle('imagesEnabled', 'settings.images_enabled', 'settings.images_help') + settingsToggle('refreshWidgetEnabled', 'settings.refresh_widget_enabled', 'settings.refresh_widget_help') + nav('modeSelect', 'settings.load_mode_settings', t(s.urlLoadMode === 'whitelist' ? 'settings.whitelist' : 'settings.unrestricted')) + nav('whitelist', 'settings.domain_whitelist', t('settings.domains', [s.allowedDomains?.length || 0])) + nav('blocked', 'settings.blocked_players', t('settings.players', [s.blockedPlayers?.length || 0])))}
+        ${section('tietie', 'settings.tietie_section', settingsToggle('tietieHaloEnabled', 'settings.tietie_halo', 'settings.tietie_halo_help') + nav('haloStyle', 'settings.tietie_halo_style', t('settings.tietie_halo_style_open')) + settingsToggle('tietieBodyClickEnabled', 'settings.tietie_body_click', 'settings.tietie_body_click_help') + settingsToggle('tietieGlobalHighlightEnabled', 'settings.tietie_global_highlight', 'settings.tietie_global_highlight_help'))}
         ${section('images', 'settings.image_options',
             settingsToggle('domainWarningEnabled', 'settings.untrusted_domain_warning')
             + settingsToggle('animatedImageEnabled', 'settings.enable_animated_images')
@@ -728,6 +737,12 @@ window.ShuangSettings = {
     nav: (page) => _navigateTo(page),
     back: () => _goBack(),
 
+    haloStyle: (key, value, commit) => setHaloStyle(key, value, commit),
+    resetHaloStyle: () => {
+        resetHaloStyleSettings();
+        _renderCurrentPage();
+    },
+
     toggle: (key) => {
         const s = getSettings();
         s[key] = key === "gifFpsSyncGame" ? !s[key] : s[key] === false;
@@ -913,6 +928,7 @@ function _renderCurrentPage() {
         case "scan": _renderScanPage(); break;
         case "blocked": _renderBlockedPage(); break;
         case "roomPick": _renderRoomPickPage(); break;
+        case "haloStyle": container.innerHTML = renderHaloStylePage(); initHaloStylePage(); break;
         case "unrestrictedConfirm": _renderUnrestrictedConfirmPage(); break;
         default: container.innerHTML = ""; break;
     }

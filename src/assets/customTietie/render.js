@@ -20,9 +20,11 @@ import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./g
 import { TIETIE_ASSET_NAME } from "./constants.js";
 import {
     resolveVisualTarget, nativeSlotAt, shouldRedirectClick, screenToSource, bodyLocalClick,
-    bodyDrawMatrix, bodyTransformNode
+    bodyAwayFromSlot, bodyTransformNode
 } from "./roomPick.mjs";
-import { getSettings } from "../../lib/settingsStorage.js";
+import { composeHalo } from "./halo.js";
+import { getSettings, getHaloStyle } from "../../lib/settingsStorage.js";
+import { readPixel } from "../../lib/canvasPixel.mjs";
 
 const ANCHOR_TTL_MS = 400;
 
@@ -303,6 +305,8 @@ function bindCharacterViewDraw() {
 
 const haloEnabled = () => getSettings().tietieHaloEnabled !== false;
 const bodyClickEnabled = () => getSettings().tietieBodyClickEnabled !== false;
+/** 高亮显示全局应用：不限于本插件的贴贴组，其他模组摆离原位的身体也纳入 */
+const globalHighlightEnabled = () => getSettings().tietieGlobalHighlightEnabled === true;
 
 /** 滑鼠目前在房间角色视图内、且没有开着对话框（对话框期间不做任何房间点选） */
 function roomPointerActive() {
@@ -317,13 +321,8 @@ function roomPointerActive() {
 function bodyAlphaAt(body, x, y) {
     const pos = screenToSource(body, x, y);
     if (!pos) return false;
-    try {
-        const ctx = body.source.canvas.getContext?.("2d");
-        if (!ctx) return true;
-        const px = Math.min(body.source.canvas.width - 1, Math.max(0, Math.floor(pos.px)));
-        const py = Math.min(body.source.canvas.height - 1, Math.max(0, Math.floor(pos.py)));
-        return ctx.getImageData(px, py, 1, 1).data[3] > 8;
-    } catch { return true; }
+    const px = readPixel(body.source.canvas, pos.px, pos.py);
+    return px ? px[3] > 8 : true;
 }
 
 function resolveRoomTarget(x, y) {
@@ -336,7 +335,7 @@ function resolveRoomTarget(x, y) {
  */
 let hoverCache = { x: NaN, y: NaN, at: 0, hit: null, frame: -1 };
 function hoveredRoomTarget() {
-    if (!frameModel?.groups.size || !roomSlots.length || !roomPointerActive()) return null;
+    if (!(frameModel?.groups.size || globalHighlightEnabled()) || !roomSlots.length || !roomPointerActive()) return null;
     const now = Date.now();
     if (hoverCache.x !== MouseX || hoverCache.y !== MouseY || now - hoverCache.at > 100) {
         hoverCache = { x: MouseX, y: MouseY, at: now, hit: resolveRoomTarget(MouseX, MouseY) };
@@ -344,61 +343,82 @@ function hoveredRoomTarget() {
     return hoverCache.hit;
 }
 
-const HALO_SAMPLES = 16;
-const HALO_WIDTH = 4;
+/** 合成结果的重算上限：角色画布可能在原地重绘（换装/姿势），几何不变时也要定期刷新 */
+const HALO_CACHE_TTL_MS = 500;
 let haloCanvas = null;
+/** 当前描边目标的合成结果；输入不变时每帧只 blit 一次，不再重复 16 次整身叠加 */
+let haloCache = null;
+
+/** 影响描边结果的输入（几何、来源画布、画布尺寸、颜色/粗细），用于判断是否复用上一帧的合成 */
+function haloMatches(entry, body, style) {
+    const s = entry?.sig;
+    if (!s) return false;
+    const g = body.geometry;
+    const src = body.source;
+    return s.id === body.id && s.canvas === src.canvas
+        && s.sx === src.x && s.sy === src.y && s.sw === src.w && s.sh === src.h
+        && s.gx === g.x && s.gy === g.y && s.gw === g.w && s.gh === g.h
+        && s.rotation === (g.rotation || 0)
+        && s.mirror === !!body.mirror && s.invert === !!body.invert
+        && s.width === style.width && s.color === style.color
+        && s.viewW === (MainCanvasWidth ?? 2000) && s.viewH === (MainCanvasHeight ?? 1000);
+}
+
+function haloSignature(body, style) {
+    const g = body.geometry;
+    const src = body.source;
+    return {
+        id: body.id,
+        canvas: src.canvas,
+        sx: src.x, sy: src.y, sw: src.w, sh: src.h,
+        gx: g.x, gy: g.y, gw: g.w, gh: g.h,
+        rotation: g.rotation || 0,
+        mirror: !!body.mirror, invert: !!body.invert,
+        width: style.width, color: style.color,
+        viewW: MainCanvasWidth ?? 2000, viewH: MainCanvasHeight ?? 1000,
+    };
+}
+
+/** 高亮名字：先用光圈颜色铺一圈更宽的外轮廓，再把原色名字盖回最上层 */
+function drawHighlightedName(item, style) {
+    const glow = Math.max(2, Math.min(4, Number(style.width) || 1));
+    const d = glow / 2;
+    const offsets = [
+        [-glow, 0], [glow, 0], [0, -glow], [0, glow],
+        [-d, -d], [d, -d], [-d, d], [d, d],
+    ];
+    for (const [dx, dy] of offsets) DrawText(item.text, item.x + dx, item.y + dy, style.color, style.color);
+    DrawText(item.text, item.x, item.y, item.color, "Black");
+}
 
 /**
- * 悬停光圈：沿着目标人物的外观轮廓描边（与 AEE 外框同一做法）——
- * 把身体画布按实际绘制矩阵朝一圈方向各平移一次叠加，再减去原图，只剩一圈外缘，最后染色。
+ * 悬停光圈：沿着目标人物实际画出的轮廓描边（与 AEE 外框同一做法）。
+ * 只标贴贴成员（body.displaced）：普通角色点击本来就走原生格子，光圈只会造成干扰。
+ * 颜色/粗细影响合成结果；发光模糊与透明度只影响每帧绘制，改了不需要重合成。
  */
 function drawRoomHalo() {
     if (!haloEnabled()) return;
     const hit = hoveredRoomTarget();
-    if (!hit || typeof document === "undefined") return;
-    const { body } = hit;
-    const m = bodyDrawMatrix(body);
-    const { source } = body;
-    const w = source.w, h = source.h;
-    const corners = [[source.x, source.y], [source.x + w, source.y], [source.x + w, source.y + h], [source.x, source.y + h]]
-        .map(([px, py]) => [m[0] * px + m[2] * py + m[4], m[1] * px + m[3] * py + m[5]]);
-    const pad = HALO_WIDTH + 2;
-    const bx = Math.max(0, Math.floor(Math.min(...corners.map(c => c[0])) - pad));
-    const by = Math.max(0, Math.floor(Math.min(...corners.map(c => c[1])) - pad));
-    const bw = Math.min(MainCanvasWidth ?? 2000, Math.ceil(Math.max(...corners.map(c => c[0])) + pad)) - bx;
-    const bh = Math.min(MainCanvasHeight ?? 1000, Math.ceil(Math.max(...corners.map(c => c[1])) + pad)) - by;
-    if (bw <= 0 || bh <= 0) return;
+    if (!hit || typeof document === "undefined" || !hit.body.displaced) return;
+    const style = getHaloStyle();
     haloCanvas ??= document.createElement("canvas");
-    if (haloCanvas.width < bw) haloCanvas.width = bw;
-    if (haloCanvas.height < bh) haloCanvas.height = bh;
-    const off = haloCanvas.getContext("2d");
-    if (!off) return;
-    off.setTransform(1, 0, 0, 1, 0, 0);
-    off.globalCompositeOperation = "source-over";
-    off.globalAlpha = 1;
-    off.clearRect(0, 0, haloCanvas.width, haloCanvas.height);
-    const blit = (dx, dy) => {
-        off.setTransform(m[0], m[1], m[2], m[3], m[4] - bx + dx, m[5] - by + dy);
-        off.drawImage(source.canvas, source.x, source.y, w, h, source.x, source.y, w, h);
-        off.setTransform(1, 0, 0, 1, 0, 0);
-    };
-    off.globalCompositeOperation = "lighter";
-    for (let i = 0; i < HALO_SAMPLES; i++) {
-        const angle = (i / HALO_SAMPLES) * Math.PI * 2;
-        blit(Math.cos(angle) * HALO_WIDTH, Math.sin(angle) * HALO_WIDTH);
+    let entry = haloCache;
+    if (!haloMatches(entry, hit.body, style) || Date.now() - entry.at > HALO_CACHE_TTL_MS) {
+        const halo = composeHalo(haloCanvas, hit.body, style, {
+            width: MainCanvasWidth ?? 2000,
+            height: MainCanvasHeight ?? 1000,
+        });
+        entry = haloCache = halo
+            ? { ...halo, sig: haloSignature(hit.body, style), at: Date.now() }
+            : null;
     }
-    off.globalCompositeOperation = "destination-out";
-    blit(0, 0);
-    off.globalCompositeOperation = "source-in";
-    off.fillStyle = "#4DD0E1";
-    off.fillRect(0, 0, bw, bh);
-    off.globalCompositeOperation = "source-over";
+    if (!entry) return;
     const ctx = MainCanvas;
     ctx.save();
-    ctx.globalAlpha = 0.95;
-    ctx.shadowColor = "#4DD0E1";
-    ctx.shadowBlur = 14;
-    ctx.drawImage(haloCanvas, 0, 0, bw, bh, bx, by, bw, bh);
+    ctx.globalAlpha = style.alpha;
+    ctx.shadowColor = style.color;
+    ctx.shadowBlur = style.blur;
+    ctx.drawImage(entry.canvas, 0, 0, entry.bw, entry.bh, entry.bx, entry.by, entry.bw, entry.bh);
     ctx.restore();
 }
 
@@ -489,6 +509,7 @@ export function setupTietieRender(hooks) {
             if (capture.name) {
                 const { text, color, offsetY } = capture.name;
                 const draw = {
+                    id: memberId,
                     text,
                     x: natural.X + 255 * natural.Zoom,
                     y: natural.Y + 980 * natural.Zoom + offsetY,
@@ -525,7 +546,18 @@ export function setupTietieRender(hooks) {
                 nameQueueActive = prevActive;
                 const pending = nameQueue;
                 nameQueue = prevQueue;
-                for (const item of pending) DrawText(item.text, item.x, item.y, item.color, "Black");
+                // 悬停目标的名字保持原色，只把外部描边换成光圈颜色；最后绘制避免被其他名字盖住
+                const hover = haloEnabled() ? hoveredRoomTarget() : null;
+                const highlightStyle = hover?.body?.displaced ? getHaloStyle() : null;
+                for (const item of pending) {
+                    if (highlightStyle && item.id === hover.id) continue;
+                    DrawText(item.text, item.x, item.y, item.color, "Black");
+                }
+                if (highlightStyle) {
+                    for (const item of pending) {
+                        if (item.id === hover.id) drawHighlightedName(item, highlightStyle);
+                    }
+                }
             }
             try { drawRoomHalo(); } catch (e) { Logger.warn("[Tietie] 悬停光圈失败:", e); }
             return ret;
@@ -551,9 +583,12 @@ export function setupTietieRender(hooks) {
         hooks.hookFunction("ChatRoomCharacterViewClick", 1000, (args, next) => {
             if (!bodyClickEnabled()) return next(args);
             try {
-                const hit = frameModel?.groups.size && roomPointerActive()
+                const scaGroups = !!frameModel?.groups.size;
+                const hit = (scaGroups || globalHighlightEnabled()) && roomPointerActive()
                     ? resolveRoomTarget(MouseX, MouseY) : null;
-                if (shouldRedirectClick(hit, nativeSlotAt(MouseX, MouseY, roomSlots))) {
+                // 本插件组员始终可点；其他模组的身体只有开关开启时才接管（普通身体保留原有的视觉优先行为）
+                if (hit && shouldRedirectClick(hit, nativeSlotAt(MouseX, MouseY, roomSlots))
+                    && (hit.body.displaced || (!hit.body.offSlot && scaGroups))) {
                     if (typeof OnlineGameClick === "function" && OnlineGameClick()) return;
                     const C = ChatRoomCharacterDrawlist?.find(c => Number(c.MemberNumber) === hit.id);
                     if (C && typeof ChatRoomCharacterViewClickCharacter === "function") {
@@ -615,7 +650,7 @@ export function setupTietieRender(hooks) {
         if (!previewNodes && !(frameModel && inRoomCharacterViewDraw)) return next(args);
         const node = nodeOfCanvas(source);
         // 房间绘制期间记录每个人实际画出的身体（含没被贴贴的人），点选才能按真实遮挡关系判断
-        const roomChar = inRoomCharacterViewDraw && !previewNodes && frameModel?.groups.size
+        const roomChar = inRoomCharacterViewDraw && !previewNodes && (frameModel?.groups.size || globalHighlightEnabled())
             ? roomCharacterOfBody(source) : null;
         if (!node && !roomChar) return next(args);
         const opts = { ...(args[4] ?? {}) };
@@ -641,8 +676,12 @@ export function setupTietieRender(hooks) {
         };
         if (node) bodyGeometries.set(Number(node.member.id), geometry);
         if (roomChar) {
+            const bodyId = Number(roomChar.MemberNumber);
+            const scaMember = !!node;
+            // 其他模组（如 Echo 的贴贴）把身体摆离原生槽位时，只有开关打开才纳入高亮/点选
+            const offSlot = scaMember ? false : bodyAwayFromSlot(geometry, roomSlots.find(s => s.id === bodyId));
             roomBodies.push({
-                id: Number(roomChar.MemberNumber),
+                id: bodyId,
                 // 蒙黑/染色时 BC 会借共用的 TempCanvas 画，内容随即被下一位覆盖；形状相同，改读角色自己的画布
                 source: {
                     canvas: source === (typeof TempCanvas !== "undefined" ? TempCanvas?.canvas : null)
@@ -652,7 +691,8 @@ export function setupTietieRender(hooks) {
                 geometry,
                 mirror: !!opts.Mirror,
                 invert: !!opts.Invert,
-                displaced: !!node,
+                displaced: scaMember || (offSlot && globalHighlightEnabled()),
+                offSlot,
             });
         }
         if (!node) return next(args);

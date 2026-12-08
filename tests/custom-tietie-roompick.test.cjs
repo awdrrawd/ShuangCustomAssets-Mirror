@@ -120,3 +120,52 @@ test("外观预览只认预览节点，不会回退到房间残留的 frameModel
     assert.equal(pick.bodyTransformNode(8, { previewNodes, frameModel, inRoomDraw: false }).gid, "preview");
     assert.equal(pick.bodyTransformNode(7, { previewNodes, frameModel, inRoomDraw: false }), null);
 });
+
+test("同一成员被画两次（正常 + 眨眼画布）：取最后画出的不透明身体，透明则回退到前一条", () => {
+    const normal = body(1, geo(900, 0));
+    const blink = body(1, geo(900, 0));
+    assert.equal(pick.resolveVisualTarget(1100, 500, slots, [normal, blink], always).body, blink, "后画的在上层");
+    const alpha = (b) => b === normal;   // 眨眼画布在该点透明，正常画布不透明
+    const hit = pick.resolveVisualTarget(1100, 500, slots, [normal, blink], alpha);
+    assert.equal(hit.via, "pixel");
+    assert.equal(hit.body, normal, "光圈应采样真正不透明的那张画布");
+});
+
+test("旋转 90° 的身体按旋转后的矩形命中，坐标反解到来源画布", () => {
+    // geo(0,0,500,1000) 绕中心 (250,500) 顺时针 90° 后占 x -250..750、y 250..750
+    const rot = body(1, geo(0, 0, 500, 1000, 90));
+    const farSlots = [{ id: 1, x: 900, y: 0, w: 400, h: 1000, zoom: 1 }];
+    assert.equal(pick.resolveVisualTarget(250, 100, farSlots, [rot], always), null, "原矩形内、旋转后已不覆盖");
+    const hit = pick.resolveVisualTarget(-100, 500, farSlots, [rot], always);
+    assert.equal(hit?.id, 1);
+    assert.equal(hit.via, "pixel");
+    const p = pick.screenToSource(rot, -100, 500);
+    assert.ok(Math.abs(p.px - 250) < 1e-6 && Math.abs(p.py - 850) < 1e-6, JSON.stringify(p));
+    assert.equal(pick.shouldRedirectClick(hit, pick.nativeSlotAt(-100, 500, farSlots)), true, "旋转伸出的部分不在任何格子里");
+});
+
+test("旋转 180° 的身体覆盖范围不变，点击与像素都映射到对角", () => {
+    const flipped = body(1, geo(0, 0, 500, 1000, 180));
+    const local = pick.bodyLocalClick(flipped, 100, 150);
+    assert.ok(Math.abs(local.x - 400) < 1e-9 && Math.abs(local.y - 850) < 1e-9, JSON.stringify(local));
+    const p = pick.screenToSource(flipped, 100, 150);
+    assert.ok(Math.abs(p.px - 400) < 1e-9 && Math.abs(p.py - 850) < 1e-9, JSON.stringify(p));
+    assert.equal(pick.resolveVisualTarget(250, 500, slots, [flipped], always)?.via, "pixel");
+});
+
+test("旋转后的身体整点透明：仍按原格子回退，回退携带旋转后的身体", () => {
+    const moved = body(1, geo(900, 0, 500, 1000, 90));
+    const hit = pick.resolveVisualTarget(100, 500, slots, [moved], () => false);
+    assert.equal(hit.via, "slot");
+    assert.equal(hit.id, 1);
+    assert.equal(hit.body.geometry.rotation, 90);
+});
+
+test("其他模组位移检测：偏离原生槽位才算，舍入误差不算", () => {
+    const slot = { id: 1, x: 100, y: 50, w: 400, h: 1000, zoom: 1 };
+    assert.equal(pick.bodyAwayFromSlot({ x: 101, y: 51 }, slot), false, "1px 舍入误差");
+    assert.equal(pick.bodyAwayFromSlot({ x: 103, y: 50 }, slot), true);
+    assert.equal(pick.bodyAwayFromSlot({ x: 100, y: 53 }, slot), true);
+    assert.equal(pick.bodyAwayFromSlot(null, slot), false, "没有身体");
+    assert.equal(pick.bodyAwayFromSlot({ x: 0, y: 0 }, null), false, "没有槽位");
+});
