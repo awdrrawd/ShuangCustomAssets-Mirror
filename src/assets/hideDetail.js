@@ -5,6 +5,7 @@
  */
 
 import { t, L, getLanguage } from "../i18n/index.js";
+import { resolveGroupLabel, buildTranslationMap, translateWithMap } from "../lib/hideGroupLabels.mjs";
 import { HIDE_CATEGORIES } from "./constants.js";
 import { state } from "./state.js";
 import { isGroupHidden, toggleGroupHidden, updateHideArray } from "./hideArray.js";
@@ -44,16 +45,16 @@ function getPageCount(groups) {
 }
 
 let _dictLanguage = null;
-let _dict = null;
+let _dictMap = null;
 
-/** 当前语言的资产翻译词典（BC 的 Assets/Female3DCG_<lang>.txt） */
-function activeDictionary() {
+/** 当前语言的资产翻译词典（BC 的 Assets/Female3DCG_<lang>.txt），转成「原文 -> 译文」Map */
+function activeDictionaryMap() {
     const raw = typeof TranslationLanguage === "string" ? TranslationLanguage : "";
     const mapped = getLanguage();
     const languages = [...new Set([raw, mapped].filter(Boolean))];
     if (!languages.length) return null;
     const cacheKey = languages.join("|");
-    if (_dictLanguage === cacheKey && _dict) return _dict;
+    if (_dictLanguage === cacheKey && _dictMap) return _dictMap;
     try {
         if (typeof TranslationCache !== "object" || !TranslationCache) return null;
         let dict = null;
@@ -72,42 +73,32 @@ function activeDictionary() {
         }
         if (dict) {
             _dictLanguage = cacheKey;
-            _dict = dict;
+            _dictMap = buildTranslationMap(dict);
         }
-        return dict;
+        return _dictMap;
     } catch (_) {
         return null;
     }
 }
 
+/**
+ * 词典翻译。只认偶数下标的原文：游戏的扁平词典是 [原文, 译文, ...]，
+ * 用 indexOf 查已翻译过的文本会命中别人的译文，再取到错误的英文原文
+ * （详细调整页「手臂（左）」变成「Arm (Right)」就是这个原因）。
+ */
 function translateText(text) {
     if (!text) return text;
-    const dict = activeDictionary();
-    if (!dict || typeof TranslationString !== "function") return text;
-    try {
-        return TranslationString(text, dict) || text;
-    } catch (_) {
-        return text;
-    }
+    return translateWithMap(text, activeDictionaryMap());
 }
 
-/** 组名优先使用游戏翻译；没有组名条目时再试英文描述 */
-function localizeGroupLabel(group, description) {
-    const fallback = description && !String(description).startsWith("MISSING") ? description : "";
-    const byDescription = fallback ? translateText(fallback) : "";
-    if (byDescription && byDescription !== fallback) return byDescription;
-    const byName = translateText(group);
-    if (byName && byName !== group) return byName;
-    return fallback || group;
-}
-
-/** 游戏内的组显示名；自定义组或未注册组回退到内部组名 */
+/** 游戏内的组显示名；CN/EN 用本插件维护的标签表，其他语言走游戏词典 */
 function groupLabel(group) {
+    const language = getLanguage();
     try {
         const info = typeof AssetGroupGet === "function" ? AssetGroupGet("Female3DCG", group) : null;
-        return localizeGroupLabel(group, info?.Description);
+        return resolveGroupLabel(group, info?.Description, language, translateText);
     } catch (_) {
-        return localizeGroupLabel(group, "");
+        return resolveGroupLabel(group, "", language, translateText);
     }
 }
 
