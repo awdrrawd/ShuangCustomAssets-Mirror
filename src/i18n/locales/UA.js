@@ -1,4 +1,6 @@
 export default {
+    "settings.support": "Зворотний зв'язок",
+    "settings.support_help": "Долучайтеся до сервера Discord; перш ніж повідомити про помилку, прочитайте #faq.",
     "editPanel.free_transform": "Вільне перетворення",
     "settings.craft_capacity": "Виготовлення",
     "settings.main_controls": "Основне керування",

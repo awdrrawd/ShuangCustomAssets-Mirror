@@ -5,6 +5,7 @@
 // @version      0.2.0-beta.1
 // @description  Shuang自定义道具 Beta（Cloudflare Pages test 分支；请先停用正式版 loader）
 // @author       Shuang
+// @supportURL   https://discord.gg/vdhWjMpm8C
 // @icon         https://test.shuang-custom-assets.pages.dev/SCA_slider.png
 // @match        https://*.bondageprojects.elementfx.com/R*/*
 // @match        https://*.bondage-europe.com/R*/*

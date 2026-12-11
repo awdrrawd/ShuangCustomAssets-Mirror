@@ -5,6 +5,7 @@
 // @version      0.1.0
 // @description  Shuang的自定义道具扩展 - 支持动态贴图等功能
 // @author       Shuang
+// @supportURL   https://discord.gg/vdhWjMpm8C
 // @icon         https://shuang-custom-assets.pages.dev/SCA_slider.png
 // @match        https://*.bondageprojects.elementfx.com/R*/*
 // @match        https://*.bondage-europe.com/R*/*

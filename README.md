@@ -102,6 +102,22 @@ javascript:(async()=>{const h=location.hostname;if(!/(bondageprojects|bondage-eu
 - 控制台会显示 `[ShuangAssets] Shuang自定义道具扩展 v0.2.x ✅ loaded`（版本号随构建变化）
 - 进入任意部位的物品栏，可找到「自定义贴图」道具；「杂项」栏还可找到「自定义贴贴」道具
 
+## 💬 帮助与反馈
+
+遇到问题、想交流贴图做法、跟进版本更新，或者想找人一起拍照，加入 Discord 服务器：
+
+[**加入 Discord 服务器**](https://discord.gg/vdhWjMpm8C)　（永久邀请，`discord.gg/vdhWjMpm8C`）
+
+报 bug 前请先看 `#faq`；在 `#bug-reports` 发帖时按模板填全：
+
+- 控制台首行 `[ShuangAssets] Shuang自定义道具扩展 vX.Y.Z`（F12 → Console）
+- 通道：正式版 / Beta
+- 浏览器 + 油猴版本 + 所在的 BC 服务器
+- 复现步骤、期望与实际、报错截图
+- 其他模组（怀疑冲突时列出）
+
+代码与翻译的修改仍走仓库 MR：<https://gitgud.io/yeshuang26/shuangcustomassets>
+
 ## ✨ 功能特性
 
 ### 自定义贴图道具

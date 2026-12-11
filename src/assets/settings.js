@@ -5,7 +5,7 @@ import { t } from "../i18n/index.js";
  */
 import { Logger, cancelTextureImageLoads } from "@lib/utils.js";
 import { setTextureDownloadsEnabled } from "../lib/imageLimits.js";
-import { BADGE_ICON_URL, ASSET_NAME, MAX_TEXTURE_COUNT } from "./constants.js";
+import { BADGE_ICON_URL, ASSET_NAME, MAX_TEXTURE_COUNT, SUPPORT_DISCORD_URL } from "./constants.js";
 import ModInfo from "../modInfo.js";
 import { isScaUser } from "../lib/modTag.js";
 import { exportPlayerBackup, importPlayerBackup, CRAFT_KEY } from "../lib/persistence.js";
@@ -385,7 +385,7 @@ function _renderMainPage() {
         <div class="sca-title">${t('settings.custom_texture_settings')} - v${ModInfo.version}</div>
         <nav class="sca-tabs">${sections.map(([id, label]) => `<button class="sca-btn" onclick="ShuangSettings.jump('${id}')">${t(label)}</button>`).join('')}<span data-sca-capacity title="${t('settings.backup_capacity_help')}" style="display:block;align-self:center;width:200px;flex:0 0 200px;padding:8px 10px;border:1px solid var(--sca-btn-border);border-radius:6px;background:var(--sca-card-bg);white-space:nowrap"></span></nav>
         <div data-sca-scroll style="overflow-y:auto;min-height:0;flex:1;padding-right:12px">
-        ${section('main', 'settings.main_controls', settingsToggle('pluginEnabled', 'settings.plugin_enabled', 'settings.plugin_help'))}
+        ${section('main', 'settings.main_controls', settingsToggle('pluginEnabled', 'settings.plugin_enabled', 'settings.plugin_help') + settingRow('settings.support', `<a class="sca-btn" href="${SUPPORT_DISCORD_URL}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Discord</a>`, 'settings.support_help'))}
         ${section('display', 'settings.display_management', settingsToggle('imagesEnabled', 'settings.images_enabled', 'settings.images_help') + settingsToggle('refreshWidgetEnabled', 'settings.refresh_widget_enabled', 'settings.refresh_widget_help') + nav('modeSelect', 'settings.load_mode_settings', t(s.urlLoadMode === 'whitelist' ? 'settings.whitelist' : 'settings.unrestricted')) + nav('whitelist', 'settings.domain_whitelist', t('settings.domains', [s.allowedDomains?.length || 0])) + nav('blocked', 'settings.blocked_players', t('settings.players', [s.blockedPlayers?.length || 0])))}
         ${section('tietie', 'settings.tietie_section', settingsToggle('tietieHaloEnabled', 'settings.tietie_halo', 'settings.tietie_halo_help') + nav('haloStyle', 'settings.tietie_halo_style', t('settings.tietie_halo_style_open')) + settingsToggle('tietieBodyClickEnabled', 'settings.tietie_body_click', 'settings.tietie_body_click_help') + settingsToggle('tietieGlobalHighlightEnabled', 'settings.tietie_global_highlight', 'settings.tietie_global_highlight_help'))}
         ${section('images', 'settings.image_options',

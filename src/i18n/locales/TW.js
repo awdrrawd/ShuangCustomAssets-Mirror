@@ -1,4 +1,6 @@
 export default {
+    "settings.support": "回饋與交流",
+    "settings.support_help": "遇到問題或想交流，加入 Discord 伺服器；回報 bug 前先看 #faq。",
     "editPanel.free_transform": "任意變形",
     "settings.craft_capacity": "訂製",
     "settings.main_controls": "主要控制",

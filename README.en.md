@@ -102,6 +102,22 @@ Detailed documentation:
 
 > 简体中文教程见 [docs/](./docs/) 目录。
 
+## 💬 Help & Feedback
+
+Join the Discord server for help, bug reports, version updates, and screenshots:
+
+[**Join the Discord server**](https://discord.gg/vdhWjMpm8C) (permanent invite, `discord.gg/vdhWjMpm8C`)
+
+Check `#faq` before reporting a bug. Use the template in `#bug-reports`:
+
+- Version line from the console: `[ShuangAssets] ... vX.Y.Z` (F12 → Console)
+- Channel: production / Beta
+- Browser + Tampermonkey version + which BC server
+- Steps to reproduce, expected vs actual, console errors
+- Other mods (list them when you suspect a conflict)
+
+Code and translation changes still go through merge requests: <https://gitgud.io/yeshuang26/shuangcustomassets>
+
 ## ✨ Features
 
 ### Custom Texture item

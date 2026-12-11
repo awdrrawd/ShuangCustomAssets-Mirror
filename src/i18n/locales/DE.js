@@ -1,4 +1,6 @@
 export default {
+    "settings.support": "Feedback & Community",
+    "settings.support_help": "Tritt dem Discord-Server bei; lies vor einem Bugreport zuerst #faq.",
     "editPanel.free_transform": "Frei transformieren",
     "settings.craft_capacity": "Anfertigung",
     "settings.main_controls": "Hauptsteuerung",
