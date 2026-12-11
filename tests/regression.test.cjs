@@ -112,7 +112,7 @@ function item(textures = [texture()]) {
 
 
 
-test('settings scroll follows touch pointers because the game blocks native panning', () => {
+test('settings scroll follows touch moves because the game blocks native panning', () => {
     const { api } = session({ getComputedStyle: () => ({ overflowY: 'auto' }) });
     const listeners = new Map();
     const container = {
@@ -126,20 +126,25 @@ test('settings scroll follows touch pointers because the game blocks native pann
     const scroller = { scrollHeight: 900, clientHeight: 300, scrollTop: 100, parentElement: container, closest: () => null };
     api.settings.enableSettingsDragScroll(container);
 
-    let prevented = 0;
-    const event = overrides => ({
-        pointerId: 1, pointerType: 'touch', button: 0, buttons: 1, clientY: 300,
-        target: scroller, preventDefault: () => { prevented++; }, stopPropagation() {}, ...overrides
+    let prevented = 0, stopped = 0;
+    const event = (touches, target = scroller) => ({
+        touches, changedTouches: touches, target,
+        preventDefault: () => { prevented++; }, stopPropagation: () => { stopped++; }
     });
-    container.fire('pointerdown', event());
+    container.fire('touchstart', event([{ identifier: 1, clientY: 300 }]));
     // 手指抖动低于阈值时不滚动、也不吞掉点击。
-    container.fire('pointermove', event({ clientY: 296 }));
+    container.fire('touchmove', event([{ identifier: 1, clientY: 296 }]));
     assert.equal(scroller.scrollTop, 100);
-    container.fire('pointermove', event({ clientY: 280 }));
+    assert.equal(prevented, 0);
+    // 超过阈值后按整段位移滚动，后续 move 连续生效，不会一次只走一小步。
+    container.fire('touchmove', event([{ identifier: 1, clientY: 280 }]));
     assert.equal(scroller.scrollTop, 120);
-    assert.equal(prevented, 1);
+    container.fire('touchmove', event([{ identifier: 1, clientY: 200 }]));
+    assert.equal(scroller.scrollTop, 200);
+    assert.equal(prevented, 2);
+    assert.equal(stopped, 2);
 
-    container.fire('pointerup', event({ buttons: 0 }));
+    container.fire('touchend', event([{ identifier: 1, clientY: 200 }]));
     let clickPrevented = 0;
     container.fire('click', { preventDefault: () => { clickPrevented++; }, stopPropagation() {} });
     assert.equal(clickPrevented, 1);
@@ -160,8 +165,8 @@ test('settings scroll ignores touch drags that start on form fields', () => {
     const input = { parentElement: scroller, closest: selector => selector.includes('input') ? input : null };
     api.settings.enableSettingsDragScroll(container);
 
-    container.fire('pointerdown', { pointerId: 1, pointerType: 'touch', button: 0, buttons: 1, clientY: 300, target: input, preventDefault() {} });
-    container.fire('pointermove', { pointerId: 1, pointerType: 'touch', button: 0, buttons: 1, clientY: 200, target: scroller, preventDefault() {} });
+    container.fire('touchstart', { touches: [{ identifier: 1, clientY: 300 }], changedTouches: [{ identifier: 1, clientY: 300 }], target: input, preventDefault() {} });
+    container.fire('touchmove', { touches: [{ identifier: 1, clientY: 200 }], changedTouches: [{ identifier: 1, clientY: 200 }], target: scroller, preventDefault() {} });
     assert.equal(scroller.scrollTop, 100);
 });
 
@@ -1091,8 +1096,8 @@ test('settings drag scroll skips controls, uses a movement threshold and release
     handlers.pointerdown({ ...event, target: { closest: () => ({}) } });
     handlers.pointermove({ ...event, clientY: 100 }); assert.equal(scroller.scrollTop, 150);
     handlers.pointerdown({ ...event, pointerType: 'touch' });
-    handlers.pointermove({ ...event, clientY: 100 }); assert.equal(scroller.scrollTop, 250);
-    assert.equal(prevented, 2);
+    handlers.pointermove({ ...event, clientY: 100 }); assert.equal(scroller.scrollTop, 150);
+    assert.equal(prevented, 1);
 });
 
 function seedBackup(api, player, backup) {

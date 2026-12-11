@@ -204,8 +204,8 @@ function _injectStyle() {
     document.head.appendChild(s);
 }
 
-// 触摸拖动同样走指针事件。滚动容器自身必须 touch-action:none，否则浏览器会
-// 接管该手势并触发 pointercancel（面板祖先的 touch-action 管不到滚动元素本身）。
+// 触摸不能用 pointer 事件：移动端浏览器接管手势时会发 pointercancel，一次滑动只能走一小步。
+// 改用 touch 事件自行写 scrollTop；滚动容器及后代保持 touch-action:none，避免原生滚动抢手势。
 const DRAG_SCROLL_THRESHOLD_MOUSE = 4;
 const DRAG_SCROLL_THRESHOLD_TOUCH = 10;
 function findScrollableAncestor(target, boundary) {
@@ -216,29 +216,28 @@ function findScrollableAncestor(target, boundary) {
     }
     return null;
 }
+function findTouch(list, id) {
+    if (!list) return null;
+    for (const touch of list) if (touch.identifier === id) return touch;
+    return null;
+}
 
 export function enableSettingsDragScroll(container) {
-    let drag = null, suppressClick = false;
+    let drag = null, touchDrag = null, suppressClick = false;
     container.addEventListener("pointerdown", event => {
         suppressClick = false;
         drag = null;
-        if (event.button !== 0) return;
-        const touch = event.pointerType === "touch";
-        // 触摸可从按钮/卡片上开始拖动；只在移动超过阈值后抑制这次点击。
-        const skip = touch
-            ? 'input,select,textarea,[contenteditable="true"]'
-            : 'button,input,select,textarea,a,[contenteditable="true"],[onclick]';
-        if (event.target.closest(skip)) return;
+        if (event.pointerType === "touch" || event.button !== 0 ||
+            event.target.closest('button,input,select,textarea,a,[contenteditable="true"],[onclick]')) return;
         const scroller = findScrollableAncestor(event.target, container);
         if (!scroller) return;
-        drag = { scroller, pointer: event.pointerId, y: event.clientY, top: scroller.scrollTop, touch };
+        drag = { scroller, pointer: event.pointerId, y: event.clientY, top: scroller.scrollTop };
     });
     container.addEventListener("pointermove", event => {
         if (!drag || drag.pointer !== event.pointerId) return;
-        if (!drag.touch && !(event.buttons & 1)) { drag = null; return; }
+        if (!(event.buttons & 1)) { drag = null; return; }
         const delta = event.clientY - drag.y;
-        const threshold = drag.touch ? DRAG_SCROLL_THRESHOLD_TOUCH : DRAG_SCROLL_THRESHOLD_MOUSE;
-        if (!suppressClick && Math.abs(delta) < threshold) return;
+        if (!suppressClick && Math.abs(delta) < DRAG_SCROLL_THRESHOLD_MOUSE) return;
         if (!suppressClick) container.setPointerCapture(event.pointerId);
         suppressClick = true;
         drag.scroller.scrollTop = drag.top - delta;
@@ -250,6 +249,35 @@ export function enableSettingsDragScroll(container) {
         if (container.hasPointerCapture(event.pointerId)) container.releasePointerCapture(event.pointerId);
     };
     for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) container.addEventListener(name, finish);
+
+    container.addEventListener("touchstart", event => {
+        suppressClick = false;
+        touchDrag = null;
+        if (event.touches.length !== 1) return;
+        // 从输入框/下拉框起手保留原生输入操作；按钮和卡片仍可起手拖动。
+        if (event.target.closest('input,select,textarea,[contenteditable="true"]')) return;
+        const scroller = findScrollableAncestor(event.target, container);
+        if (!scroller) return;
+        const touch = event.touches[0];
+        touchDrag = { scroller, id: touch.identifier, y: touch.clientY, top: scroller.scrollTop };
+    }, { passive: true });
+    container.addEventListener("touchmove", event => {
+        if (!touchDrag) return;
+        const touch = findTouch(event.changedTouches, touchDrag.id);
+        if (!touch) return;
+        const delta = touch.clientY - touchDrag.y;
+        if (!suppressClick && Math.abs(delta) < DRAG_SCROLL_THRESHOLD_TOUCH) return;
+        suppressClick = true;
+        touchDrag.scroller.scrollTop = touchDrag.top - delta;
+        event.preventDefault();
+        event.stopPropagation();
+    }, { passive: false });
+    for (const name of ["touchend", "touchcancel"]) {
+        container.addEventListener(name, event => {
+            if (touchDrag && findTouch(event.changedTouches, touchDrag.id)) touchDrag = null;
+        }, { passive: true });
+    }
+
     container.addEventListener("click", event => {
         if (suppressClick) { event.preventDefault(); event.stopPropagation(); suppressClick = false; }
     }, true);
