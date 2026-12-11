@@ -70,11 +70,13 @@ module.exports = {
                     fileName: "bookmarklet.html",
                     source: fs.readFileSync(path.join(__dirname, "bookmarklet.html"))
                 });
-                this.emitFile({
-                    type: "asset",
-                    fileName: "loader.beta.user.js",
-                    source: fs.readFileSync(path.join(__dirname, "loader.beta.user.js"))
-                });
+                for (const loader of ["loader.user.js", "loader.beta.user.js"]) {
+                    this.emitFile({
+                        type: "asset",
+                        fileName: loader,
+                        source: fs.readFileSync(path.join(__dirname, loader))
+                    });
+                }
                 // Tutorial is self-contained (screenshots are embedded data URIs), so the
                 // same file can serve as both / and /docs/tutorial.html.
                 const tutorial = fs.readFileSync(path.join(__dirname, "docs", "tutorial.html"));
