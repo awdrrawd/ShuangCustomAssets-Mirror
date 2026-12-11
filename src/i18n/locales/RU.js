@@ -1,7 +1,10 @@
 export default {
     "settings.credits": "Разработчики",
-    "settings.support": "Обратная связь",
-    "settings.support_help": "Присоединяйтесь к серверу Discord; перед отчётом об ошибке прочитайте #faq.",
+    "settings.about": "О плагине",
+    "settings.about_tagline": "Пользовательские текстуры и групповые позы для Bondage Club",
+    "settings.contact": "Связаться",
+    "settings.contact_help": "Здесь принимают отчёты об ошибках, предложения и новости версий.",
+    "settings.join_discord": "Присоединиться",
     "editPanel.free_transform": "Трансформация",
     "settings.craft_capacity": "Изготовление",
     "settings.main_controls": "Основное управление",

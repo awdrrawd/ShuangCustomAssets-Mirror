@@ -1,7 +1,10 @@
 export default {
     "settings.credits": "Розробники",
-    "settings.support": "Зворотний зв'язок",
-    "settings.support_help": "Долучайтеся до сервера Discord; перш ніж повідомити про помилку, прочитайте #faq.",
+    "settings.about": "Про плагін",
+    "settings.about_tagline": "Власні текстури та групові пози для Bondage Club",
+    "settings.contact": "Зв'язок",
+    "settings.contact_help": "Тут приймають звіти про помилки, пропозиції та новини версій.",
+    "settings.join_discord": "Долучитися",
     "editPanel.free_transform": "Вільне перетворення",
     "settings.craft_capacity": "Виготовлення",
     "settings.main_controls": "Основне керування",

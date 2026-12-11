@@ -1,7 +1,10 @@
 export default {
     "settings.credits": "Développeurs",
-    "settings.support": "Retour & communauté",
-    "settings.support_help": "Rejoignez le serveur Discord ; lisez #faq avant de signaler un bug.",
+    "settings.about": "À propos",
+    "settings.about_tagline": "Textures personnalisées et poses de groupe pour Bondage Club",
+    "settings.contact": "Contact",
+    "settings.contact_help": "Rapports de bugs, suggestions et notes de version.",
+    "settings.join_discord": "Rejoindre le serveur",
     "editPanel.free_transform": "Transformation libre",
     "settings.craft_capacity": "Création",
     "settings.main_controls": "Commandes principales",

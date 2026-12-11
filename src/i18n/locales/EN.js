@@ -1,7 +1,10 @@
 export default {
     "settings.credits": "Developers",
-    "settings.support": "Feedback & community",
-    "settings.support_help": "Join the Discord server for help; check #faq before reporting a bug.",
+    "settings.about": "About",
+    "settings.about_tagline": "Custom textures and group poses for Bondage Club",
+    "settings.contact": "Contact",
+    "settings.contact_help": "Bug reports, feature requests and release notes.",
+    "settings.join_discord": "Join the server",
     "editPanel.free_transform": "Transform",
     "settings.craft_capacity": "Craft",
     "settings.main_controls": "Main controls",

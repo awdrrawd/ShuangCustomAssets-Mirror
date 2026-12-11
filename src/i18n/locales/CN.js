@@ -1,7 +1,10 @@
 export default {
     "settings.credits": "开发成员",
-    "settings.support": "反馈与交流",
-    "settings.support_help": "遇到问题或想交流，加入 Discord 服务器；报 bug 前先看 #faq。",
+    "settings.about": "关于",
+    "settings.about_tagline": "Bondage Club 的自定义贴图与自定义贴贴插件",
+    "settings.contact": "联系我们",
+    "settings.contact_help": "问题反馈、功能建议与版本通知都在这里。",
+    "settings.join_discord": "加入服务器",
     "editPanel.free_transform": "任意变形",
     "settings.craft_capacity": "订制",
     "settings.main_controls": "主控制",
