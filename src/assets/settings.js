@@ -147,7 +147,7 @@ function _injectStyle() {
     --sca-input-bg:#fff; --sca-input-fg:#333; --sca-input-border:#ccc;
     --sca-th-bg:#fafafa; --sca-th-fg:#666; --sca-th-line:#e0e0e0;
     --sca-td-even:#f8f8f8; --sca-td-odd:#fff; --sca-td-hover:#eef6ff;
-    background:var(--sca-bg); color:var(--sca-fg); box-sizing:border-box; user-select:none; -webkit-user-select:none; touch-action:pan-y;
+    background:var(--sca-bg); color:var(--sca-fg); box-sizing:border-box; user-select:none; -webkit-user-select:none; touch-action:none;
 }
 #${CONTAINER_ID}.sca-dark {
     /* 暗色：检测到暗背景时切换（见 _applyTheme） */
@@ -158,7 +158,7 @@ function _injectStyle() {
     --sca-th-bg:#2c2f36; --sca-th-fg:#a0a6ae; --sca-th-line:#3a3d44;
     --sca-td-even:#282b31; --sca-td-odd:#23252b; --sca-td-hover:#31343c;
 }
-#${CONTAINER_ID} * { box-sizing:border-box; }
+#${CONTAINER_ID} * { box-sizing:border-box; touch-action:none; }
 #${CONTAINER_ID} input, #${CONTAINER_ID} textarea { user-select:text; -webkit-user-select:text; }
 #${CONTAINER_ID} img { -webkit-user-drag:none; }
 #${CONTAINER_ID} .sca-setting-row { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:12px 0; border-bottom:1px solid var(--sca-line); }
@@ -204,27 +204,41 @@ function _injectStyle() {
     document.head.appendChild(s);
 }
 
-/** Mouse/pen drag scrolling; touch uses the browser's native pan-y behavior. */
+// 触摸拖动同样走指针事件。滚动容器自身必须 touch-action:none，否则浏览器会
+// 接管该手势并触发 pointercancel（面板祖先的 touch-action 管不到滚动元素本身）。
+const DRAG_SCROLL_THRESHOLD_MOUSE = 4;
+const DRAG_SCROLL_THRESHOLD_TOUCH = 10;
+function findScrollableAncestor(target, boundary) {
+    let scroller = target;
+    while (scroller && scroller !== boundary) {
+        if (scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY)) return scroller;
+        scroller = scroller.parentElement;
+    }
+    return null;
+}
+
 export function enableSettingsDragScroll(container) {
     let drag = null, suppressClick = false;
     container.addEventListener("pointerdown", event => {
         suppressClick = false;
         drag = null;
-        if (event.pointerType === "touch" || event.button !== 0 ||
-            event.target.closest('button,input,select,textarea,a,[contenteditable="true"],[onclick]')) return;
-        let scroller = event.target;
-        while (scroller && scroller !== container) {
-            if (scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY)) break;
-            scroller = scroller.parentElement;
-        }
-        if (!scroller || scroller === container) return;
-        drag = { scroller, pointer: event.pointerId, y: event.clientY, top: scroller.scrollTop };
+        if (event.button !== 0) return;
+        const touch = event.pointerType === "touch";
+        // 触摸可从按钮/卡片上开始拖动；只在移动超过阈值后抑制这次点击。
+        const skip = touch
+            ? 'input,select,textarea,[contenteditable="true"]'
+            : 'button,input,select,textarea,a,[contenteditable="true"],[onclick]';
+        if (event.target.closest(skip)) return;
+        const scroller = findScrollableAncestor(event.target, container);
+        if (!scroller) return;
+        drag = { scroller, pointer: event.pointerId, y: event.clientY, top: scroller.scrollTop, touch };
     });
     container.addEventListener("pointermove", event => {
         if (!drag || drag.pointer !== event.pointerId) return;
-        if (!(event.buttons & 1)) { drag = null; return; }
+        if (!drag.touch && !(event.buttons & 1)) { drag = null; return; }
         const delta = event.clientY - drag.y;
-        if (!suppressClick && Math.abs(delta) < 4) return;
+        const threshold = drag.touch ? DRAG_SCROLL_THRESHOLD_TOUCH : DRAG_SCROLL_THRESHOLD_MOUSE;
+        if (!suppressClick && Math.abs(delta) < threshold) return;
         if (!suppressClick) container.setPointerCapture(event.pointerId);
         suppressClick = true;
         drag.scroller.scrollTop = drag.top - delta;
