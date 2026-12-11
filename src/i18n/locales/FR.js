@@ -1,4 +1,5 @@
 export default {
+    "settings.credits": "Développeurs",
     "settings.support": "Retour & communauté",
     "settings.support_help": "Rejoignez le serveur Discord ; lisez #faq avant de signaler un bug.",
     "editPanel.free_transform": "Transformation libre",

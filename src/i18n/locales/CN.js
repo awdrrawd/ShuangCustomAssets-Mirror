@@ -1,4 +1,5 @@
 export default {
+    "settings.credits": "开发成员",
     "settings.support": "反馈与交流",
     "settings.support_help": "遇到问题或想交流，加入 Discord 服务器；报 bug 前先看 #faq。",
     "editPanel.free_transform": "任意变形",

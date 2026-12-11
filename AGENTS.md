@@ -48,7 +48,7 @@ BC（Bondage Club）游戏的自定义贴图/装扮插件，油猴脚本形式�
 - 清理完成：容量只保留纯计算，不再 hook ServerSend 统计历史；拖曳鼠标/触控共用开始/结束处理；移除旧容量词条与重复封锁按钮分派。
 - 图片下载有超时/大小限制，动图解码有单图和全局预算；关闭动图跳过完整 JS 解码。超出 64M px 解码预算的 Animated WebP 不再直接失败，改走串流模式：保留压缩数据与 ImageDecoder，LRU 缓存 4 帧（第 0 帧钉住）+ 1 帧「上一次画出的帧」，预取 3 帧、未就绪时保留上一帧并在 16 ms 后快速重绘；帧时长读 ANMF 头。单张 720×1280×84 帧从 295 MiB 降到约 38 MB，代价是每帧约 10 ms 解码。翻译引擎、字库及教程结构集中 src/i18n/，支持 TW/CN/EN/DE/FR/RU/UA；字库按语言拆分于 src/i18n/locales/，messages.js 仅汇出目录；教程保存 key 并在绘制时翻译，旧 L(cn,en) 标签经字库映射沿用七语。npm test 运行回归测试。
 - Rollup 输出 dist/assets/main.js + 内容哈希应用模块，SDK 随包，入口在载入相依模块前检查同名 SDK 注册（等待游戏后再次检查）；旧 shuang-assets.js 保留相容入口，构建复制 PNG 资源。部署整个 dist。
-- 用户支持入口：Discord `https://discord.gg/vdhWjMpm8C`（永久邀请）。README 中/英加「帮助与反馈」段（报 bug 模板要点），两个 loader 加 `@supportURL`，设置页「主控制」新增「反馈与交流」行（常量 `SUPPORT_DISCORD_URL`，七语 key `settings.support` / `settings.support_help`）。服务器侧结构为 6 分类 14 频道、4 个论坛频道带标签、`#rules`/`#faq`/`#download` 置顶、`#bug-reports` 置顶模板帖、AutoMod 两条、`#changelog` webhook。
+- 用户支持入口：Discord `https://discord.gg/vdhWjMpm8C`（永久邀请）。README 中/英加「帮助与反馈」段（报 bug 模板要点），两个 loader 加 `@supportURL`，设置页「主控制」新增「反馈与交流」行（常量 `SUPPORT_DISCORD_URL`，七语 key `settings.support` / `settings.support_help`）与「开发成员」行（`DEV_MEMBERS = ["叶霜", "Likulisu"]`，七语 key `settings.credits`，名称不翻译）。服务器侧结构为 6 分类 14 频道、4 个论坛频道带标签、`#rules`/`#faq`/`#download` 置顶、`#bug-reports` 置顶模板帖、AutoMod 两条、`#changelog` webhook。
 - AssetManager 使用 SCA_INFO 安装标记限制自定义资产：未安装插件的目标角色不在道具列表显示贴图资产，操作来源也必须已广播 SCA 标记；标记按 MemberNumber 缓存，避免 BC 替换角色对象后误判，离房时清除。
 
 ### 技术要点 / 关键结构

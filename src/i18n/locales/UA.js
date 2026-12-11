@@ -1,4 +1,5 @@
 export default {
+    "settings.credits": "Розробники",
     "settings.support": "Зворотний зв'язок",
     "settings.support_help": "Долучайтеся до сервера Discord; перш ніж повідомити про помилку, прочитайте #faq.",
     "editPanel.free_transform": "Вільне перетворення",

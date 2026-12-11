@@ -267,6 +267,8 @@ export const UNTRUSTED_DOMAIN_IMAGE_URL = `${MIRRORS[0].origin}/SCA_untrusted_do
 export const BADGE_ICON_URL = `${ASSET_BASES[0]}/SCA_logo.png`;
 /** 用户反馈与交流（Discord 邀请，永久链接） */
 export const SUPPORT_DISCORD_URL = "https://discord.gg/vdhWjMpm8C";
+/** 开发成员名单（设置页展示，按显示顺序） */
+export const DEV_MEMBERS = ["叶霜", "Likulisu"];
 
 /**
  * 隐藏分类配置

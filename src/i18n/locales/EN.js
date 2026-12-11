@@ -1,4 +1,5 @@
 export default {
+    "settings.credits": "Developers",
     "settings.support": "Feedback & community",
     "settings.support_help": "Join the Discord server for help; check #faq before reporting a bug.",
     "editPanel.free_transform": "Transform",
