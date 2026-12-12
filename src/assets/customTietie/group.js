@@ -149,6 +149,11 @@ export function beginTietieRoomGrace(ms = 5000) {
     roomGraceUntil = Date.now() + ms;
 }
 
+/** 是否还在登录/进房/重连宽限期内（渲染层用它给还没同步到道具快照的组员补位） */
+export function isTietieRoomGraceActive() {
+    return Date.now() < roomGraceUntil;
+}
+
 const LEFT_KEY = "SCA_tietie_left";
 
 /** 主动摘掉道具时记下“已退出该组”，重放道具后不要被房间里残留的旧组自动拉回 */

@@ -16,7 +16,11 @@ import {
     frameOf, frameCenterX, slotCenterX, memberQuad, rotationHandle,
     geometryQuad, geometryHandle
 } from "./layout.mjs";
-import { scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot } from "./group.js";
+import {
+    scanRoomGroups, leaderOf, characterInGroup, readOwnSnapshot,
+    snapshotOfCharacter, isTietieRoomGraceActive
+} from "./group.js";
+import { collectMembers } from "./membership.mjs";
 import { TIETIE_ASSET_NAME } from "./constants.js";
 import {
     resolveVisualTarget, nativeSlotAt, shouldRedirectClick, screenToSource, bodyLocalClick,
@@ -98,15 +102,15 @@ function sameOrder(a, b) {
 function buildFrameModel() {
     const groups = new Map();
     const byMember = new Map();
+    // 进房/掉线重连后外观分批到达：道具里的快照可能还没落地，宽限期内按房间最新快照补位，
+    // 否则该成员会留在原生槽位，整组看起来「分开了」
+    const grace = isTietieRoomGraceActive();
+    const characters = roomCharacters.map(C => ({
+        id: Number(C.MemberNumber),
+        gid: snapshotOfCharacter(C)?.gid ?? null,
+    }));
     for (const { snap } of scanRoomGroups()) {
-        const nodes = [];
-        for (const C of roomCharacters) {
-            // 必须自己道具里的快照也属于这个组：摘掉/换组/新道具不再参与定位
-            if (!characterInGroup(C, snap.gid)) continue;
-            const id = Number(C.MemberNumber);
-            const member = findMember(snap, id);
-            if (member) nodes.push(member);
-        }
+        const nodes = collectMembers({ snap, characters, grace });
         if (nodes.length < 2) continue;
         const present = new Set(nodes.map(m => m.id));
         const leaderId = leaderOf(snap, present);

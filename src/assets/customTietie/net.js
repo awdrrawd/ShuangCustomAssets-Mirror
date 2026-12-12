@@ -99,6 +99,37 @@ function onLeaveMessage(data) {
     Logger.info(`[Tietie] 成员 #${leaver} 已摘道具，立即更新组`);
 }
 
+/**
+ * 进房/掉线重连后的「采纳组长快照」待办。
+ * 角色外观是异步分批到达的：playerItem() 还没就绪时 adoptLatestRoomSnapshot 会直接
+ * 返回，自己道具里的旧组快照永远补不回来 —— 房间里其他人看到的就是一个没参与重排的
+ * 成员。没就绪就留着待办，由 1s 轮询继续尝试（带截止时间，避免永久重试）。
+ */
+let rejoinHealPending = false;
+let rejoinHealDeadline = 0;
+const REJOIN_HEAL_TIMEOUT_MS = 20000;
+
+function beginRejoinHeal() {
+    rejoinHealPending = true;
+    rejoinHealDeadline = Date.now() + REJOIN_HEAL_TIMEOUT_MS;
+}
+
+/** @returns {boolean} 本次是否真正执行了同步（道具没就绪时为 false，待办保留） */
+function runRejoinHeal() {
+    if (!rejoinHealPending) return false;
+    const item = playerItem();
+    if (!item) {
+        if (Date.now() > rejoinHealDeadline) rejoinHealPending = false;
+        return false;
+    }
+    rejoinHealPending = false;
+    // 重登/回房：同组冲突以组长道具里的快照为准
+    try { adoptLatestRoomSnapshot(item, { preferLeader: true }); } catch (e) { Logger.warn("[Tietie] 采纳房间快照失败:", e); }
+    try { prunePlayerSnapshot(); } catch (e) { Logger.warn("[Tietie] 清理失联成员失败:", e); }
+    try { syncTietieLeash(); } catch (e) { Logger.warn("[Tietie] 同步带队失败:", e); }
+    return true;
+}
+
 export function setupTietieNet(hooks) {
     hooks.hookFunction("ChatRoomMessage", 0, (args, next) => {
         const data = args[0];
@@ -110,10 +141,14 @@ export function setupTietieNet(hooks) {
         return next(args);
     });
 
-    // 兜底轮询：即使对方客户端没广播外观更新，也能在约 1 秒内发现摘除/换组并顺位
+    // 兜底轮询：即使对方客户端没广播外观更新，也能在约 1 秒内发现摘除/换组并顺位；
+    // 顺带补做重连后的快照采纳（道具晚于 800ms 才就绪的情况）
     setInterval(() => {
         try {
-            if (Number(Player?.MemberNumber) > 0) prunePlayerSnapshot();
+            if (Number(Player?.MemberNumber) > 0) {
+                runRejoinHeal();
+                prunePlayerSnapshot();
+            }
         } catch (e) { Logger.warn("[Tietie] 定时清理失败:", e); }
     }, 1000);
 
@@ -121,12 +156,10 @@ export function setupTietieNet(hooks) {
     hooks.hookFunction("ChatRoomSync", 10, (args, next) => {
         const ret = next(args);
         beginTietieRoomGrace();
+        beginRejoinHeal();
         setTimeout(() => {
-            // 重登/回房：同组冲突以组长道具里的快照为准
-            try { adoptLatestRoomSnapshot(playerItem(), { preferLeader: true }); } catch (e) { Logger.warn("[Tietie] 采纳房间快照失败:", e); }
-            try { prunePlayerSnapshot(); } catch (e) { Logger.warn("[Tietie] 清理失联成员失败:", e); }
             try { requestGroupSync(); } catch (e) { Logger.warn("[Tietie] 同步请求失败:", e); }
-            try { syncTietieLeash(); } catch (e) { Logger.warn("[Tietie] 同步带队失败:", e); }
+            runRejoinHeal();
         }, 800);
         return ret;
     });
