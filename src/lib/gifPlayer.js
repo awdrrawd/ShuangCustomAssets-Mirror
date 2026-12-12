@@ -30,6 +30,8 @@ import { parseGIF, decompressFrames } from "gifuct-js";
 import UPNG from "upng-js";
 import { Logger } from "./utils.js";
 import { registerPrunableCache } from "./cacheGC.js";
+import { buildProxyUrl, normalizeProxyMode } from "./corsProxy.mjs";
+import { getSettings } from "./settingsStorage.js";
 
 /** @type {Map<string, GifEntry>} */
 const _gifCache = new Map();
@@ -112,6 +114,26 @@ function notifyReady(entry) {
         try { fn(); } catch (err) { Logger.error("[ShuangAssets] 动图就绪回调执行失败", err); }
     });
     entry._waiters.clear();
+}
+
+/**
+ * 下载原始字节：按代理策略决定是否走代理。
+ * - always：所有请求直接走代理；代理失败就失败，不回落直连
+ * - fallback：先直连，失败后再走代理
+ * 代理只用于这次取字节，动图缓存仍以原网址为 key。
+ */
+function fetchImageBufferWithProxy(url) {
+    let proxied = null;
+    try { proxied = buildProxyUrl(getSettings().corsProxyTemplate, url); } catch (_) { /* 设置不可读时按直连处理 */ }
+    let always = false;
+    try { always = normalizeProxyMode(getSettings().proxyMode) === "always"; } catch (_) { /* 读取失败按 fallback 处理 */ }
+    if (proxied && always) return fetchImageBuffer(proxied);
+    return fetchImageBuffer(url).catch((err) => {
+        // 超出大小限制是文件本身的问题，走代理不会变小
+        if (err?.message === "Image too large") throw err;
+        if (!proxied) throw err;
+        return fetchImageBuffer(proxied);
+    });
 }
 
 // === 载入并发限制 + 分块解码 ===
@@ -493,7 +515,7 @@ export function getAnimatedImage(url, onReady, animated = true) {
     scheduleDecodeTask(() => {
         // 条目在排队期间被 resetAnimatedImage 丢掉：不再发起下载
         if (_gifCache.get(url) !== entry) return Promise.resolve();
-        return fetchImageBuffer(url).then(async (buffer) => {
+        return fetchImageBufferWithProxy(url).then(async (buffer) => {
                 // 条目在下载期间被 resetAnimatedImage 丢掉时，不要再解码一份没人要的结果
                 if (_gifCache.get(url) !== entry) return;
                 const header = new Uint8Array(buffer, 0, Math.min(12, buffer.byteLength));
@@ -669,6 +691,17 @@ export function resetAnimatedImage(url) {
     try { entry.dispose?.(); } catch { /* decoder 可能已经关闭 */ }
     _gifCache.delete(url);
     return true;
+}
+
+/**
+ * 丢掉所有「下载/解码失败」的动图缓存，让它们在下次渲染时重新尝试。
+ * 代理设置变更后调用；内容不是动图的静态回退条目（failed 但没有 error）不重下，
+ * 静态图片自己的失败缓存由 utils.js 的 resetFailedCorsImages 处理。
+ */
+export function resetFailedAnimatedImages() {
+    for (const url of [..._gifCache.keys()]) {
+        if (_gifCache.get(url)?.error) resetAnimatedImage(url);
+    }
 }
 
 /**

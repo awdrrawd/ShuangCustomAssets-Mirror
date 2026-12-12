@@ -6,6 +6,8 @@ import { getImageTimeoutMs } from "./imageLimits.js";
  * 工具函数集合
  */
 import { registerPrunableCache } from "./cacheGC.js";
+import { buildProxyUrl, normalizeProxyMode } from "./corsProxy.mjs";
+import { getSettings } from "./settingsStorage.js";
 
 /**
  * 创建虚拟图片路径（用于动态生成的图片）
@@ -110,6 +112,24 @@ export const Logger = {
 const _corsImageCache = new Map();
 registerPrunableCache(_corsImageCache, t("utils.static_image"));
 
+/** 读取当前代理设置生成代理地址；未配置/模板无效/读取失败都返回 null（走普通失败流程） */
+function proxyUrlFor(url) {
+    try {
+        return buildProxyUrl(getSettings().corsProxyTemplate, url);
+    } catch (_) {
+        return null;
+    }
+}
+
+/** 当前是否为「全部走代理」策略；设置读取失败时按失败后回退处理 */
+function proxyAlwaysEnabled() {
+    try {
+        return normalizeProxyMode(getSettings().proxyMode) === "always";
+    } catch (_) {
+        return false;
+    }
+}
+
 /**
  * 获取一张 CORS 安全的图片
  * 每次被呼叫（不论是新建还是命中既有缓存）都会刷新该 entry 的 lastUsed 戳记；
@@ -131,28 +151,52 @@ export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
     let entry = _corsImageCache.get(url);
     if (!entry) {
         const img = new Image();
-        entry = { img, loaded: false, failed: false, lastUsed: Date.now(), _waiters: new Set(), playerTexture, _timeout: null };
-        const timeout = setTimeout(() => { img.src = ""; fail(); }, timeoutMs ?? getImageTimeoutMs());
-        entry._timeout = timeout;
-        img.addEventListener("load", () => {
-            clearTimeout(timeout);
-            entry.loaded = true;
+        // always 策略下从第一笔请求就用代理；fallback 策略先直连，失败再代理
+        const proxyUrl = playerTexture ? proxyUrlFor(url) : null;
+        const proxyFirst = Boolean(proxyUrl) && proxyAlwaysEnabled();
+        // proxied 记录当前用没用代理，避免失败后反复重试同一个代理
+        entry = { img, loaded: false, failed: false, lastUsed: Date.now(), _waiters: new Set(), playerTexture, _timeout: null, proxied: proxyFirst };
+        const limit = timeoutMs ?? getImageTimeoutMs();
+        let timer = null;
+        const notifyWaiters = () => {
             entry._waiters.forEach((fn) => { try { fn(); } catch (err) { Logger.error("[ShuangAssets] 图片就绪回调执行失败", err); } });
             entry._waiters.clear();
-        });
-        const fail = () => {
+        };
+        const armTimer = () => {
+            clearTimeout(timer);
+            timer = setTimeout(onFailure, limit);
+            entry._timeout = timer;
+        };
+        // 直连失败（error 或超时）时，如果设置里填了代理模板就先换代理地址重试一次；
+        // 代理仍失败才判定加载不出来。缓存 key 始终是原网址，代理只影响这次请求。
+        function onFailure() {
             if (entry.loaded) return;
-            clearTimeout(timeout);
+            if (!entry.proxied && playerTexture) {
+                const proxied = proxyUrl || proxyUrlFor(url);
+                if (proxied) {
+                    entry.proxied = true;
+                    armTimer();
+                    img.src = proxied; // 换 src 会中止上一笔请求
+                    return;
+                }
+            }
+            clearTimeout(timer);
             entry.loaded = true;
             entry.failed = true;
-            entry._waiters.forEach((fn) => { try { fn(); } catch (err) { Logger.error("[ShuangAssets] 图片就绪回调执行失败", err); } });
-            entry._waiters.clear();
+            img.src = "";
+            notifyWaiters();
             Logger.warn(t("utils.failed_to_load_image_the_host_likely_has_no_cors_access_control_a", [url]));
-        };
-        img.addEventListener("error", fail);
+        }
+        img.addEventListener("load", () => {
+            clearTimeout(timer);
+            entry.loaded = true;
+            notifyWaiters();
+        });
+        img.addEventListener("error", onFailure);
         // 必须在设置 src 之前设置 crossOrigin
         img.crossOrigin = "anonymous";
-        img.src = url;
+        armTimer();
+        img.src = proxyFirst ? proxyUrl : url;
         _corsImageCache.set(url, entry);
     } else {
         entry.playerTexture ||= playerTexture;
@@ -198,6 +242,17 @@ export function resetCorsImage(url) {
     entry.img.src = "";
     _corsImageCache.delete(url);
     return true;
+}
+
+/**
+ * 丢掉所有「失败或还没完成」的静态图片缓存，让下次渲染重新走一遍加载流程。
+ * 代理设置变更后调用：之前直连失败的结果已经写进缓存，不清掉的话重画仍命中失败条目。
+ */
+export function resetFailedCorsImages() {
+    for (const url of [..._corsImageCache.keys()]) {
+        const entry = _corsImageCache.get(url);
+        if (entry && (entry.failed || !entry.loaded)) resetCorsImage(url);
+    }
 }
 
 export default {

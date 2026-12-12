@@ -3,8 +3,10 @@ import { t } from "../i18n/index.js";
  * 自定义贴图 - 安全设置模块（DOM 版）
  * 使用 HTML/CSS 布局替代 canvas 绘制
  */
-import { Logger, cancelTextureImageLoads } from "@lib/utils.js";
+import { Logger, cancelTextureImageLoads, resetFailedCorsImages } from "@lib/utils.js";
 import { setTextureDownloadsEnabled } from "../lib/imageLimits.js";
+import { resetFailedAnimatedImages } from "../lib/gifPlayer.js";
+import { normalizeProxyTemplate, proxyTemplateError, normalizeProxyMode } from "../lib/corsProxy.mjs";
 import { BADGE_ICON_URL, ASSET_NAME, MAX_TEXTURE_COUNT, SUPPORT_DISCORD_URL, DEV_MEMBERS } from "./constants.js";
 import ModInfo from "../modInfo.js";
 import { isScaUser } from "../lib/modTag.js";
@@ -374,6 +376,14 @@ function _goBack() {
 function settingRow(label, control, help = "") {
     return `<div class="sca-setting-row"><div><span>${t(label)}</span>${help ? `<p class="sca-card-desc">${t(help)}</p>` : ""}</div><div class="sca-row">${control}</div></div>`;
 }
+/** 设置页里有用户自由输入的文本（代理模板），渲染进属性前必须转义 */
+function escapeAttr(value) {
+    return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
 function aboutCard() {
     const credits = DEV_MEMBERS
         .map(name => `<div class="sca-credit"><span class="sca-credit-avatar">${name.slice(0, 1)}</span><span class="sca-credit-name">${name}</span></div>`)
@@ -420,6 +430,9 @@ function capacityRow(key, label) {
 
 function _renderMainPage() {
     const s = getSettings();
+    const proxyError = proxyTemplateError(s.corsProxyTemplate || "");
+    const proxyMode = normalizeProxyMode(s.proxyMode);
+    const proxyReady = Boolean(s.corsProxyTemplate) && !proxyError;
     const section = (id, label, content) => `<section id="sca-section-${id}" class="sca-anchor"><h2 class="sca-section-title">${t(label)}</h2><div class="sca-card">${content}</div></section>`;
     const nav = (page, label, detail) => settingRow(label, `<button class="sca-btn" onclick="ShuangSettings.nav('${page}')">${detail}</button>`);
     const sections = [['main', 'settings.main_controls'], ['display', 'settings.display_management'], ['tietie', 'settings.tietie_section'], ['images', 'settings.image_options'], ['cache', 'settings.cache_management'], ['about', 'settings.about']];
@@ -450,6 +463,13 @@ function _renderMainPage() {
             + settingRow('settings.image_limit_max_animation_frames', `<input class="sca-input" type="number" min="1" max="2000" value="${s.imageLimitMaxAnimationFrames ?? 300}" style="width:85px" onchange="ShuangSettings.setImageLimit('imageLimitMaxAnimationFrames', this.value)">`)
             + settingRow('settings.image_limit_timeout', `<input class="sca-input" type="number" min="5" max="120" value="${Math.round((s.imageLimitTimeoutMs ?? 15000) / 1000)}" style="width:85px" onchange="ShuangSettings.setImageLimit('imageLimitTimeoutMs', this.value * 1000)"> <span style="font-size:13px;color:var(--sca-muted)">${t('settings.image_limit_seconds')}</span>`)
             + '</div></div>'
+            + '<div style="border-top:1px solid var(--sca-line);margin-top:12px;padding-top:12px">'
+            + `<div class="sca-card-title" style="font-size:15px;margin-bottom:2px">${t('settings.cors_proxy')}</div>`
+            + `<p class="sca-card-desc" style="margin:0 0 6px">${t('settings.cors_proxy_help')}</p>`
+            + `<input class="sca-input" type="text" value="${escapeAttr(s.corsProxyTemplate || '')}" placeholder="https://proxy.example.com/?url={url}" style="width:100%;box-sizing:border-box" onchange="ShuangSettings.setCorsProxy(this.value)">`
+            + (proxyError ? `<p class="sca-card-desc" style="margin:6px 0 0;color:#d84343">${t('settings.cors_proxy_invalid')}</p>` : '')
+            + settingRow('settings.proxy_mode', `<div style="${proxyReady ? '' : 'opacity:0.4;pointer-events:none'}"><button class="sca-btn ${proxyMode === 'always' ? 'primary' : ''}" aria-pressed="${proxyMode === 'always'}" onclick="ShuangSettings.setProxyMode('always')">${t('settings.proxy_mode_always')}</button><button class="sca-btn ${proxyMode === 'fallback' ? 'primary' : ''}" aria-pressed="${proxyMode === 'fallback'}" onclick="ShuangSettings.setProxyMode('fallback')">${t('settings.proxy_mode_fallback')}</button></div>`, 'settings.proxy_mode_help')
+            + '</div>'
         )}
         ${section('cache', 'settings.cache_management', settingRow('settings.backup_export', `<button class="sca-btn" onclick="ShuangSettings.exportBackup()">${t('settings.backup_export')}</button>`, 'settings.backup_help') + settingRow('settings.backup_import', `<button class="sca-btn" onclick="document.getElementById('ShuangBackupFile').click()">${t('settings.backup_import')}</button><input id="ShuangBackupFile" type="file" accept=".json,application/json" hidden onchange="ShuangSettings.importBackup(this)">`) + '<p data-sca-backup-status role="status" class="sca-card-desc"></p>')}
         <section id="sca-section-about" class="sca-anchor"><h2 class="sca-section-title">${t('settings.about')}</h2>${aboutCard()}</section>
@@ -854,6 +874,38 @@ window.ShuangSettings = {
         s[key] = num;
         saveSettings();
         _renderCurrentPage();
+    },
+
+    setCorsProxy: (val) => {
+        const s = getSettings();
+        const next = normalizeProxyTemplate(val);
+        if (s.corsProxyTemplate === next) return;
+        s.corsProxyTemplate = next;
+        saveSettings();
+        // 之前直连失败的结果已经写进缓存，不清掉的话重新渲染仍然命中失败条目
+        resetFailedCorsImages();
+        resetFailedAnimatedImages();
+        _refreshRoomCharacters();
+        const scroll = document.querySelector('[data-sca-scroll]')?.scrollTop || 0;
+        _renderCurrentPage();
+        const body = document.querySelector('[data-sca-scroll]');
+        if (body) body.scrollTop = scroll;
+    },
+
+    setProxyMode: (mode) => {
+        const s = getSettings();
+        const next = normalizeProxyMode(mode);
+        if (normalizeProxyMode(s.proxyMode) === next) return;
+        s.proxyMode = next;
+        saveSettings();
+        // 失败缓存里的条目按旧策略加载过，丢弃后才会按新策略重试
+        resetFailedCorsImages();
+        resetFailedAnimatedImages();
+        _refreshRoomCharacters();
+        const scroll = document.querySelector('[data-sca-scroll]')?.scrollTop || 0;
+        _renderCurrentPage();
+        const body = document.querySelector('[data-sca-scroll]');
+        if (body) body.scrollTop = scroll;
     },
 
     setBackgroundRemoval: (key, val) => {

@@ -655,6 +655,130 @@ test('animation disabled skips fetch/decode and untrusted hover skips loading', 
     assert.equal(fetched, 0);
 });
 
+test('animation download retries through the configured proxy after a direct failure', async () => {
+    const calls = [];
+    const bytes = new Uint8Array([1, 2, 3]);
+    const { api } = session({
+        fetch: async url => {
+            calls.push(url);
+            if (url.startsWith('https://example.com/')) throw new TypeError('Failed to fetch');
+            return { ok: true, headers: { get: () => null },
+                body: new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }) };
+        },
+    });
+    api.settings.getSettings().corsProxyTemplate = 'https://proxy.example/?url={url}';
+    api.settings.getSettings().proxyMode = 'fallback';
+    const url = 'https://example.com/proxy-anim.png';
+    const entry = api.images.getAnimatedImage(url, null, true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(calls, [url, 'https://proxy.example/?url=' + encodeURIComponent(url)]);
+    assert.equal(entry.loaded, true);
+    // 内容不是动图 -> 交还静态管线；关键是「没有因为代理模板而被判成硬失败」
+    assert.equal(entry.failed, true);
+    assert.equal(entry.error, undefined);
+});
+
+test('animation download keeps failing without a proxy template', async () => {
+    const calls = [];
+    const { api } = session({ fetch: async url => { calls.push(url); throw new TypeError('Failed to fetch'); } });
+    const entry = api.images.getAnimatedImage('https://example.com/no-proxy.png', null, true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(calls, ['https://example.com/no-proxy.png']);
+    assert.equal(entry.error, true);
+});
+
+test('static image retries through the configured proxy after a direct failure', async () => {
+    const seen = [];
+    class FakeImage {
+        constructor() { this.listeners = {}; this._src = ''; this.crossOrigin = null; }
+        addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+        set src(value) {
+            this._src = value;
+            if (!value) return;
+            seen.push(value);
+            const type = value.includes('proxy.example') ? 'load' : 'error';
+            queueMicrotask(() => { for (const fn of this.listeners[type] || []) fn(); });
+        }
+        get src() { return this._src; }
+    }
+    const { api } = session({ Image: FakeImage, setTimeout: () => 0, clearTimeout() {} });
+    api.settings.getSettings().corsProxyTemplate = 'https://proxy.example/?url={url}';
+    api.settings.getSettings().proxyMode = 'fallback';
+    const url = 'https://example.com/static.png';
+    const entry = await new Promise(resolve => {
+        const created = api.utils.getCorsImage(url, () => resolve(created), true);
+    });
+    assert.equal(entry.proxied, true);
+    assert.equal(entry.failed, false);
+    assert.equal(entry.loaded, true);
+    assert.deepEqual(seen, [url, 'https://proxy.example/?url=' + encodeURIComponent(url)]);
+});
+
+test('always mode loads animation bytes through the proxy without a direct request', async () => {
+    const calls = [];
+    const bytes = new Uint8Array([1, 2, 3]);
+    const { api } = session({
+        fetch: async url => {
+            calls.push(url);
+            return { ok: true, headers: { get: () => null },
+                body: new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }) };
+        },
+    });
+    api.settings.getSettings().corsProxyTemplate = 'https://proxy.example/?url={url}';
+    api.settings.getSettings().proxyMode = 'always';
+    const url = 'https://example.com/always-anim.png';
+    const entry = api.images.getAnimatedImage(url, null, true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(calls, ['https://proxy.example/?url=' + encodeURIComponent(url)]);
+    assert.equal(entry.loaded, true);
+    assert.equal(entry.error, undefined);
+});
+
+test('always mode image request uses the proxy first and never falls back to direct', async () => {
+    const seen = [];
+    class FailingImage {
+        constructor() { this.listeners = {}; this._src = ''; }
+        addEventListener(type, fn) { this.listeners[type] = fn; }
+        set src(value) {
+            this._src = value;
+            if (value) {
+                seen.push(value);
+                queueMicrotask(() => this.listeners.error?.());
+            }
+        }
+        get src() { return this._src; }
+    }
+    const { api } = session({ Image: FailingImage, setTimeout: () => 0, clearTimeout() {} });
+    api.settings.getSettings().corsProxyTemplate = 'https://proxy.example/?url={url}';
+    api.settings.getSettings().proxyMode = 'always';
+    const url = 'https://example.com/always-static.png';
+    const entry = api.utils.getCorsImage(url, null, true);
+    await Promise.resolve();
+    assert.deepEqual(seen, ['https://proxy.example/?url=' + encodeURIComponent(url)]);
+    assert.equal(entry.failed, true);
+});
+
+test('proxy change clears cached load failures so the next render retries', async () => {
+    class FailingImage {
+        constructor() { this.listeners = {}; this._src = ''; }
+        addEventListener(type, fn) { this.listeners[type] = fn; }
+        set src(value) {
+            this._src = value;
+            if (value) queueMicrotask(() => this.listeners.error?.());
+        }
+        get src() { return this._src; }
+    }
+    const { api } = session({ Image: FailingImage, setTimeout: () => 0, clearTimeout() {} });
+    const url = 'https://example.com/retry.png';
+    const entry = api.utils.getCorsImage(url, null, true);
+    await Promise.resolve();
+    assert.equal(entry.failed, true);
+    assert.ok(api.utils.peekCorsImage(url));
+    api.settings.getSettings().corsProxyTemplate = 'https://proxy.example/?url={url}';
+    api.utils.resetFailedCorsImages();
+    assert.equal(api.utils.peekCorsImage(url), undefined);
+});
+
 test('decode limits reject huge canvases and excessive frames before allocation', () => {
     const { api } = session();
     api.settings.getSettings().imageLimitsEnabled = true;

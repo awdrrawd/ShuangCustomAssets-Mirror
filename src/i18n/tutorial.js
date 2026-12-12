@@ -89,6 +89,21 @@ export const TUTORIAL_PAGES = [
         ]
     },
     {
+        title: "tutorial.image_loading_proxy",
+        lines: [
+            { key: "tutorial.broken_cors_headers_stop_images_loading_as_textures" },
+            { key: "tutorial.enable_the_proxy_in_image_controls" },
+            { key: "tutorial.url_placeholder_is_replaced_with_the_encoded_address" },
+            {},
+            { key: "tutorial.always_proxy_is_the_default" },
+            { key: "tutorial.fallback_mode_tries_direct_first" },
+            { key: "tutorial.the_proxy_hides_your_ip_from_the_image_host" },
+            { key: "tutorial.the_proxy_must_return_access_control_allow_origin" },
+            {},
+            { key: "tutorial.empty_disables_the_proxy_plugin_assets_stay_direct", color: "Gray" },
+        ]
+    },
+    {
         title: "tutorial.import_export",
         lines: [
             { key: "tutorial.three_buttons_at_the_bottom" },

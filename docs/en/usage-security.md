@@ -81,6 +81,31 @@ On the main settings page you can toggle "Untrusted domain warning":
 - **On**: when a non-whitelisted domain is encountered, a fixed warning image is displayed to alert you
 - **Off**: skip silently — the image is neither loaded nor rendered
 
+## Texture loading proxy
+
+Some image hosts send invalid CORS headers (for example a duplicated `Access-Control-Allow-Origin: *`, or a 404 page with no CORS header at all). The image itself is fine, but the browser refuses to let the plugin read its pixels or use it as a texture, and the console shows a CORS error or `TypeError: Failed to fetch`. In that case you can configure a proxy and load the image through it.
+
+- Location: Settings → Image controls → Texture loading proxy
+- Format: `https://proxy.example/?url={url}`
+- `{url}`: the URL-encoded image address (recommended)
+- `{url_raw}`: the image address inserted as-is (path-style proxies only)
+- Leave empty to disable
+
+Example: for `https://img.example/a.png`, entering `https://proxy.example/?url={url}` requests `https://proxy.example/?url=https%3A%2F%2Fimg.example%2Fa.png`.
+
+### Proxy strategy
+
+- **Always proxy** (default): every texture loads through the proxy. If the proxy fails the texture fails; there is no direct fallback, so a proxy outage never leaks your real IP.
+- **Only after a failure**: try direct first, then retry through the proxy if that fails. The console will show one direct failure first.
+- Both options are inactive while the proxy template is empty or invalid.
+
+Notes:
+
+- The proxy must return `Access-Control-Allow-Origin` (every real CORS proxy does), otherwise loading fails too
+- Caches stay keyed by the original URL; switching the strategy or editing the template retries previously failed textures
+- The proxy sees image URLs and your IP — only use one you trust (a self-hosted Cloudflare Worker passing bytes through is recommended)
+- It cannot fix a genuine 404, a login requirement, or hotlink protection
+
 ## Animated Images
 
 The main settings page provides GIF-related toggles (below "Untrusted domain warning"):

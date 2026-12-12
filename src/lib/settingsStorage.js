@@ -45,6 +45,10 @@ const DEFAULTS = {
     gifFrameRate: 100,
     gifFpsSyncGame: false,
     blockedPlayers: [],
+    // 留空 = 不启用；直连加载失败时才按模板走代理（见 lib/corsProxy.mjs）
+    corsProxyTemplate: "",
+    // 代理策略：always = 所有贴图都先走代理；fallback = 直连失败后才走代理
+    proxyMode: "always",
     imageLimitsEnabled: false,
     imageLimitMaxBytes: 20971520,
     imageLimitMaxFramePixels: 16777216,
