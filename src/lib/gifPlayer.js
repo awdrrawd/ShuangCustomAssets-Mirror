@@ -1,5 +1,5 @@
 import { t } from "../i18n/index.js";
-import { fetchImageBuffer, checkImageBudget, inspectPng } from "./imageLimits.js";
+import { fetchImageAsset, checkImageBudget, inspectPng } from "./imageLimits.js";
 /**
  * 内容导向的 GIF / APNG / Animated WebP 解析与播放器。
  *
@@ -32,6 +32,7 @@ import { Logger } from "./utils.js";
 import { registerPrunableCache } from "./cacheGC.js";
 import { buildProxyUrl, normalizeProxyMode } from "./corsProxy.mjs";
 import { getSettings } from "./settingsStorage.js";
+import { seedStaticImage } from "./imageSeeds.js";
 
 /** @type {Map<string, GifEntry>} */
 const _gifCache = new Map();
@@ -122,18 +123,26 @@ function notifyReady(entry) {
  * - fallback：先直连，失败后再走代理
  * 代理只用于这次取字节，动图缓存仍以原网址为 key。
  */
-function fetchImageBufferWithProxy(url) {
+function fetchImageAssetWithProxy(url) {
     let proxied = null;
     try { proxied = buildProxyUrl(getSettings().corsProxyTemplate, url); } catch (_) { /* 设置不可读时按直连处理 */ }
     let always = false;
     try { always = normalizeProxyMode(getSettings().proxyMode) === "always"; } catch (_) { /* 读取失败按 fallback 处理 */ }
-    if (proxied && always) return fetchImageBuffer(proxied);
-    return fetchImageBuffer(url).catch((err) => {
+    if (proxied && always) return fetchImageAsset(proxied);
+    return fetchImageAsset(url).catch((err) => {
         // 超出大小限制是文件本身的问题，走代理不会变小
         if (err?.message === "Image too large") throw err;
         if (!proxied) throw err;
-        return fetchImageBuffer(proxied);
+        return fetchImageAsset(proxied);
     });
+}
+
+/**
+ * 确认内容不是动图时，把刚下载的字节留给静态图片管线，避免同一个网址再下载一次。
+ * 只在「确实不是动图」的失败上使用；解码出错（entry.error）的条目没有可复用的图片。
+ */
+function seedStaticFallback(url, entry, buffer, contentType) {
+    if (entry.failed && !entry.error) seedStaticImage(url, buffer, contentType);
 }
 
 // === 载入并发限制 + 分块解码 ===
@@ -149,8 +158,13 @@ function fetchImageBufferWithProxy(url) {
 //    setTimeout(0) 让出主执行绪一次，避免帧数很多、解析度很大的单一 GIF
 //    自己就造成一次长任务。
 
-/** 同时间最多允许几张 GIF 在做 fetch + 解码，其余排队等候 */
-const MAX_CONCURRENT_DECODES = 3;
+/**
+ * 同时间最多允许几张 GIF 在做 fetch + 解码，其余排队等候。
+ * 3 在纯直连时够用，但经代理加载时瓶颈是网络往返，排队会明显拖慢后续图层；
+ * 提高到 4 后仍然给解码留出主执行绪时间（解压是逐帧分块让出的），
+ * 再高会让手机在大量贴图同时就绪时出现可感知的掉帧。
+ */
+const MAX_CONCURRENT_DECODES = 4;
 /** 分块合成时，每处理这么多帧就让出一次主执行绪 */
 const COMPOSE_CHUNK_SIZE = 6;
 
@@ -515,7 +529,7 @@ export function getAnimatedImage(url, onReady, animated = true) {
     scheduleDecodeTask(() => {
         // 条目在排队期间被 resetAnimatedImage 丢掉：不再发起下载
         if (_gifCache.get(url) !== entry) return Promise.resolve();
-        return fetchImageBufferWithProxy(url).then(async (buffer) => {
+        return fetchImageAssetWithProxy(url).then(async ({ buffer, contentType }) => {
                 // 条目在下载期间被 resetAnimatedImage 丢掉时，不要再解码一份没人要的结果
                 if (_gifCache.get(url) !== entry) return;
                 const header = new Uint8Array(buffer, 0, Math.min(12, buffer.byteLength));
@@ -530,6 +544,8 @@ export function getAnimatedImage(url, onReady, animated = true) {
 
                 if (isPngHeader) {
                     await decodeApng(buffer, entry);
+                    // 普通静态 PNG / 只有 1 帧的 APNG：字节已在手上，交给静态管线复用
+                    seedStaticFallback(url, entry, buffer, contentType);
                     entry.loaded = true;
                     notifyReady(entry);
                     return;
@@ -537,6 +553,8 @@ export function getAnimatedImage(url, onReady, animated = true) {
 
                 if (isWebpHeader) {
                     await decodeAnimatedWebp(buffer, entry);
+                    // 静态 WebP / 浏览器不支持 ImageDecoder 时同样复用这份字节
+                    seedStaticFallback(url, entry, buffer, contentType);
                     entry.loaded = true;
                     notifyReady(entry);
                     return;
@@ -544,8 +562,9 @@ export function getAnimatedImage(url, onReady, animated = true) {
 
                 if (!isGifHeader) {
                     // 内容既不是 GIF、PNG 也不是 WebP（例如网址是 .gif 但实际给的是 jpg，或反过来）
-                    // -> 交还给一般的静态图片管线（getCorsImage）处理，这里只标记失败即可
+                    // -> 交还给一般的静态图片管线（getCorsImage）处理，字节直接复用，不再下载
                     entry.failed = true;
+                    seedStaticFallback(url, entry, buffer, contentType);
                     entry.loaded = true;
                     notifyReady(entry);
                     return;
@@ -652,10 +671,24 @@ export function getAnimatedImage(url, onReady, animated = true) {
                 // 不要覆盖或通知已经没人使用的 entry
                 if (_gifCache.get(url) !== entry) return;
                 if (err?.name === "AbortError") {
-                    if (_gifCache.get(url) === entry) _gifCache.delete(url);
-                    entry.loaded = true;
+                    // 「关闭贴图下载」不是超时：丢掉条目，重新启用后还能重新尝试
+                    if (err?.message === "Texture loading disabled") {
+                        _gifCache.delete(url);
+                        entry.loaded = true;
+                        entry.failed = true;
+                        notifyReady(entry);
+                        return;
+                    }
+                    // 超时：保留条目并标记硬失败。以前这里会删掉条目，于是每次重绘都会
+                    // 重新排队下载、把 15 秒的超时反复塞回并发队列，尾部图层永远排不到。
+                    // 现在失败会被缓存，直到刷新悬浮球或改设置时 reset 才重试。
                     entry.failed = true;
+                    entry.error = true;
+                    entry.frames = [];
+                    entry.pixelBudget = 0;
+                    entry.loaded = true;
                     notifyReady(entry);
+                    Logger.warn(t("gifPlayer.failed_to_parse_gif_apng_webp_the_host_may_not_support_cors_or_th", [url]), err);
                     return;
                 }
                 entry.failed = true;

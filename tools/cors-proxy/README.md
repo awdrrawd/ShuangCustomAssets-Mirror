@@ -54,8 +54,9 @@ https://<项目名>.pages.dev/?url={url}
 | 目标协议 | 只允许 `https://`；`http:`、带账号密码的地址返回 400 |
 | 方法 | GET / HEAD / OPTIONS（OPTIONS 直接 204，其余 405） |
 | 大小 | 上游 `Content-Length` > 25 MB 返回 413 |
-| 超时 | 上游 20 秒未完成返回 502 |
-| 响应头 | 强制单值 `Access-Control-Allow-Origin: *`；透传 `Content-Type`、`ETag`、`Last-Modified`、上游 `Cache-Control`（缺失时 `public, max-age=3600`） |
+| 超时 | 上游 12 秒未完成返回 502（短于插件默认的 15 秒图片超时） |
+| 缓存 | 上游响应在 Cloudflare 边缘缓存 1 小时；浏览器侧 2xx 为 `public, max-age=300`，避免每次渲染都回源图床 |
+| 响应头 | 强制单值 `Access-Control-Allow-Origin: *`；透传 `Content-Type`、`ETag`、`Last-Modified` |
 | 状态码 | 原样透传（404 也会带上 CORS 头，插件会显示 HTTP 404 而不是 CORS 错误） |
 
 ## 安全提示

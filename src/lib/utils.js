@@ -8,6 +8,7 @@ import { getImageTimeoutMs } from "./imageLimits.js";
 import { registerPrunableCache } from "./cacheGC.js";
 import { buildProxyUrl, normalizeProxyMode } from "./corsProxy.mjs";
 import { getSettings } from "./settingsStorage.js";
+import { peekStaticImageSeed, releaseStaticImageSeed } from "./imageSeeds.js";
 
 /**
  * 创建虚拟图片路径（用于动态生成的图片）
@@ -154,8 +155,11 @@ export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
         // always 策略下从第一笔请求就用代理；fallback 策略先直连，失败再代理
         const proxyUrl = playerTexture ? proxyUrlFor(url) : null;
         const proxyFirst = Boolean(proxyUrl) && proxyAlwaysEnabled();
+        // 动图检测为了判断内容类型已经下载过整份文件（见 gifPlayer.js），
+        // 如果确认不是动图，这里直接用那份字节的 Blob URL，不再发第二次网络请求
+        const seedUrl = peekStaticImageSeed(url);
         // proxied 记录当前用没用代理，避免失败后反复重试同一个代理
-        entry = { img, loaded: false, failed: false, lastUsed: Date.now(), _waiters: new Set(), playerTexture, _timeout: null, proxied: proxyFirst };
+        entry = { img, loaded: false, failed: false, lastUsed: Date.now(), _waiters: new Set(), playerTexture, _timeout: null, proxied: proxyFirst, fromSeed: Boolean(seedUrl) };
         const limit = timeoutMs ?? getImageTimeoutMs();
         let timer = null;
         const notifyWaiters = () => {
@@ -171,6 +175,14 @@ export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
         // 代理仍失败才判定加载不出来。缓存 key 始终是原网址，代理只影响这次请求。
         function onFailure() {
             if (entry.loaded) return;
+            if (entry.fromSeed) {
+                // 预存的字节解不出图片（损坏、类型不对）：丢掉，改走正常网络加载
+                entry.fromSeed = false;
+                releaseStaticImageSeed(url);
+                armTimer();
+                img.src = proxyFirst ? proxyUrl : url;
+                return;
+            }
             if (!entry.proxied && playerTexture) {
                 const proxied = proxyUrl || proxyUrlFor(url);
                 if (proxied) {
@@ -190,13 +202,18 @@ export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
         img.addEventListener("load", () => {
             clearTimeout(timer);
             entry.loaded = true;
+            // 图片元素已经拿到内容，这份压缩字节不再需要，立刻释放
+            if (entry.fromSeed) {
+                entry.fromSeed = false;
+                releaseStaticImageSeed(url);
+            }
             notifyWaiters();
         });
         img.addEventListener("error", onFailure);
         // 必须在设置 src 之前设置 crossOrigin
         img.crossOrigin = "anonymous";
         armTimer();
-        img.src = proxyFirst ? proxyUrl : url;
+        img.src = seedUrl || (proxyFirst ? proxyUrl : url);
         _corsImageCache.set(url, entry);
     } else {
         entry.playerTexture ||= playerTexture;

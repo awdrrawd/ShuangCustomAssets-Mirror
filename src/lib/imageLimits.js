@@ -41,8 +41,14 @@ export function setTextureDownloadsEnabled(enabled) {
     if (!enabled) for (const controller of downloads) controller.abort();
 }
 
-/** Keep the timeout active while reading the body, not just until response headers arrive. */
-export async function fetchImageBuffer(url) {
+/**
+ * 下载一张图片，同时带回服务器声明的 Content-Type。
+ * 静态回退需要把原始字节交给静态管线时（见 imageSeeds.js），Blob 的类型必须正确，
+ * 否则部分浏览器会拒绝把它解码成图片，所以这里不丢掉响应头。
+ * @param {string} url
+ * @returns {Promise<{buffer: ArrayBuffer, contentType: string}>}
+ */
+export async function fetchImageAsset(url) {
     if (!downloadsEnabled) { const error = new Error("Texture loading disabled"); error.name = "AbortError"; throw error; }
     const { enabled, maxImageBytes, timeoutMs } = cfg();
     const controller = new AbortController();
@@ -65,12 +71,17 @@ export async function fetchImageBuffer(url) {
         const bytes = new Uint8Array(length);
         let offset = 0;
         for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-        return bytes.buffer;
+        return { buffer: bytes.buffer, contentType: response.headers.get("Content-Type") || "" };
     } finally {
         downloads.delete(controller);
         clearTimeout(timer);
         controller.abort();
     }
+}
+
+/** 只要字节的简化版本（保持旧接口） */
+export async function fetchImageBuffer(url) {
+    return (await fetchImageAsset(url)).buffer;
 }
 
 /** Read PNG dimensions and acTL before UPNG allocates decompressed frame buffers. */

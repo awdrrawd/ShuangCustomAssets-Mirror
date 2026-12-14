@@ -36,7 +36,7 @@ function session(overrides = {}) {
     const calls = [];
     const player = { MemberNumber: 7, AssetFamily: 'Female3DCG', Appearance: [], Crafting: [], ExtensionSettings: {}, IsPlayer: () => true, UnregisterHook() {} };
     const context = vm.createContext({
-        exports: {}, console: { log() {}, warn() {}, error() {} }, URL, AbortController, Uint8Array, DataView,
+        exports: {}, console: { log() {}, warn() {}, error() {} }, URL, AbortController, Uint8Array, DataView, Blob,
         TextEncoder, ReadableStream, setInterval: () => 0, setTimeout: () => 0, clearTimeout() {},
         Player: player, window: {}, CurrentScreen: 'ChatRoom', DialogFocusItem: null, TranslationLanguage: 'EN',
         CharacterLoadCanvas() {}, CharacterGetCurrent: () => player, CharacterRefresh: () => calls.push('refresh'),
@@ -756,6 +756,69 @@ test('always mode image request uses the proxy first and never falls back to dir
     await Promise.resolve();
     assert.deepEqual(seen, ['https://proxy.example/?url=' + encodeURIComponent(url)]);
     assert.equal(entry.failed, true);
+});
+
+test('sniffed bytes are reused by the static pipeline instead of a second download', async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
+    const fetches = [];
+    const seen = [];
+    class LoadImage {
+        constructor() { this.listeners = {}; this._src = ''; }
+        addEventListener(type, fn) { this.listeners[type] = fn; }
+        set src(value) {
+            this._src = value;
+            if (!value) return;
+            seen.push(value);
+            queueMicrotask(() => this.listeners.load?.());
+        }
+        get src() { return this._src; }
+    }
+    const { api } = session({
+        Image: LoadImage,
+        fetch: async url => {
+            fetches.push(url);
+            return {
+                ok: true,
+                headers: { get: name => name === 'Content-Type' ? 'image/jpeg' : null },
+                body: new ReadableStream({ start(c) { c.enqueue(jpeg); c.close(); } }),
+            };
+        },
+    });
+    api.settings.getSettings().corsProxyTemplate = 'https://proxy.example/?url={url}';
+    api.settings.getSettings().proxyMode = 'always';
+    const url = 'https://example.com/photo.jpg';
+    const sniffed = api.images.getAnimatedImage(url, null, true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(sniffed.failed, true);
+
+    const entry = await new Promise(resolve => {
+        const created = api.utils.getCorsImage(url, () => resolve(created), true);
+    });
+    assert.equal(entry.failed, false);
+    assert.equal(seen.length, 1);
+    assert.match(seen[0], /^blob:/);
+    // 嗅探已经下载过整份文件，静态管线只用了它的 Blob URL
+    assert.equal(fetches.length, 1);
+});
+
+test('animation timeout is cached instead of re-queued on every render', async () => {
+    let calls = 0;
+    const { api } = session({
+        fetch: async () => {
+            calls += 1;
+            const error = new Error('The operation timed out.');
+            error.name = 'AbortError';
+            throw error;
+        },
+    });
+    const url = 'https://example.com/stalled.png';
+    const first = api.images.getAnimatedImage(url, null, true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(first.error, true);
+    const second = api.images.getAnimatedImage(url, null, true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(second, first);
+    assert.equal(calls, 1);
 });
 
 test('proxy change clears cached load failures so the next render retries', async () => {
