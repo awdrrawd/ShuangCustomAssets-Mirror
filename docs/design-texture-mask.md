@@ -1,0 +1,341 @@
+# 贴图蒙版（Texture Mask）设计稿
+
+> 状态：设计稿，未实现
+> 分支：`docs/texture-mask-design`
+> 目标：给「自定义贴图」的每个图层增加一个可选的 PNG 蒙版，让一张贴图只显示在某形状内，或在该形状处被挖空。
+> 配置版本：实现时从 v7 升到 v8（字段可缺省，旧数据不需要迁移）。
+
+## 1. 结论
+
+**走离屏 canvas 合成，不走 BC 原生 `AssetLayer.TextureMask`。**
+
+原因：
+
+| 方案 | 可行性 | 问题 |
+|---|---|---|
+| BC 原生 `AssetLayer.TextureMask` | 需要把 SCA 的每个伪图层变成真实资产图层 | SCA 是 noarch 道具 + 18 个伪图层，没有 18 个真实 AssetLayer；原生遮罩按「组」而不是按「SCA 图层」生效；原生图片管线绕过 SCA 的 CORS/代理/超时/GIF/去背/状态管理 |
+| `DrawImageEx` 的 `TextureAlphaMask` | 可以传蒙版 URL | 蒙版由 BC 的 `DrawGetImage` 加载，不走 SCA 的代理与超时；`DrawCacheTextureAlphaMasks` 没有淘汰；无法和 SCA 的动图帧、去背结果、加载状态保持一致 |
+| `AlphaMasks` 矩形 | 可以传矩形 | 只能矩形，不能任意 PNG 形状 |
+| 离屏 canvas 合成 | 完全可控 | 每层多一张临时 canvas；用现有「每图层一个 canvas」策略控制内存 |
+
+和 Echo 的 `PartsMask` / `生化人体` 是同一类做法，但 SCA 只需要「一张贴图 + 一张蒙版」的单层合成，不需要按组重画整个身体。
+
+## 2. 产品语义
+
+### 2.1 一个图层一个蒙版
+
+每个 SCA 图层可以带一张蒙版：
+
+```js
+{
+  TextureURL: "https://.../texture.png",
+  MaskURL: "https://.../mask.png",
+  MaskMode: "keep" // 或 "cut"
+}
+```
+
+- `keep`：只保留蒙版 alpha **不透明**的地方（`destination-in`）。
+- `cut`：把蒙版 alpha **不透明**的地方挖掉（`destination-out`）。
+- 蒙版为空、未配置、贴图隐藏（`Visible=false`）或图层未配置 URL 时，完全走现有逻辑，不做任何合成。
+
+### 2.2 蒙版跟随贴图
+
+蒙版先被拉伸到贴图的原始像素尺寸，再和贴图一起做缩放、旋转、镜射、偏移。
+
+- 用户按「图层蒙版」理解：贴图移动，蒙版跟着移动。
+- 推荐上传与贴图同尺寸、同宽高比的蒙版；不同尺寸会被拉伸，编辑页给出提示。
+- 不做单独的蒙版偏移/缩放，避免 UI 和缓存 key 膨胀。需要精确对位就按同尺寸导出。
+
+### 2.3 只使用 alpha 通道
+
+蒙版 PNG 必须有透明通道：
+
+- 形状用「不透明像素」表示；
+- 透明像素表示不遮/不保留；
+- 纯黑白、没有透明通道的图片不会按颜色生效：`keep` 会保留全部，`cut` 会挖掉全部。
+
+编辑页和文档必须明确写这一点。后续可加 `MaskChannel: "luminance"`，第一期不做。
+
+### 2.4 静态蒙版，动图取第一帧
+
+- 蒙版走 `getCorsImage` 静态图片管线；GIF/APNG 蒙版只使用第一帧。
+- 动图贴图 + 静态蒙版是支持的：每帧先合成蒙版，再变换。
+- 第一版不做逐帧蒙版。
+
+### 2.5 只遮自己，不做全局遮罩层
+
+第一期只影响当前 SCA 图层。
+
+“让一张贴图遮住其他 SCA 图层/原版身体”是另一个功能：需要处理图层顺序、循环引用、跨玩家同步和 Hide 的交互。本期不做，文档末尾列为后续方向。
+
+## 3. 数据模型
+
+### 3.1 新增字段
+
+`src/assets/constants.js` 的 `DEFAULT_TEXTURE`：
+
+```js
+MaskURL: "",       // 蒙版图 URL，空 = 无蒙版
+MaskMode: "keep",  // "keep" | "cut"
+```
+
+`PoseSettings` 中的每个姿势对象也允许带这两个字段；`resolvePoseParams` 已经按「全局 + 姿势覆盖」合并，新增字段自动继承。
+
+### 3.2 校验
+
+`src/assets/textureValidation.js`：
+
+- `MaskURL`：字符串，`trim()`，最长 1000，和 `TextureURL` 一致。
+- `MaskMode`：只接受 `"keep"` / `"cut"`，其他值回退 `"keep"`。
+- `sanitizeRenderParams` 负责全局和姿势对象的清洗。
+- `sanitizeTexture` / `sanitizeTexturePreservingUnknown` 自动覆盖新字段：
+  - 严格导入导出：白名单包含新字段；
+  - 收道具/服务端同步：保留未知字段的机制不变；
+  - 旧版本客户端收到新字段时按未知字段保留，不会被永久洗掉。
+
+### 3.3 版本与迁移
+
+- 导出配置 `version` 从 `7` 升到 `8`。
+- 导入不因版本号拒绝旧配置。
+- 旧数据没有 `MaskURL` / `MaskMode`：`sanitizeRenderParams` 补默认值，渲染路径判断 `MaskURL` 为空直接跳过。
+- 不需要新增 `PropertyData` 键：`MaskURL` / `MaskMode` 位于已有的 `Textures` 数组内部，R134 的属性注册已经覆盖 `Textures`。
+
+## 4. 渲染设计
+
+### 4.1 管线
+
+```mermaid
+flowchart LR
+  A[解析全局/姿势参数] --> B{TextureURL 有效且已加载?}
+  B -- 否 --> Z[本帧不画 / 等回调重绘]
+  B -- 是 --> C{MaskURL 配置?}
+  C -- 否 --> D[现有贴图 canvas 流程]
+  C -- 是 --> E{蒙版已加载?}
+  E -- 否 --> Z
+  E -- 是 --> F[绘制贴图到源尺寸 canvas]
+  F --> G[按 MaskMode 叠蒙版 destination-in/out]
+  G --> H[按缩放/旋转/镜射/透明度画到图层 canvas]
+  D --> I[drawCanvas / drawCanvasBlink]
+  H --> I
+```
+
+### 4.2 修改点
+
+`src/assets/render.js` 的 `renderTexture`：
+
+1. `resolvePoseParams` 之后读取 `params.MaskURL` / `params.MaskMode`。
+2. 域名检查与现有 `TextureURL` 一致：`isUrlAllowed(params.MaskURL)`；不可信域名按失败处理（本层不画），并在编辑页显示原因。
+3. 蒙版地址走 `resolveTextureImageUrl` + `getCorsImage(maskUrl, () => queueOneShotRefresh(C), true)`：
+   - 复用现有代理策略、超时、大小限制、失败缓存；
+   - 未就绪时本帧直接返回，并注册一次补画回调。
+4. 贴图（含去背后的 cutout、动图当前帧）先画到一张**源尺寸**的合成 canvas：
+   - 尺寸 = 贴图原始像素 `sourceWidth × sourceHeight`；
+   - 只在启用蒙版时创建/复用，清空后释放。
+5. 在合成 canvas 上用 `globalCompositeOperation = MaskMode === "cut" ? "destination-out" : "destination-in"` 画蒙版，拉伸到源尺寸。
+6. 把合成结果当作 `img`，继续走现有的 `tempCanvas` 变换流程（缩放、旋转、镜射、透明度、包围盒）。
+7. 去背（`RemoveBackground`）只作用于贴图源图；蒙版在去背之后叠。
+
+### 4.3 缓存与内存
+
+- 图层 canvas 仍然每层一个，不按参数创建新 canvas。
+- 新增一个 `_maskSource_<layerIndex>` canvas，仅在 `MaskURL` 非空时存在；清空蒙版时 `delete` 并从 DOM/canvas 缓存移除。
+- `currentParams` 追加：
+  - `MaskURL`；
+  - `MaskMode`；
+  - `getTextureRenderEpoch(maskUrl)`；
+  - 蒙版自然尺寸（`naturalWidth × naturalHeight`），用于蒙版加载完成后触发重绘。
+- 限制：
+  - 贴图/蒙版单边不得超过 8192；
+  - 源尺寸像素数不得超过现有 16,777,216 预算；
+  - 超过时本层不画，编辑页显示「尺寸过大」而不是让 WebGL 崩。
+- 静态蒙版解码后由 `getCorsImage` 缓存；渲染每帧只做一次 `drawImage`，不重复解码。
+
+### 4.4 加载、失败与保护
+
+`src/assets/textureReadiness.js` 的 `getTextureStatus`：
+
+- 贴图本身状态先按现有逻辑算。
+- 如果配置了 `MaskURL`：
+  - 域名不可信 → `"failed"`；
+  - `getCorsImage` 失败 / 图片宽度为 0 → `"failed"`；
+  - 未加载完成 → `"loading"`；
+  - 都就绪 → 继续看贴图状态。
+- 蒙版失败时，本图层 `getTextureStatus` 返回 `"failed"`，`allTexturesReadyForHide` 会保留原服装，符合「异常保护」的既有语义。
+- 渲染层遇到「蒙版已配置但未就绪」时本帧不画；不做「失败就画无蒙版原图」的回退，避免用户以为蒙版生效了。
+
+`src/assets/refreshWidget.js`：
+
+- 面板条目增加 `maskUrl`；
+- 重试时同时 `resetCorsImage(maskUrl)`、`invalidateTextureRenderCache(maskUrl)`；
+- 状态文案区分「贴图失败」和「蒙版失败」，或在同一行追加「蒙版失败」。
+
+## 5. 编辑界面
+
+### 5.1 入口
+
+编辑图层页右侧按钮行新增「蒙版」按钮：
+
+- 位置建议在「背景移除」右侧空位（`1435,560` 行附近，具体坐标实现时按现有布局微调）；
+- 未配置时白底，配置后绿色；
+- 点击进入蒙版子页，不直接修改数据。
+
+### 5.2 蒙版子页
+
+建议用 `state.maskEditing` 布尔值控制，不改现有 `currentView` 的列表/隐藏页语义：
+
+- 顶部标题「蒙版」；
+- 蒙版 URL 输入框：新增 DOM input `FIELD_MASK_URL = "SCA_MaskURL"`，复用 `URL_BOX_*` 坐标；
+- 域名信任按钮：和贴图 URL 一样，未信任时显示；
+- 模式两个按钮：
+  - 「只保留蒙版内」（`keep`）；
+  - 「挖掉蒙版内」（`cut`）；
+- 状态行：未配置 / 加载中 / 已就绪 / 加载失败 / 域名未信任 / 尺寸过大；
+- 提示文字：
+  - 「蒙版按透明度生效；纯黑白图无效」；
+  - 「建议与贴图同尺寸/同宽高比，否则会被拉伸」；
+  - 「动图蒙版只使用第一帧」；
+- 「清除蒙版」按钮：清空 `MaskURL`，画布缓存一起释放；
+- 「返回」按钮：回到图层编辑页；
+- 进入蒙版子页时隐藏贴图 URL 与全部数值输入框，只保留蒙版 URL 输入框；返回图层页后恢复。
+- 底部仍显示姿势信息栏：蒙版和其他字段一样，可以全局设置，也可以在「当前姿势」里独立覆盖。
+
+### 5.3 保存
+
+`handleTextureEditClick` 的确认保存分支：
+
+- 深拷贝 `tempTextureData` 时新字段自动带上；
+- 显式规范化 `MaskURL = String(...).trim()`、`MaskMode = "cut" ? "cut" : "keep"`；
+- `inheritGlobalFields` 增加 `MaskURL` / `MaskMode`，保证新建姿势配置时继承全局；
+- `removeEditPanelInputs` / `positionEditPanelInputs` 同步管理蒙版输入框。
+
+### 5.4 文案
+
+新增 i18n key（七种语言都要）：
+
+- `editPanel.mask`
+- `editPanel.mask_url`
+- `editPanel.mask_mode_keep`
+- `editPanel.mask_mode_cut`
+- `editPanel.mask_clear`
+- `editPanel.mask_status_none/loading/ready/failed/untrusted/too_large`
+- `editPanel.mask_hint_alpha`
+- `editPanel.mask_hint_size`
+- `editPanel.mask_hint_animated`
+
+## 6. 用户操作流程
+
+1. 准备一张透明背景的蒙版 PNG：
+   - 想保留的区域画成不透明；
+   - 想裁掉/不显示的区域保持透明；
+   - 推荐与贴图同尺寸、同宽高比。
+2. 打开自定义贴图 → 编辑某个图层 → 点「蒙版」。
+3. 填入蒙版 URL；如果域名不在白名单，点「信任」。
+4. 选模式：
+   - 「只保留蒙版内」：贴图只出现在蒙版形状里；
+   - 「挖掉蒙版内」：贴图在蒙版形状处被挖空。
+5. 回到图层页，继续调位置/缩放/旋转；蒙版会跟着贴图一起动。
+6. 需要不同姿势用不同蒙版时，进入「当前姿势」的独立配置再设置一遍；未设置的字段继承全局。
+7. 点「确认保存」同步到道具；其他玩家看到的是同一份 `Textures` 配置。
+8. 想取消时点「清除蒙版」，图层恢复为无蒙版状态。
+
+### 常见问题
+
+| 现象 | 原因 |
+|---|---|
+| 蒙版完全没效果 | 蒙版没有透明通道，纯黑白图；改用透明 PNG |
+| 整张图消失 | `keep` + 蒙版全透明，或 `cut` + 蒙版全不透明 |
+| 蒙版位置不对 | 蒙版尺寸/宽高比与贴图不同，被拉伸；按同尺寸重做 |
+| 蒙版域名为空/不加载 | 域名未信任、图床无 CORS、代理设置不对；看编辑页状态与刷新悬浮球 |
+| 动图蒙版不动 | 第一期只取第一帧 |
+| 换姿势后蒙版变了 | 该姿势有独立配置；切回全局视角检查 |
+
+## 7. 实施清单
+
+按文件拆分，便于后续提交：
+
+1. `src/assets/constants.js`
+   - `DEFAULT_TEXTURE.MaskURL/MaskMode`
+   - `FIELD_MASK_URL`
+   - 蒙版页需要的坐标常量。
+2. `src/assets/textureValidation.js`
+   - 字段清洗与模式白名单。
+3. `src/assets/render.js`
+   - 蒙版加载、源尺寸合成、缓存 key、尺寸限制、失败跳过。
+4. `src/assets/textureReadiness.js`
+   - `getTextureStatus` 合并蒙版状态。
+5. `src/assets/editPanel.js`
+   - 蒙版按钮/子页、DOM 输入、点击处理、保存规范化、姿势继承。
+6. `src/assets/customTexture.js`
+   - Draw/Click 分发 `state.maskEditing`；退出时清理。
+7. `src/assets/state.js`
+   - `maskEditing` 初始值与重置。
+8. `src/assets/importExport.js`
+   - 导出 `version: 8`；严格清洗自动覆盖新字段。
+9. `src/assets/refreshWidget.js`
+   - 条目 `maskUrl`、重试清缓存、状态文案。
+10. `src/i18n/locales/*.js`
+    - 七语言文案。
+11. `docs/usage-textures.md` / `docs/en/usage-textures.md`
+    - 用户说明与常见问题。
+
+## 8. 测试计划
+
+### 8.1 纯逻辑测试
+
+新增 `tests/texture-mask.test.cjs`：
+
+- `sanitizeRenderParams`：
+  - `MaskURL` trim / 超长截断 / 非字符串丢弃；
+  - `MaskMode` 只保留 `keep/cut`，非法值回退 `keep`；
+  - 缺省字段不破坏旧数据。
+- `resolvePoseParams`：
+  - 姿势独立配置覆盖 `MaskURL/MaskMode`；
+  - 姿势未设置时继承全局。
+- `getTextureStatus`：
+  - 无蒙版时与旧行为完全一致；
+  - 蒙版 loading → `loading`；
+  - 蒙版失败 → `failed`；
+  - 蒙版未信任 → `failed`。
+- `sanitizeTexture` 导入导出 round-trip。
+- 旧配置（无蒙版字段）导入后行为不变。
+
+### 8.2 渲染测试
+
+canvas 合成函数抽成可测试的纯逻辑（例如 `src/lib/textureMask.mjs` 的 `normalizeMaskMode`、`computeMaskPlan`），Node 测试覆盖：
+
+- `keep` + 半透明蒙版 → 只保留 alpha > 0 的像素；
+- `cut` + 半透明蒙版 → 对应区域被擦除；
+- 蒙版尺寸不同于贴图 → 按源尺寸拉伸；
+- 尺寸超限 → 返回不可绘制，状态失败。
+
+浏览器实机验证：
+
+- 静态贴图 + `keep` / `cut`；
+- 动图贴图 + 静态蒙版；
+- 蒙版加载中/失败/域名未信任；
+- 蒙版清除后恢复原样；
+- 旋转/镜射/非等比缩放时蒙版跟随；
+- 姿势独立蒙版；
+- 隐藏部位异常保护在蒙版未就绪时保留原服装；
+- 刷新悬浮球能重试蒙版；
+- 18 层全部带蒙版时的内存与帧率。
+
+## 9. 验收标准
+
+- 不配置蒙版时，渲染、状态、导入导出、列表预览与当前版本完全一致。
+- `keep` / `cut` 在实机上像素正确。
+- 蒙版未就绪时不会画出「无蒙版的错误结果」。
+- 蒙版字段能跨玩家同步，旧客户端不会把它洗掉。
+- 编辑页能清楚看到蒙版状态和失败原因。
+- 每层最多一个额外源尺寸 canvas，清空蒙版后释放。
+- 不新增 `PropertyData` 键，不破坏 R134 属性校验。
+
+## 10. 后续方向（不在本期）
+
+- 蒙版使用亮度而不是 alpha（`MaskChannel: "luminance"`）。
+- 蒙版羽化/阈值。
+- 多层蒙版叠加。
+- 蒙版使用画布坐标（固定 500×1000），而不是跟随贴图。
+- 「遮罩层」：一个 SCA 图层遮住其他 SCA 图层，需要定义目标、顺序和循环检测。
+- 引用另一个 SCA 图层当蒙版，省去重复上传。
+- 蒙版预览叠加层（红色显示被裁掉区域）。
