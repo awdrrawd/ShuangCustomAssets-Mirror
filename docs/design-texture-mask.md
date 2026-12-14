@@ -16,7 +16,7 @@
 | BC 原生 `AssetLayer.TextureMask` | 需要把 SCA 的每个伪图层变成真实资产图层 | SCA 是 noarch 道具 + 18 个伪图层，没有 18 个真实 AssetLayer；原生遮罩按「组」而不是按「SCA 图层」生效；原生图片管线绕过 SCA 的 CORS/代理/超时/GIF/去背/状态管理 |
 | `DrawImageEx` 的 `TextureAlphaMask` | 可以传蒙版 URL | 蒙版由 BC 的 `DrawGetImage` 加载，不走 SCA 的代理与超时；`DrawCacheTextureAlphaMasks` 没有淘汰；无法和 SCA 的动图帧、去背结果、加载状态保持一致 |
 | `AlphaMasks` 矩形 | 可以传矩形 | 只能矩形，不能任意 PNG 形状 |
-| 离屏 canvas 合成 | 完全可控 | 每层多一张临时 canvas；用现有「每图层一个 canvas」策略控制内存 |
+| 离屏 canvas 合成 | 完全可控 | 直接在现有图层 canvas 上再画一次蒙版，不新增 canvas |
 
 和 Echo 的 `PartsMask` / `生化人体` 是同一类做法，但 SCA 只需要「一张贴图 + 一张蒙版」的单层合成，不需要按组重画整个身体。
 
@@ -40,7 +40,7 @@
 
 ### 2.2 蒙版跟随贴图
 
-蒙版先被拉伸到贴图的原始像素尺寸，再和贴图一起做缩放、旋转、镜射、偏移。
+蒙版按贴图在画面上的目标尺寸拉伸，并套用与贴图相同的缩放、旋转、镜射、偏移。
 
 - 用户按「图层蒙版」理解：贴图移动，蒙版跟着移动。
 - 推荐上传与贴图同尺寸、同宽高比的蒙版；不同尺寸会被拉伸，编辑页给出提示。
@@ -112,11 +112,10 @@ flowchart LR
   C -- 否 --> D[现有贴图 canvas 流程]
   C -- 是 --> E{蒙版已加载?}
   E -- 否 --> Z
-  E -- 是 --> F[绘制贴图到源尺寸 canvas]
-  F --> G[按 MaskMode 叠蒙版 destination-in/out]
-  G --> H[按缩放/旋转/镜射/透明度画到图层 canvas]
-  D --> I[drawCanvas / drawCanvasBlink]
-  H --> I
+  E -- 是 --> F[按现有变换绘制贴图到图层 canvas]
+  F --> G[同一 canvas 上按 MaskMode 再画一次蒙版]
+  G --> H[drawCanvas / drawCanvasBlink]
+  D --> H
 ```
 
 ### 4.2 修改点
@@ -128,29 +127,51 @@ flowchart LR
 3. 蒙版地址走 `resolveTextureImageUrl` + `getCorsImage(maskUrl, () => queueOneShotRefresh(C), true)`：
    - 复用现有代理策略、超时、大小限制、失败缓存；
    - 未就绪时本帧直接返回，并注册一次补画回调。
-4. 贴图（含去背后的 cutout、动图当前帧）先画到一张**源尺寸**的合成 canvas：
-   - 尺寸 = 贴图原始像素 `sourceWidth × sourceHeight`；
-   - 只在启用蒙版时创建/复用，清空后释放。
-5. 在合成 canvas 上用 `globalCompositeOperation = MaskMode === "cut" ? "destination-out" : "destination-in"` 画蒙版，拉伸到源尺寸。
-6. 把合成结果当作 `img`，继续走现有的 `tempCanvas` 变换流程（缩放、旋转、镜射、透明度、包围盒）。
+4. 贴图（含去背后的 cutout、动图当前帧）照现有逻辑画到每图层的 `tempCanvas`，变换（缩放、旋转、镜射、透明度、包围盒）保持不变。
+5. 在同一 `tempCanvas`、同一套 transform 里：
+   - 先把 `globalAlpha` 恢复为 `1`；
+   - 设 `globalCompositeOperation = MaskMode === "cut" ? "destination-out" : "destination-in"`；
+   - 用与贴图相同的 `-width / 2, -height / 2, width, height` 参数 `drawImage(maskImg, ...)`；
+   - `restore()` 会恢复合成模式，不会污染后续图层。
+6. 之后照旧 `drawCanvas(tempCanvas, ...)` / `drawCanvasBlink(...)`。
 7. 去背（`RemoveBackground`）只作用于贴图源图；蒙版在去背之后叠。
+
+这样蒙版和贴图共用同一个 canvas，几何完全一致，不需要额外的源尺寸 canvas。
 
 ### 4.3 缓存与内存
 
-- 图层 canvas 仍然每层一个，不按参数创建新 canvas。
-- 新增一个 `_maskSource_<layerIndex>` canvas，仅在 `MaskURL` 非空时存在；清空蒙版时 `delete` 并从 DOM/canvas 缓存移除。
+- 不新增任何 canvas：蒙版直接画在现有每图层的 `tempCanvas` 上。
 - `currentParams` 追加：
   - `MaskURL`；
   - `MaskMode`；
   - `getTextureRenderEpoch(maskUrl)`；
-  - 蒙版自然尺寸（`naturalWidth × naturalHeight`），用于蒙版加载完成后触发重绘。
+  - 蒙版自然尺寸（`naturalWidth × naturalHeight`），用于蒙版加载完成后触发一次重绘。
+- 蒙版图片由 `getCorsImage` 解码并缓存；同一 URL 被多个图层使用时只解码一份。
 - 限制：
-  - 贴图/蒙版单边不得超过 8192；
-  - 源尺寸像素数不得超过现有 16,777,216 预算；
-  - 超过时本层不画，编辑页显示「尺寸过大」而不是让 WebGL 崩。
-- 静态蒙版解码后由 `getCorsImage` 缓存；渲染每帧只做一次 `drawImage`，不重复解码。
+  - 蒙版单边不得超过 8192，像素数不得超过 16,777,216；
+  - 超过时本层不画，编辑页显示「尺寸过大」；
+  - 解码内存无法在下载前避免，但超限图片不会被合成进图层。
+- 静态贴图参数不变时命中原有缓存，不会重复合成；只有参数变化才重画。
 
-### 4.4 加载、失败与保护
+### 4.4 性能影响
+
+| 场景 | 额外开销 |
+|---|---|
+| 未配置蒙版 | 0：所有判断都在现有渲染路径开始处，直接跳过 |
+| 静态贴图 + 静态蒙版 | 首次加载/改参数时多一次 `drawImage`；正常帧 0 |
+| 动图贴图 + 静态蒙版 | 每个动画帧多一次 `drawImage`（和贴图同尺寸） |
+| 编辑页拖拽预览 | 每次预览刷新多一次 `drawImage` |
+| 内存 | 不新增 canvas；只多一份蒙版图片解码，多个图层共用同一 URL 时共享 |
+| 刷新/重绘 | 不额外注册动画计时器；蒙版就绪只排一次补画 |
+
+真正可能拖慢的只有两种情况：
+
+1. 蒙版本体是超大 PNG，解码占内存；
+2. 蒙版贴在动图上，每帧都要多合成一次。
+
+第一种用尺寸上限和编辑页提示控制；第二种按现有动图帧率发生，成本是每帧一次同尺寸 `drawImage`，量级远小于重新解码或整角色重画。
+
+### 4.5 加载、失败与保护
 
 `src/assets/textureReadiness.js` 的 `getTextureStatus`：
 
@@ -305,7 +326,7 @@ canvas 合成函数抽成可测试的纯逻辑（例如 `src/lib/textureMask.mjs
 
 - `keep` + 半透明蒙版 → 只保留 alpha > 0 的像素；
 - `cut` + 半透明蒙版 → 对应区域被擦除；
-- 蒙版尺寸不同于贴图 → 按源尺寸拉伸；
+- 蒙版尺寸不同于贴图 → 按目标绘制尺寸拉伸；
 - 尺寸超限 → 返回不可绘制，状态失败。
 
 浏览器实机验证：
@@ -327,7 +348,7 @@ canvas 合成函数抽成可测试的纯逻辑（例如 `src/lib/textureMask.mjs
 - 蒙版未就绪时不会画出「无蒙版的错误结果」。
 - 蒙版字段能跨玩家同步，旧客户端不会把它洗掉。
 - 编辑页能清楚看到蒙版状态和失败原因。
-- 每层最多一个额外源尺寸 canvas，清空蒙版后释放。
+- 不新增 canvas；未配置蒙版时零额外绘制，配置后仅在重绘时多一次同尺寸 `drawImage`。
 - 不新增 `PropertyData` 键，不破坏 R134 属性校验。
 
 ## 10. 后续方向（不在本期）
