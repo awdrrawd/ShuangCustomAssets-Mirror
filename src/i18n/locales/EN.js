@@ -405,6 +405,7 @@ export default {
     "refreshWidget.untrusted": "Untrusted domain",
     "refreshWidget.disabled": "Loading off",
     "refreshWidget.layer": "Layer {0}",
+    "refreshWidget.usage": "used {0}×",
     "refreshWidget.retry_one": "Reload this texture",
     "customTietie.title": "Custom Cuddle",
     "customTietie.create": "Create group!",

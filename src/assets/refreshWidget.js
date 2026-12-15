@@ -80,6 +80,35 @@ export function isRetryableState(state) {
     return state === "ready" || state === "loading" || state === "failed";
 }
 
+/** 同一网址在多处使用时，按最需要处理的状态展示 */
+const GROUP_STATE_PRIORITY = ["failed", "loading", "ready", "untrusted", "disabled", "hidden", "blocked"];
+
+function groupStateRank(state) {
+    const rank = GROUP_STATE_PRIORITY.indexOf(state);
+    return rank === -1 ? GROUP_STATE_PRIORITY.length : rank;
+}
+
+/**
+ * 按实际请求地址合并贴图条目：同一张图被多个玩家/图层引用时只保留一行。
+ * 重复使用不影响状态：只要有任意一处失败/加载中就显示异常，否则显示已加载或未显示原因。
+ * 保留首次出现的顺序，避免状态刷新时行位置跳动。
+ */
+export function groupEntriesByTexture(entries) {
+    const groups = new Map();
+    for (const entry of entries || []) {
+        const key = entry.url || entry.rawUrl || "";
+        let group = groups.get(key);
+        if (!group) {
+            group = { key, url: entry.url || entry.rawUrl || "", state: entry.state, count: 0, usages: [] };
+            groups.set(key, group);
+        }
+        group.usages.push(entry);
+        group.count++;
+        if (groupStateRank(entry.state) < groupStateRank(group.state)) group.state = entry.state;
+    }
+    return [...groups.values()];
+}
+
 // === 模块状态 ===
 
 let root = null;
@@ -215,12 +244,11 @@ function injectStyle() {
 #${ROOT_ID} .sca-rw-summary { padding:5px 12px; font-size:11px; color:#9aa1ab; border-bottom:1px solid rgba(255,255,255,.07); }
 #${ROOT_ID} .sca-rw-list { overflow-y:auto; overscroll-behavior:contain; padding:4px 0; }
 #${ROOT_ID} .sca-rw-empty { padding:18px 12px; text-align:center; font-size:12px; color:#9aa1ab; }
-#${ROOT_ID} .sca-rw-group { padding:6px 12px 3px; font-size:11px; font-weight:700; color:#c7ccd4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #${ROOT_ID} .sca-rw-row { display:grid; grid-template-columns:minmax(0,1fr) 30px; gap:8px; align-items:center; padding:4px 10px 4px 12px; }
 #${ROOT_ID} .sca-rw-row:hover { background:rgba(255,255,255,.06); }
 #${ROOT_ID} .sca-rw-info { min-width:0; }
 #${ROOT_ID} .sca-rw-line { display:flex; align-items:center; gap:6px; }
-#${ROOT_ID} .sca-rw-layer { font-size:12px; color:#e8eaee; white-space:nowrap; }
+#${ROOT_ID} .sca-rw-count { padding:1px 5px; border-radius:8px; background:rgba(255,255,255,.08); font-size:10px; color:#aeb5bf; white-space:nowrap; }
 #${ROOT_ID} .sca-rw-state { padding:1px 6px; border-radius:8px; font-size:10px; white-space:nowrap; }
 #${ROOT_ID} .sca-rw-state-ready { background:rgba(76,175,80,.18); color:#8de39a; }
 #${ROOT_ID} .sca-rw-state-loading { background:rgba(245,158,11,.18); color:#ffc46b; }
@@ -492,27 +520,25 @@ function renderList() {
     if (!entries.length) {
         fragment.appendChild(el("div", "sca-rw-empty", t("refreshWidget.empty")));
     } else {
-        let lastCharacterKey = null;
-        for (const entry of entries) {
-            if (entry.characterKey !== lastCharacterKey) {
-                fragment.appendChild(el("div", "sca-rw-group", entry.characterName));
-                lastCharacterKey = entry.characterKey;
-            }
-            fragment.appendChild(buildEntryRow(entry));
-        }
+        for (const entry of entries) fragment.appendChild(buildEntryRow(entry));
     }
     listEl.replaceChildren(fragment);
     listEl.scrollTop = scrollTop;
+}
+
+function usageTooltip(entry) {
+    const lines = (entry.usages || []).map(usage => `${usage.characterName} · ${t("refreshWidget.layer", [usage.layerIndex + 1])}`);
+    return [entry.url, ...lines].join("\n");
 }
 
 function buildEntryRow(entry) {
     const row = el("div", "sca-rw-row");
     const info = el("div", "sca-rw-info");
     const line = el("div", "sca-rw-line");
-    line.appendChild(el("span", "sca-rw-layer", t("refreshWidget.layer", [entry.layerIndex + 1])));
     line.appendChild(el("span", `sca-rw-state sca-rw-state-${entry.state}`, statusLabel(entry.state)));
+    if (entry.count > 1) line.appendChild(el("span", "sca-rw-count", t("refreshWidget.usage", [entry.count])));
     const url = el("div", "sca-rw-url", entry.url.replace(/^https?:\/\//, ""));
-    url.title = entry.url;
+    url.title = usageTooltip(entry);
     info.append(line, url);
 
     const button = el("button", "sca-rw-refresh");
@@ -544,6 +570,10 @@ function roomCharacters() {
 }
 
 function collectRoomTextures() {
+    return groupEntriesByTexture(collectTextureUsages());
+}
+
+function collectTextureUsages() {
     const blocked = getBlockedPlayers();
     const loadingEnabled = getImageLoadingEnabled();
     const result = [];
@@ -594,9 +624,11 @@ function retryTextures(list) {
     const urls = new Set();
     const characters = new Set();
     for (const entry of list) {
-        if (entry.rawUrl) urls.add(entry.rawUrl);
-        if (entry.url) urls.add(entry.url);
-        characters.add(entry.character);
+        for (const usage of entry.usages || [entry]) {
+            if (usage.rawUrl) urls.add(usage.rawUrl);
+            if (usage.url) urls.add(usage.url);
+            if (usage.character) characters.add(usage.character);
+        }
     }
     for (const url of urls) {
         resetCorsImage(url);

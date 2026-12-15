@@ -405,6 +405,7 @@ export default {
     "refreshWidget.untrusted": "網域未受信任",
     "refreshWidget.disabled": "載入已關閉",
     "refreshWidget.layer": "圖層 {0}",
+    "refreshWidget.usage": "{0} 處使用",
     "refreshWidget.retry_one": "重新載入這張貼圖",
     "customTietie.title": "自訂貼貼",
     "customTietie.create": "建立組！",

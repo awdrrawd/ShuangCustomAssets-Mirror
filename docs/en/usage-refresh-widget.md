@@ -13,7 +13,7 @@ In a chat room, a small half-hidden button appears on the right edge of the scre
 
 ## Texture List
 
-The panel groups every "Custom Texture" layer in the room by player and shows its live status:
+The panel deduplicates every "Custom Texture" in the room by image URL and shows its live status: when the same image is used by several players or layers it appears once with a usage count, and hovering the row shows which characters/layers use it. Duplicate uses do not change the status — one loading or failed use marks the texture as such, otherwise it shows Loaded; hidden/blocked reasons only appear when no use is displayable.
 
 | Status | Meaning | Retry |
 |--------|---------|-------|

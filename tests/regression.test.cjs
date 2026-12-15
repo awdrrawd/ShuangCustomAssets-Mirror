@@ -1779,3 +1779,37 @@ test('refresh widget counts only loading and failed textures as pending', () => 
     assert.equal(widget.isRetryableState('untrusted'), false);
     assert.equal(widget.isRetryableState('disabled'), false);
 });
+
+test('refresh widget groups entries by texture url and keeps the most severe state', () => {
+    const { api } = session();
+    const widget = api.refreshWidget;
+    const entries = [
+        { url: 'https://cdn.example/a.png', rawUrl: 'https://cdn.example/a.png', state: 'ready', characterName: 'Alice', layerIndex: 0 },
+        { url: 'https://cdn.example/b.png', rawUrl: 'https://cdn.example/b.png', state: 'ready', characterName: 'Alice', layerIndex: 1 },
+        { url: 'https://cdn.example/a.png', rawUrl: 'https://cdn.example/a.png', state: 'hidden', characterName: 'Bob', layerIndex: 0 },
+    ];
+    const grouped = widget.groupEntriesByTexture(entries);
+    assert.equal(grouped.length, 2);
+    assert.equal(grouped[0].url, 'https://cdn.example/a.png');
+    assert.equal(grouped[0].count, 2);
+    assert.equal(grouped[0].state, 'ready');
+    assert.equal(grouped[0].usages.length, 2);
+    assert.equal(grouped[1].count, 1);
+    assert.equal(widget.summarizeEntries(grouped).total, 2);
+
+    const mixed = widget.groupEntriesByTexture([
+        { url: 'https://cdn.example/u.png', state: 'ready' },
+        { url: 'https://cdn.example/u.png', state: 'loading' },
+        { url: 'https://cdn.example/u.png', state: 'failed' },
+    ]);
+    assert.equal(mixed.length, 1);
+    assert.equal(mixed[0].state, 'failed');
+    assert.equal(mixed[0].count, 3);
+
+    const inactive = widget.groupEntriesByTexture([
+        { url: 'https://cdn.example/h.png', state: 'hidden' },
+        { url: 'https://cdn.example/h.png', state: 'blocked' },
+    ]);
+    assert.equal(inactive[0].state, 'hidden');
+    assert.equal(widget.groupEntriesByTexture([]).length, 0);
+});

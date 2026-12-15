@@ -405,6 +405,7 @@ export default {
     "refreshWidget.untrusted": "Домен не доверен",
     "refreshWidget.disabled": "Загрузка отключена",
     "refreshWidget.layer": "Слой {0}",
+    "refreshWidget.usage": "используется {0}×",
     "refreshWidget.retry_one": "Перезагрузить эту текстуру",
     "customTietie.title": "Свои обнимашки",
     "customTietie.create": "Создать группу!",

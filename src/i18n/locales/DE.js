@@ -405,6 +405,7 @@ export default {
     "refreshWidget.untrusted": "Domain nicht vertrauenswürdig",
     "refreshWidget.disabled": "Laden deaktiviert",
     "refreshWidget.layer": "Ebene {0}",
+    "refreshWidget.usage": "{0}× verwendet",
     "refreshWidget.retry_one": "Diese Textur neu laden",
     "customTietie.title": "Eigenes Kuscheln",
     "customTietie.create": "Gruppe erstellen!",

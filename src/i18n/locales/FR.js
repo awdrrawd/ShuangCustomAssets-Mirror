@@ -405,6 +405,7 @@ export default {
     "refreshWidget.untrusted": "Domaine non fiable",
     "refreshWidget.disabled": "Chargement désactivé",
     "refreshWidget.layer": "Calque {0}",
+    "refreshWidget.usage": "utilisée {0}×",
     "refreshWidget.retry_one": "Recharger cette texture",
     "customTietie.title": "Câlin personnalisé",
     "customTietie.create": "Créer un groupe !",

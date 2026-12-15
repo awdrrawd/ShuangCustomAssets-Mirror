@@ -405,6 +405,7 @@ export default {
     "refreshWidget.untrusted": "Домен не довірений",
     "refreshWidget.disabled": "Завантаження вимкнено",
     "refreshWidget.layer": "Шар {0}",
+    "refreshWidget.usage": "використовується {0}×",
     "refreshWidget.retry_one": "Перезавантажити цю текстуру",
     "customTietie.title": "Власні обійми",
     "customTietie.create": "Створити групу!",
