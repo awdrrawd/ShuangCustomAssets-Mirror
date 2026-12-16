@@ -351,6 +351,7 @@ export default {
     "tutorial.next": "下一頁",
     "gifPlayer.animated_image": "動態圖片",
     "gifPlayer.failed_to_parse_gif_apng_webp_the_host_may_not_support_cors_or_th": "無法解析 GIF/APNG/WebP，主機可能不支援 CORS 或檔案已損毀：{0}",
+    "gifPlayer.texture_download_timeout": "貼圖下載逾時（占用下載單元 {0} 秒內未完成）：{1}",
     "utils.static_image": "靜態圖片",
     "utils.failed_to_load_image_the_host_likely_has_no_cors_access_control_a": "圖片載入失敗，主機可能未提供 CORS／Access-Control-Allow-Origin 標頭：{0}",
     "editPanel.help_line_1": "啟用後，",

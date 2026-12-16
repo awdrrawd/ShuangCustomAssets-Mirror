@@ -990,6 +990,68 @@ test('animated fetches are limited to four concurrent requests and use FIFO wait
     assert.equal(maxActive, 4);
 });
 
+test('queued texture fetches do not start their timeout until they own a download slot', async () => {
+    const timers = [];
+    const fetches = [];
+    const { api } = session({
+        setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+        clearTimeout: () => {},
+        fetch: (url, options) => {
+            fetches.push(url);
+            return new Promise((resolve, reject) => {
+                options.signal.addEventListener('abort', () => {
+                    const error = new Error('signal is aborted without reason');
+                    error.name = 'AbortError';
+                    reject(error);
+                });
+            });
+        },
+    });
+    api.settings.getSettings().textureDownloadConcurrency = 1;
+    const first = api.limits.fetchImageAsset('https://example.com/timeout-1.png');
+    const second = api.limits.fetchImageAsset('https://example.com/timeout-2.png');
+    assert.deepEqual(fetches, ['https://example.com/timeout-1.png']);
+    assert.equal(timers.length, 1, 'queued fetch must not arm a timeout while waiting');
+    assert.equal(timers[0].ms, 15000);
+    const firstError = assert.rejects(first, error =>
+        error.code === 'TEXTURE_DOWNLOAD_TIMEOUT' && /15000ms/.test(error.message));
+    timers[0].fn();
+    await firstError;
+    // The second request starts only after the slot is released, with its own fresh timer.
+    assert.deepEqual(fetches, ['https://example.com/timeout-1.png', 'https://example.com/timeout-2.png']);
+    assert.equal(timers.length, 2);
+    const secondError = assert.rejects(second, error => error.code === 'TEXTURE_DOWNLOAD_TIMEOUT');
+    timers[1].fn();
+    await secondError;
+});
+
+test('disabling downloads while a fetch is active classifies it as disabled instead of a timeout', async () => {
+    const fetchOptions = [];
+    const { api } = session({
+        setTimeout: () => 0,
+        clearTimeout: () => {},
+        fetch: (url, options) => {
+            fetchOptions.push(options);
+            return new Promise((resolve, reject) => {
+                options.signal.addEventListener('abort', () => {
+                    const error = new Error('signal is aborted without reason');
+                    error.name = 'AbortError';
+                    reject(error);
+                });
+            });
+        },
+    });
+    const url = 'https://example.com/disable-active.png';
+    const entry = api.images.getAnimatedImage(url, null, true);
+    assert.equal(fetchOptions.length, 1);
+    api.limits.setTextureDownloadsEnabled(false);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    assert.equal(entry.loaded, true);
+    assert.equal(entry.failed, true);
+    assert.equal(entry.error, undefined, 'disabled cancellation is not cached as a parse/timeout error');
+    assert.equal(api.images.peekAnimatedImage(url), undefined);
+});
+
 test('sniffed bytes are reused by the static pipeline instead of a second download', async () => {
     const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
     const fetches = [];
@@ -1175,7 +1237,7 @@ test('download timeout aborts stalled body reads', async () => {
             body: new ReadableStream({ start(c) { signal.addEventListener('abort', () => c.error(new Error('aborted'))); } }) }) });
     const pending = api.limits.fetchImageBuffer('https://example.com/stall');
     timeout();
-    await assert.rejects(pending, /aborted/);
+    await assert.rejects(pending, error => error.code === 'TEXTURE_DOWNLOAD_TIMEOUT' && /timed out/.test(error.message));
 });
 
 test('both locales contain the same keys and interpolation does not alter user text', () => {

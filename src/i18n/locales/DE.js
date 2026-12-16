@@ -351,6 +351,7 @@ export default {
     "tutorial.next": "Weiter",
     "gifPlayer.animated_image": "animiertes Bild",
     "gifPlayer.failed_to_parse_gif_apng_webp_the_host_may_not_support_cors_or_th": "GIF/APNG/WebP konnte nicht gelesen werden (Host ohne CORS oder beschädigte Datei): {0}",
+    "gifPlayer.texture_download_timeout": "Texturdownload-Zeitlimit überschritten (nicht innerhalb von {0}s in einem Download-Slot fertig): {1}",
     "utils.static_image": "statisches Bild",
     "utils.failed_to_load_image_the_host_likely_has_no_cors_access_control_a": "Bild konnte nicht geladen werden (Host vermutlich ohne CORS-/Access-Control-Allow-Origin-Header): {0}",
     "editPanel.help_line_1": "Nach dem Aktivieren",

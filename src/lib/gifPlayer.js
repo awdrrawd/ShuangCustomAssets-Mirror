@@ -688,7 +688,12 @@ export function getAnimatedImage(url, onReady, animated = true) {
                     entry.pixelBudget = 0;
                     entry.loaded = true;
                     notifyReady(entry);
-                    Logger.warn(t("gifPlayer.failed_to_parse_gif_apng_webp_the_host_may_not_support_cors_or_th", [url]), err);
+                    if (err?.code === "TEXTURE_DOWNLOAD_TIMEOUT") {
+                        const seconds = Math.max(1, Math.round((err.timeoutMs || 0) / 1000));
+                        Logger.warn(t("gifPlayer.texture_download_timeout", [seconds, url]), err);
+                    } else {
+                        Logger.warn(t("gifPlayer.failed_to_parse_gif_apng_webp_the_host_may_not_support_cors_or_th", [url]), err);
+                    }
                     return;
                 }
                 entry.failed = true;

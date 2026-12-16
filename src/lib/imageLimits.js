@@ -62,14 +62,18 @@ export async function fetchImageAsset(url) {
     if (!downloadsEnabled) throw disabled();
     // 等待队列期间如果开关被关掉（即使之后又立刻打开），旧任务一律作废。
     const generation = downloadGeneration;
-    const { enabled, maxImageBytes, timeoutMs } = cfg();
     syncTextureDownloadConcurrency();
     return runTextureDownload(async () => {
         if (!downloadsEnabled || generation !== downloadGeneration) throw disabled();
+        const { enabled, maxImageBytes, timeoutMs } = cfg();
         const controller = new AbortController();
         downloads.add(controller);
-        // 超时从真正获得下载单元时开始算；排队等待不能消耗单张图片的下载超时。
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        // 超时只从真正获得下载单元时开始算；在队列中等待的时间不消耗单张图片的下载超时。
+        let timedOut = false;
+        const timer = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, timeoutMs);
         try {
             const response = await fetch(url, { mode: "cors", credentials: "omit", signal: controller.signal });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -88,6 +92,19 @@ export async function fetchImageAsset(url) {
             let offset = 0;
             for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
             return { buffer: bytes.buffer, contentType: response.headers.get("Content-Type") || "" };
+        } catch (error) {
+            if (timedOut) {
+                const timeoutError = new Error(`Texture download timed out after ${timeoutMs}ms`);
+                timeoutError.name = "AbortError";
+                timeoutError.code = "TEXTURE_DOWNLOAD_TIMEOUT";
+                timeoutError.timeoutMs = timeoutMs;
+                timeoutError.cause = error;
+                throw timeoutError;
+            }
+            // 关闭贴图下载时 active fetch 会被 controller.abort() 中断；统一归类为 disabled，
+            // 避免调用方把它误当成超时或解析失败。
+            if (!downloadsEnabled || generation !== downloadGeneration) throw disabled();
+            throw error;
         } finally {
             downloads.delete(controller);
             clearTimeout(timer);

@@ -351,6 +351,7 @@ export default {
     "tutorial.next": "下一页",
     "gifPlayer.animated_image": "动图",
     "gifPlayer.failed_to_parse_gif_apng_webp_the_host_may_not_support_cors_or_th": "GIF/APNG/WebP 解析失败（可能该图床未开启跨域 CORS，或档案已损毁）: {0}",
+    "gifPlayer.texture_download_timeout": "贴图下载超时（占用下载单元 {0} 秒内未完成）: {1}",
     "utils.static_image": "静态图片",
     "utils.failed_to_load_image_the_host_likely_has_no_cors_access_control_a": "图片加载失败（很可能是图床未开启跨域 CORS，无 Access-Control-Allow-Origin 响应头）: {0}",
     "editPanel.help_line_1": "开启后可在左侧",
