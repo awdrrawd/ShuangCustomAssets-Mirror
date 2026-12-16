@@ -635,6 +635,14 @@ function collectUntrustedUrls() {
                         }
                     }
                 }
+                // 表情/眨眼状态级 URL（绑定状态时可能切换贴图源）
+                if (texture.StateSettings && typeof texture.StateSettings === "object") {
+                    for (const ss of Object.values(texture.StateSettings)) {
+                        if (ss && typeof ss === "object") {
+                            _addIfUntrusted(results, name, ss.TextureURL);
+                        }
+                    }
+                }
             }
         }
     }

@@ -88,6 +88,7 @@ const state = {
         mirrorH: false,
         mirrorV: false,
         removeBackground: false,
+        stateSettings: {},
         layerIndex: 0,
         priority: DEFAULT_LAYER_PRIORITY,
         anchorX: DEFAULT_ANCHOR.x,
@@ -2056,7 +2057,8 @@ function currentTextureObject(includePoses) {
         MirrorH: state.sca.mirrorH,
         MirrorV: state.sca.mirrorV,
         RemoveBackground: state.sca.removeBackground,
-        PoseSettings: poses
+        PoseSettings: poses,
+        StateSettings: state.sca.stateSettings || {}
     });
 }
 
@@ -2207,6 +2209,7 @@ function loadImportedTexture(index, { stash = true } = {}) {
         ? clamp(Math.trunc(Number(priority)), -99, 99)
         : DEFAULT_LAYER_PRIORITY;
     state.poseSettings = clonePlain(texture.PoseSettings || {});
+    state.sca.stateSettings = clonePlain(texture.StateSettings || {});
     const enabledPose = Object.keys(state.poseSettings).find(key => state.poseSettings[key]?.enabled);
     state.currentPose = enabledPose || state.currentPose;
     $("export-config-layer").value = String(index);

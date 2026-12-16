@@ -1813,3 +1813,134 @@ test('refresh widget groups entries by texture url and keeps the most severe sta
     assert.equal(inactive[0].state, 'hidden');
     assert.equal(widget.groupEntriesByTexture([]).length, 0);
 });
+
+test('state bindings resolve live expression groups, blink and edit preview', () => {
+    const { api, player } = session();
+    const item = (group, expression, allow) => ({
+        Asset: { Group: { Name: group, AllowExpression: allow } },
+        Property: { Expression: expression }
+    });
+    player.Appearance = [
+        item('Eyes', 'Shy', ['Shy']),
+        item('Mouth', 'Happy', ['Happy']),
+        item('画稿子组', '奇遇', ['奇遇']),
+    ];
+    const texture = api.validation.sanitizeTexture({
+        TextureURL: 'https://example.com/base.png',
+        OffsetX: 1,
+        StateSettings: {
+            // 故意逆序写入配置：合并顺序必须按游戏组顺序（Eyes 先、Mouth 后）
+            'Expression:Mouth:Happy': { enabled: true, OffsetX: 20, TextureURL: 'https://example.com/mouth.png' },
+            'Expression:Eyes:Shy': { enabled: true, OffsetX: 10 },
+            'Expression:画稿子组:奇遇': { enabled: false, OffsetX: 99 },
+            Blink: { enabled: true, OffsetX: 30, TextureURL: 'https://example.com/blink.png' },
+        }
+    });
+    const normal = api.renderer.resolveCharacterParams(texture, player, { blink: false });
+    assert.equal(normal.OffsetX, 20);
+    assert.equal(normal.TextureURL, 'https://example.com/mouth.png');
+    const blink = api.renderer.resolveCharacterParams(texture, player, { blink: true });
+    assert.equal(blink.OffsetX, 30);
+    assert.equal(blink.TextureURL, 'https://example.com/blink.png');
+
+    // 未启用的自定义组状态不生效；编辑预览会强制叠加（即使条目尚未启用）
+    api.shared.state.currentEditTexture = 0;
+    api.shared.state.stateEditing = 'Expression:画稿子组:奇遇';
+    const custom = api.renderer.resolveCharacterParams(texture, player, { blink: false });
+    assert.equal(custom.OffsetX, 99);
+    assert.equal(custom.TextureURL, 'https://example.com/mouth.png');
+
+    // 编辑眨眼状态时，普通预览画布也直接显示眨眼参数
+    api.shared.state.stateEditing = 'Blink';
+    const blinkPreview = api.renderer.resolveCharacterParams(texture, player, { blink: false });
+    assert.equal(blinkPreview.OffsetX, 30);
+    assert.equal(blinkPreview.TextureURL, 'https://example.com/blink.png');
+});
+
+test('StateSettings validation keeps future/unknown state data and drops invalid keys', () => {
+    const { api } = session();
+    const raw = {
+        StateSettings: {
+            Blink: { enabled: true, OffsetX: 5, FutureStateField: 'keep' },
+            'Expression:Eyes:Shy': { enabled: true, Rotation: 15 },
+            'Expression:画稿子组:奇遇': { enabled: true, OffsetX: 7 },
+            'Effect:Blind': { enabled: true, OffsetX: 3 },
+            'bad key': { enabled: true, OffsetX: 1 },
+            'Expression:a:b:c': { enabled: true },
+        }
+    };
+    const strict = api.validation.sanitizeTexture(raw);
+    assert.equal(strict.StateSettings.Blink.enabled, true);
+    assert.equal(strict.StateSettings.Blink.FutureStateField, undefined);
+    assert.equal(strict.StateSettings['Expression:Eyes:Shy'].Rotation, 15);
+    assert.equal(strict.StateSettings['Expression:画稿子组:奇遇'].OffsetX, 7);
+    assert.equal(strict.StateSettings['Effect:Blind'], undefined);
+    assert.equal(strict.StateSettings['bad key'], undefined);
+    assert.equal(strict.StateSettings['Expression:a:b:c'], undefined);
+
+    const preserved = api.validation.sanitizeTexturePreservingUnknown(raw);
+    assert.equal(preserved.StateSettings.Blink.FutureStateField, 'keep');
+    assert.equal(preserved.StateSettings['Effect:Blind'].OffsetX, 3);
+    assert.equal(preserved.StateSettings['bad key'], undefined);
+    const emptyA = api.validation.sanitizeTexture({});
+    const emptyB = api.validation.sanitizeTexture({});
+    emptyA.StateSettings.Blink = { enabled: true };
+    assert.equal(emptyB.StateSettings.Blink, undefined);
+});
+
+test('state binding page selects blink/expression states and toggles the edit target', () => {
+    const { api, context } = session({
+        AssetGroup: [
+            { Name: 'Eyes', AllowExpression: ['Shy', 'Closed'] },
+            { Name: 'Mouth', AllowExpression: ['Happy'] },
+        ]
+    });
+    context.MouseX = 0;
+    context.MouseY = 0;
+    context.MouseIn = (x, y, w, h) => context.MouseX >= x && context.MouseX < x + w
+        && context.MouseY >= y && context.MouseY < y + h;
+    const target = item([texture()]);
+    const shared = api.shared.state;
+    shared.currentEditTexture = 0;
+    shared.tempTextureData = JSON.parse(JSON.stringify(target.Property.Textures[0]));
+
+    // 正常编辑底栏的「状态」入口打开状态绑定页面，默认停在眨眼分组
+    context.MouseX = api.constants.STATE_ENTRY_BTN_X + 5;
+    context.MouseY = api.constants.POSE_BUTTON_Y + 5;
+    api.editor.handleTextureEditClick(target, 0, {});
+    assert.equal(shared.statePageOpen, true);
+    assert.equal(shared.statePageGroup, 'Blink');
+
+    // 选中眨眼值 → 创建并启用配置，进入状态编辑
+    context.MouseX = api.constants.STATE_PAGE_GRID_X + 5;
+    context.MouseY = api.constants.STATE_PAGE_GRID_Y + 5;
+    api.editor.handleTextureEditClick(target, 0, {});
+    assert.equal(shared.stateEditing, 'Blink');
+    assert.equal(shared.statePageOpen, false);
+    assert.equal(shared.tempTextureData.StateSettings.Blink.enabled, true);
+
+    // 状态编辑底栏可重新打开状态页并切换分组，选择表情状态
+    context.MouseX = api.constants.STATE_BAR_SWITCH_X + 5;
+    context.MouseY = api.constants.POSE_BUTTON_Y + 5;
+    api.editor.handleTextureEditClick(target, 0, {});
+    const eyesTabY = api.constants.STATE_PAGE_TAB_START_Y + (api.constants.STATE_PAGE_TAB_H + api.constants.STATE_PAGE_TAB_GAP);
+    context.MouseX = api.constants.STATE_PAGE_TAB_X + 5;
+    context.MouseY = eyesTabY + 5;
+    api.editor.handleTextureEditClick(target, 0, {});
+    assert.equal(shared.statePageGroup, 'Eyes');
+    context.MouseX = api.constants.STATE_PAGE_GRID_X + 5;
+    context.MouseY = api.constants.STATE_PAGE_GRID_Y + 5;
+    api.editor.handleTextureEditClick(target, 0, {});
+    assert.equal(shared.stateEditing, 'Expression:Eyes:Shy');
+    assert.equal(shared.tempTextureData.StateSettings['Expression:Eyes:Shy'].enabled, true);
+
+    // 底栏可切换启用/停用并返回全局
+    context.MouseX = api.constants.STATE_BAR_ENABLED_X + 5;
+    context.MouseY = api.constants.POSE_BUTTON_Y + 5;
+    api.editor.handleTextureEditClick(target, 0, {});
+    assert.equal(shared.tempTextureData.StateSettings['Expression:Eyes:Shy'].enabled, false);
+    context.MouseX = api.constants.STATE_BAR_BACK_X + 5;
+    context.MouseY = api.constants.POSE_BUTTON_Y + 5;
+    api.editor.handleTextureEditClick(target, 0, {});
+    assert.equal(shared.stateEditing, null);
+});

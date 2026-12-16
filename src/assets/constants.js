@@ -35,10 +35,22 @@ export const DEFAULT_TEXTURE = {
     // 未设置的字段自动回退到全局值
     // 格式: { "Yoked": { enabled: true, OffsetX: 15, TextureURL: "..." }, ... }
     PoseSettings: {},
+    // === 状态绑定设置（表情 / 眨眼）===
+    // 键为 "Blink" 或 "Expression:<组名>:<表情名>"，启用后按固定顺序覆盖全局/姿势参数
+    StateSettings: {},
     // === 追踪字段 ===
     TextureURLSource: 0,       // 此贴图 URL 是谁添加的（MemberNumber，0=未追踪）
     CurrentConfigurator: 0,    // 最近一次谁修改了此贴图参数（MemberNumber，0=未追踪）
 };
+
+/** 眨眼帧状态键（对应 C.CanvasBlink 的绘制） */
+export const BLINK_STATE_KEY = "Blink";
+/** 表情状态键前缀：后接 "<组名>:<表情名>" */
+export const EXPRESSION_STATE_PREFIX = "Expression:";
+/** 生成某个表情组/表情值对应的状态键 */
+export function makeExpressionStateKey(group, value) {
+    return `${EXPRESSION_STATE_PREFIX}${group}:${value}`;
+}
 
 /**
  * 道具的默认属性
@@ -203,6 +215,42 @@ export const POSE_PAGE_ROW_STEP = 50;    // 同一分类内，相邻两行按钮
 export const POSE_PAGE_CATEGORY_GAP = 30;// 换到下一个分类时，在 ROW_STEP 之外额外增加的间距
 export const POSE_PAGE_LABEL_X = 1100;   // 分类标题 X 坐标
 export const POSE_PAGE_LABEL_Y_OFFSET = 20; // 分类标题 Y = 该分类第一行按钮 Y + 此偏移（与按钮垂直居中对齐）
+
+// === 状态绑定页面 UI 坐标 ===
+// 编辑面板底栏右侧入口按钮（与姿势信息栏同一行）
+export const STATE_ENTRY_BTN_X = 1810;
+export const STATE_ENTRY_BTN_W = 160;
+export const STATE_ENTRY_BTN_H = POSE_TOGGLE_H;
+// 状态编辑底栏：标签 + 启用开关 + 打开状态页 + 返回全局
+export const STATE_BAR_LABEL_X = 1180;
+export const STATE_BAR_LABEL_Y = POSE_BAR_Y + 20;
+export const STATE_BAR_ENABLED_X = 1400;
+export const STATE_BAR_ENABLED_W = 130;
+export const STATE_BAR_SWITCH_X = 1545;
+export const STATE_BAR_SWITCH_W = 110;
+export const STATE_BAR_BACK_X = 1670;
+export const STATE_BAR_BACK_W = 140;
+// 状态绑定页面：左侧分组标签列 + 右侧值按钮网格（每页 24 个，3 列 × 8 行）
+export const STATE_PAGE_TAB_X = 1000;
+export const STATE_PAGE_TAB_W = 220;
+export const STATE_PAGE_TAB_H = 40;
+export const STATE_PAGE_TAB_START_Y = 435;
+export const STATE_PAGE_TAB_GAP = 4;
+export const STATE_PAGE_GRID_X = 1260;
+export const STATE_PAGE_GRID_Y = 470;
+export const STATE_PAGE_BTN_W = 200;
+export const STATE_PAGE_BTN_H = 40;
+export const STATE_PAGE_COLS = 3;
+export const STATE_PAGE_ROWS = 8;
+export const STATE_PAGE_COL_GAP = 20;
+export const STATE_PAGE_ROW_STEP = 50;
+export const STATE_PAGE_PREV_X = 1260;
+export const STATE_PAGE_PREV_W = 110;
+export const STATE_PAGE_NEXT_X = 1620;
+export const STATE_PAGE_NEXT_W = 110;
+export const STATE_PAGE_RETURN_X = 1760;
+export const STATE_PAGE_RETURN_W = 160;
+export const STATE_PAGE_BOTTOM_Y = 900;
 
 // 姿势切换页面底部按钮（进入特殊配置 / 确认）
 export const POSE_PAGE_BOTTOM_Y = 760;       // 底部按钮行 Y 坐标

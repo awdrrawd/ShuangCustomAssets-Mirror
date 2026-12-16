@@ -6,7 +6,7 @@ const VIEW_MAX_AGE_MS = 250;
 let svg, target, drag, scopedCharacter, textureDraw;
 
 function active() {
-    return state.freeTransform && state.currentEditTexture >= 0 && !state.poseSwitchMode &&
+    return state.freeTransform && state.currentEditTexture >= 0 && !state.poseSwitchMode && !state.statePageOpen &&
         (!state.poseEditing || (state.poseViewMode && state.tempTextureData?.PoseSettings?.[state.poseEditing]?.enabled)) &&
         typeof CharacterGetCurrent === "function" && CharacterGetCurrent() && DialogFocusItem &&
         (!DialogFocusItem.Property?.LockedBy || DialogCanUnlock(CharacterGetCurrent(), DialogFocusItem));

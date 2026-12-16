@@ -30,9 +30,18 @@ import {
     POSE_COMBO_LEFT_X, POSE_COMBO_RIGHT_X, POSE_COMBO_BTN_W, POSE_COMBO_NAME_Y,
     POSE_COMBO_DROPDOWN_ID, POSE_COMBO_DROPDOWN_X, POSE_COMBO_DROPDOWN_Y, POSE_COMBO_DROPDOWN_W, POSE_COMBO_DROPDOWN_H,
     POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y,
-    POSE_CATEGORIES, trimTrailingNulls
+    POSE_CATEGORIES, trimTrailingNulls,
+    BLINK_STATE_KEY, EXPRESSION_STATE_PREFIX, makeExpressionStateKey,
+    STATE_ENTRY_BTN_X, STATE_ENTRY_BTN_W, STATE_ENTRY_BTN_H,
+    STATE_BAR_LABEL_X, STATE_BAR_LABEL_Y, STATE_BAR_ENABLED_X, STATE_BAR_ENABLED_W,
+    STATE_BAR_SWITCH_X, STATE_BAR_SWITCH_W, STATE_BAR_BACK_X, STATE_BAR_BACK_W,
+    STATE_PAGE_TAB_X, STATE_PAGE_TAB_W, STATE_PAGE_TAB_H, STATE_PAGE_TAB_START_Y, STATE_PAGE_TAB_GAP,
+    STATE_PAGE_GRID_X, STATE_PAGE_GRID_Y, STATE_PAGE_BTN_W, STATE_PAGE_BTN_H,
+    STATE_PAGE_COLS, STATE_PAGE_ROWS, STATE_PAGE_COL_GAP, STATE_PAGE_ROW_STEP,
+    STATE_PAGE_PREV_X, STATE_PAGE_PREV_W, STATE_PAGE_NEXT_X, STATE_PAGE_NEXT_W,
+    STATE_PAGE_RETURN_X, STATE_PAGE_RETURN_W, STATE_PAGE_BOTTOM_Y
 } from "./constants.js";
-import { state, resetDragState, showStatus } from "./state.js";
+import { state, resetDragState, resetStateBinding, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { getCorsImage, Logger, hideNumberInputSpinner } from "@lib/utils.js";
 import { getAnimatedImage } from "@lib/gifPlayer.js";
@@ -47,6 +56,9 @@ import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js"
  * @returns {object|null}
  */
 export function getEditTarget() {
+    if (state.stateEditing && state.tempTextureData?.StateSettings?.[state.stateEditing]) {
+        return state.tempTextureData.StateSettings[state.stateEditing];
+    }
     if (state.poseEditing && state.tempTextureData?.PoseSettings?.[state.poseEditing]) {
         return state.tempTextureData.PoseSettings[state.poseEditing];
     }
@@ -66,10 +78,10 @@ export function refreshEditInputs() {
  * 从全局配置继承所有字段，生成姿势独立配置的初始对象
  * @returns {object}
  */
-function inheritGlobalFields() {
+function inheritGlobalFields(enabled = false) {
     const g = state.tempTextureData;
     return {
-        enabled: false,
+        enabled,
         TextureURL: g?.TextureURL || "",
         OffsetX: g?.OffsetX ?? 1,
         OffsetY: g?.OffsetY ?? 1,
@@ -232,6 +244,261 @@ export function handlePoseBarClick() {
             state._fieldsDirty = true;
             return true;
         }
+    }
+    return false;
+}
+
+// === 状态绑定（表情 / 眨眼）编辑 ===
+
+const STANDARD_EXPRESSION_GROUP_ORDER = ["Eyebrows", "Eyes", "Eyes2", "Mouth", "Blush", "Fluids", "Emoticon", "Pussy"];
+const EXPRESSION_GROUP_LABEL_KEYS = {
+    Eyebrows: "editPanel.exp_group_eyebrows",
+    Eyes: "editPanel.exp_group_eyes",
+    Eyes2: "editPanel.exp_group_eyes2",
+    Mouth: "editPanel.exp_group_mouth",
+    Blush: "editPanel.exp_group_blush",
+    Fluids: "editPanel.exp_group_fluids",
+    Emoticon: "editPanel.exp_group_emoticon",
+    Pussy: "editPanel.exp_group_pussy"
+};
+
+function expressionGroupLabel(groupName) {
+    const key = EXPRESSION_GROUP_LABEL_KEYS[groupName];
+    return key ? t(key) : groupName;
+}
+
+function stateKeyLabel(key) {
+    if (key === BLINK_STATE_KEY) return t("editPanel.state_blink");
+    if (typeof key === "string" && key.startsWith(EXPRESSION_STATE_PREFIX)) {
+        const rest = key.slice(EXPRESSION_STATE_PREFIX.length);
+        const sep = rest.indexOf(":");
+        if (sep > 0) return `${expressionGroupLabel(rest.slice(0, sep))} = ${rest.slice(sep + 1)}`;
+    }
+    return String(key);
+}
+
+/** 动态读取游戏当前的表情组与允许值（含模组自定义组，不硬编码表情表） */
+function getExpressionStateGroups() {
+    const map = new Map();
+    const addGroup = group => {
+        const name = group?.Name;
+        const allowed = Array.isArray(group?.AllowExpression)
+            ? group.AllowExpression.filter(value => typeof value === "string" && value.length > 0)
+            : [];
+        if (!name || !allowed.length) return;
+        if (!map.has(name)) map.set(name, [...new Set(allowed)]);
+    };
+    if (typeof AssetGroup !== "undefined" && Array.isArray(AssetGroup)) {
+        for (const group of AssetGroup) addGroup(group);
+    }
+    if (map.size === 0 && typeof Player !== "undefined" && Array.isArray(Player?.Appearance)) {
+        for (const item of Player.Appearance) addGroup(item?.Asset?.Group);
+    }
+    const rank = name => {
+        const index = STANDARD_EXPRESSION_GROUP_ORDER.indexOf(name);
+        return index >= 0 ? index : STANDARD_EXPRESSION_GROUP_ORDER.length;
+    };
+    const names = [...map.keys()].sort((a, b) => {
+        const ra = rank(a), rb = rank(b);
+        if (ra !== rb) return ra - rb;
+        return a < b ? -1 : a > b ? 1 : 0;
+    });
+    return [
+        { name: BLINK_STATE_KEY, label: t("editPanel.state_blink"), values: null },
+        ...names.map(name => ({ name, label: expressionGroupLabel(name), values: map.get(name) }))
+    ];
+}
+
+/** 状态绑定页面当前分组/分页的绘制与命中共用数据 */
+function getStatePageData() {
+    const groups = getExpressionStateGroups();
+    const active = groups.find(group => group.name === state.statePageGroup) || groups[0];
+    const items = active.name === BLINK_STATE_KEY
+        ? [{ key: BLINK_STATE_KEY, label: t("editPanel.state_blink") }]
+        : active.values.map(value => ({ key: makeExpressionStateKey(active.name, value), label: value }));
+    const pageSize = STATE_PAGE_COLS * STATE_PAGE_ROWS;
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    const page = Math.min(Math.max(0, state.statePagePage | 0), totalPages - 1);
+    return {
+        groups, active, items, page, totalPages,
+        pageItems: items.slice(page * pageSize, (page + 1) * pageSize)
+    };
+}
+
+function stateGridPosition(index) {
+    return {
+        x: STATE_PAGE_GRID_X + (index % STATE_PAGE_COLS) * (STATE_PAGE_BTN_W + STATE_PAGE_COL_GAP),
+        y: STATE_PAGE_GRID_Y + Math.floor(index / STATE_PAGE_COLS) * STATE_PAGE_ROW_STEP
+    };
+}
+
+function openStatePage() {
+    const groups = getExpressionStateGroups();
+    let targetGroup = state.statePageGroup;
+    if (state.stateEditing) {
+        if (state.stateEditing === BLINK_STATE_KEY) targetGroup = BLINK_STATE_KEY;
+        else if (state.stateEditing.startsWith(EXPRESSION_STATE_PREFIX)) {
+            const rest = state.stateEditing.slice(EXPRESSION_STATE_PREFIX.length);
+            const sep = rest.indexOf(":");
+            if (sep > 0) targetGroup = rest.slice(0, sep);
+        }
+    }
+    if (!groups.some(group => group.name === targetGroup)) {
+        targetGroup = groups[0]?.name || BLINK_STATE_KEY;
+    }
+    state.statePageGroup = targetGroup;
+    state.statePagePage = 0;
+    if (state.stateEditing) {
+        const data = getStatePageData();
+        const index = data.items.findIndex(item => item.key === state.stateEditing);
+        if (index >= 0) state.statePagePage = Math.floor(index / (STATE_PAGE_COLS * STATE_PAGE_ROWS));
+    }
+    state.statePageOpen = true;
+    hideTransformOverlay();
+}
+
+function selectStateForEditing(key) {
+    if (!state.tempTextureData) return;
+    if (!state.tempTextureData.StateSettings || typeof state.tempTextureData.StateSettings !== "object"
+        || Array.isArray(state.tempTextureData.StateSettings)) {
+        state.tempTextureData.StateSettings = {};
+    }
+    let cfg = state.tempTextureData.StateSettings[key];
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) {
+        cfg = inheritGlobalFields(true);
+        state.tempTextureData.StateSettings[key] = cfg;
+    } else {
+        cfg.enabled = true;
+    }
+    state.stateEditing = key;
+    state.statePageOpen = false;
+    state.poseEditing = null;
+    refreshEditInputs();
+}
+
+function exitStateEditingToGlobal() {
+    state.stateEditing = null;
+    const C = CharacterGetCurrent();
+    const poseKey = getPoseKey(C?.DrawPose);
+    if (state.poseViewMode) derivePoseEditing(poseKey);
+    else state.poseEditing = null;
+    refreshEditInputs();
+}
+
+function drawStateBar() {
+    const key = state.stateEditing;
+    const cfg = state.tempTextureData?.StateSettings?.[key];
+    const enabled = cfg?.enabled === true;
+    DrawText(t("editPanel.state_editing", [stateKeyLabel(key)]),
+        STATE_BAR_LABEL_X, STATE_BAR_LABEL_Y, "White", "Black");
+    DrawButton(STATE_BAR_ENABLED_X, POSE_BUTTON_Y, STATE_BAR_ENABLED_W, POSE_TOGGLE_H,
+        enabled ? t("editPanel.state_disable") : t("editPanel.state_enable"),
+        enabled ? "#4CAF50" : "White", null, t("editPanel.state_enable_help"), false);
+    DrawButton(STATE_BAR_SWITCH_X, POSE_BUTTON_Y, STATE_BAR_SWITCH_W, POSE_TOGGLE_H,
+        t("editPanel.state"), "White", null, null, false);
+    DrawButton(STATE_BAR_BACK_X, POSE_BUTTON_Y, STATE_BAR_BACK_W, POSE_TOGGLE_H,
+        t("editPanel.state_back_global"), "White", null, null, false);
+}
+
+function drawStateEntryButton() {
+    const hasEnabled = Object.values(state.tempTextureData?.StateSettings || {})
+        .some(entry => entry && typeof entry === "object" && entry.enabled === true);
+    DrawButton(STATE_ENTRY_BTN_X, POSE_BUTTON_Y, STATE_ENTRY_BTN_W, STATE_ENTRY_BTN_H,
+        t("editPanel.state"), hasEnabled ? "#4CAF50" : "White", null,
+        t("editPanel.open_state_binding"), false);
+}
+
+function drawStatePage() {
+    const data = getStatePageData();
+    DrawText(t("editPanel.state_bindings"), 1500, 360, "White", "Gray");
+    DrawText(t("editPanel.select_state_for_this_layer"), 1505, 405, "Yellow", "Black");
+
+    for (let i = 0; i < data.groups.length; i++) {
+        const group = data.groups[i];
+        const tabY = STATE_PAGE_TAB_START_Y + i * (STATE_PAGE_TAB_H + STATE_PAGE_TAB_GAP);
+        DrawButton(STATE_PAGE_TAB_X, tabY, STATE_PAGE_TAB_W, STATE_PAGE_TAB_H,
+            group.label, group.name === data.active.name ? "#4CAF50" : "White", null, null, false);
+    }
+
+    for (let i = 0; i < data.pageItems.length; i++) {
+        const item = data.pageItems[i];
+        const { x, y } = stateGridPosition(i);
+        const cfg = state.tempTextureData?.StateSettings?.[item.key];
+        const color = cfg ? (cfg.enabled === true ? "#4CAF50" : "#FF9800") : "White";
+        DrawButton(x, y, STATE_PAGE_BTN_W, STATE_PAGE_BTN_H, item.label, color, null, null, false);
+    }
+
+    if (data.totalPages > 1) {
+        DrawButton(STATE_PAGE_PREV_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_PREV_W, STATE_PAGE_BTN_H,
+            t("editPanel.state_page_prev"), "White", null, null, false);
+        DrawButton(STATE_PAGE_NEXT_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_NEXT_W, STATE_PAGE_BTN_H,
+            t("editPanel.state_page_next"), "White", null, null, false);
+        DrawText(t("editPanel.state_page_info", [data.page + 1, data.totalPages]),
+            1495, STATE_PAGE_BOTTOM_Y + STATE_PAGE_BTN_H / 2, "White", "Black");
+    }
+    DrawButton(STATE_PAGE_RETURN_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_RETURN_W, STATE_PAGE_BTN_H,
+        t("editPanel.state_return"), "White", null, null, false);
+}
+
+function handleStatePageClick() {
+    const data = getStatePageData();
+
+    if (MouseIn(STATE_PAGE_RETURN_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_RETURN_W, STATE_PAGE_BTN_H)) {
+        state.statePageOpen = false;
+        return;
+    }
+    if (data.totalPages > 1) {
+        if (MouseIn(STATE_PAGE_PREV_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_PREV_W, STATE_PAGE_BTN_H)) {
+            state.statePagePage = (data.page - 1 + data.totalPages) % data.totalPages;
+            return true;
+        }
+        if (MouseIn(STATE_PAGE_NEXT_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_NEXT_W, STATE_PAGE_BTN_H)) {
+            state.statePagePage = (data.page + 1) % data.totalPages;
+            return true;
+        }
+    }
+
+    for (let i = 0; i < data.groups.length; i++) {
+        const group = data.groups[i];
+        const tabY = STATE_PAGE_TAB_START_Y + i * (STATE_PAGE_TAB_H + STATE_PAGE_TAB_GAP);
+        if (MouseIn(STATE_PAGE_TAB_X, tabY, STATE_PAGE_TAB_W, STATE_PAGE_TAB_H)) {
+            state.statePageGroup = group.name;
+            state.statePagePage = 0;
+            return true;
+        }
+    }
+
+    for (let i = 0; i < data.pageItems.length; i++) {
+        const { x, y } = stateGridPosition(i);
+        if (MouseIn(x, y, STATE_PAGE_BTN_W, STATE_PAGE_BTN_H)) {
+            selectStateForEditing(data.pageItems[i].key);
+            return true;
+        }
+    }
+    return false;
+}
+
+function handleStateBarClick() {
+    if (state.stateEditing) {
+        const cfg = state.tempTextureData?.StateSettings?.[state.stateEditing];
+        if (cfg && MouseIn(STATE_BAR_ENABLED_X, POSE_BUTTON_Y, STATE_BAR_ENABLED_W, POSE_TOGGLE_H)) {
+            cfg.enabled = cfg.enabled !== true;
+            refreshEditInputs();
+            return true;
+        }
+        if (MouseIn(STATE_BAR_SWITCH_X, POSE_BUTTON_Y, STATE_BAR_SWITCH_W, POSE_TOGGLE_H)) {
+            openStatePage();
+            return true;
+        }
+        if (MouseIn(STATE_BAR_BACK_X, POSE_BUTTON_Y, STATE_BAR_BACK_W, POSE_TOGGLE_H)) {
+            exitStateEditingToGlobal();
+            return true;
+        }
+        return false;
+    }
+    if (MouseIn(STATE_ENTRY_BTN_X, POSE_BUTTON_Y, STATE_ENTRY_BTN_W, STATE_ENTRY_BTN_H)) {
+        openStatePage();
+        return true;
     }
     return false;
 }
@@ -596,7 +863,7 @@ export function setupStepperListeners() {
  * 会马上清空 barDrag.fieldId，导致 BAR 只能点击跳变、无法真正按住拖动
  */
 function tryStartBarDrag() {
-    if (state.currentEditTexture < 0 || state.poseSwitchMode === "select") return;
+    if (state.currentEditTexture < 0 || state.poseSwitchMode === "select" || state.statePageOpen) return;
     for (const field of BAR_FIELDS) {
         const barTop = field.y + STEPPER_INPUT_H / 2 - BAR_HANDLE_SIZE / 2;
         if (MouseIn(BAR_TRACK_X - BAR_HANDLE_SIZE / 2, barTop, BAR_TRACK_W + BAR_HANDLE_SIZE, BAR_HANDLE_SIZE)) {
@@ -714,7 +981,7 @@ export function createEditPanelDomInputs() {
  * 在 drawTextureEditPanel 中每帧调用
  */
 export function positionEditPanelInputs() {
-    const showing = state.currentEditTexture >= 0 && state.poseSwitchMode !== "select";
+    const showing = state.currentEditTexture >= 0 && state.poseSwitchMode !== "select" && !state.statePageOpen;
 
     const urlInput = document.getElementById(FIELD_URL);
     if (urlInput) {
@@ -1010,7 +1277,7 @@ export function handleScaleDragButtonClick() {
 }
 
 function canDragPreview(target, item) {
-    return state._pointerDown && target && item && state.poseSwitchMode !== "select" &&
+    return state._pointerDown && target && item && state.poseSwitchMode !== "select" && !state.statePageOpen &&
         MouseX >= 0 && MouseX <= 1000 && MouseY >= 0 && MouseY <= 1000 &&
         (!item.Property?.LockedBy || DialogCanUnlock(CharacterGetCurrent(), item));
 }
@@ -1218,6 +1485,7 @@ export function setPreviewPose(poseName) {
 
 export function createEditInputs(texture) {
     state._fieldsDirty = false;
+    resetStateBinding();
     // 重置姿势编辑状态：进入新图层编辑时默认当前姿势视角
     state.poseEditing = null;
     state.poseViewMode = true;
@@ -1249,6 +1517,11 @@ export function createEditInputs(texture) {
  * 绘制编辑面板
  */
 export function drawTextureEditPanel(item, textureIndex, data) {
+    // 状态绑定页面：只绘制状态选择页面
+    if (state.statePageOpen) {
+        drawStatePage();
+        return;
+    }
     // 姿势选择页面：只绘制选择页面
     if (state.poseSwitchMode === "select") {
         drawPoseSwitchPage();
@@ -1295,7 +1568,8 @@ export function drawTextureEditPanel(item, textureIndex, data) {
             // 全局视角：临时禁用所有姿势配置，强制使用全局渲染
             // 当前姿势视角：保留 enabled 原样，渲染跟随生效开关
             const renderData = JSON.parse(JSON.stringify(state.tempTextureData));
-            if (!state.poseViewMode && renderData.PoseSettings) {
+            // 编辑状态绑定时保留姿势设置原样，由状态预览叠加在真实姿势之上
+            if (!state.stateEditing && !state.poseViewMode && renderData.PoseSettings) {
                 for (const key of Object.keys(renderData.PoseSettings)) {
                     renderData.PoseSettings[key].enabled = false;
                 }
@@ -1357,11 +1631,14 @@ export function drawTextureEditPanel(item, textureIndex, data) {
         }
     }
 
-    // 底部：特殊配置页面用组合选择器，正常编辑用姿势信息栏
+    // 底部：特殊配置页面用组合选择器；编辑状态时用状态栏；正常编辑用姿势信息栏 + 状态入口
     if (state.poseSwitchMode === "special") {
         drawComboSelector();
+    } else if (state.stateEditing) {
+        drawStateBar();
     } else {
         drawPoseBar();
+        drawStateEntryButton();
     }
 
     // 标题
@@ -1430,6 +1707,11 @@ export function drawTextureEditPanel(item, textureIndex, data) {
  * 处理编辑点击
  */
 export function handleTextureEditClick(item, textureIndex, data) {
+    // 状态绑定页面：优先处理点击并跳过正常编辑面板
+    if (state.statePageOpen) {
+        handleStatePageClick();
+        return;
+    }
     // 姿势选择页面：优先处理点击并跳过正常编辑面板
     if (state.poseSwitchMode === "select") {
         handlePoseSwitchClick();
@@ -1444,11 +1726,10 @@ export function handleTextureEditClick(item, textureIndex, data) {
         // Fall through to normal edit field handling
     }
 
-    // 姿势信息栏（仅正常编辑模式）
+    // 状态绑定 / 姿势信息栏（仅正常编辑模式；编辑状态时隐藏姿势栏）
     if (!state.poseSwitchMode) {
-        if (handlePoseBarClick()) {
-            return;
-        }
+        if (handleStateBarClick()) return;
+        if (!state.stateEditing && handlePoseBarClick()) return;
     }
 
     // 可信域名按钮（与贴图 URL 同一行，固定位置，不随其他字段变化）
@@ -1467,6 +1748,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
             state.poseSelectedList = [];
             state.poseComboList = [];
             state.poseComboIndex = 0;
+            resetStateBinding();
             unregisterPoseHook();
             resetDragState();
             return;
@@ -1524,6 +1806,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state.poseSelectedList = [];
         state.poseComboList = [];
         state.poseComboIndex = 0;
+        resetStateBinding();
         unregisterPoseHook();
         resetDragState();
         syncItemToServer(item);
@@ -1595,6 +1878,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state.poseSelectedList = [];
         state.poseComboList = [];
         state.poseComboIndex = 0;
+        resetStateBinding();
         unregisterPoseHook();
         resetDragState();
         const C = CharacterGetCurrent();

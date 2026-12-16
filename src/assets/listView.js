@@ -14,6 +14,7 @@ import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, hasCategoryOverrides } from "./hideArray.js";
 import { drawHoverTooltip } from "./hoverTooltip.js";
 import { createEditInputs, unregisterPoseHook } from "./editPanel.js";
+import { resetStateBinding } from "./state.js";
 import { exportConfig, importConfig } from "./importExport.js";
 import { Logger } from "@lib/utils.js";
 import { extractDomain, addDomainToWhitelist, isPlayerBlocked, togglePlayerBlocked } from "./settings.js";
@@ -368,6 +369,7 @@ export function returnToListFromSubview() {
     state.originalOverridePriority = undefined;
     state.pendingDomainToAdd = null;
     state.poseSwitchMode = false;
+    resetStateBinding();
     unregisterPoseHook();
     resetDragState();
     state.currentView = "list";

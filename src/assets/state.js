@@ -65,10 +65,28 @@ export const state = {
     // 当前预览的组合索引
     poseComboIndex: 0,
 
+    // === 状态绑定（表情 / 眨眼）编辑 ===
+    // null = 编辑全局配置；非 null（如 "Blink" 或 "Expression:Eyes:Closed"）= 编辑该状态的独立配置
+    stateEditing: null,
+    // 是否打开状态绑定选择页面
+    statePageOpen: false,
+    // 当前选中的状态分组（"Blink" 或表情组名）
+    statePageGroup: null,
+    // 状态绑定页面的值列表页码
+    statePagePage: 0,
+
     // === 鼠标/触摸按下状态（由 document 事件监听器维护） ===
     _pointerDown: false,
     _stepperListenerReady: false,
 };
+
+/** 重置状态绑定编辑状态（离开编辑/图层时调用，避免预览状态残留） */
+export function resetStateBinding() {
+    state.stateEditing = null;
+    state.statePageOpen = false;
+    state.statePageGroup = null;
+    state.statePagePage = 0;
+}
 
 /**
  * 重置"移动"拖拽模式状态（进入/退出编辑图层时调用，避免状态残留到下一次编辑）

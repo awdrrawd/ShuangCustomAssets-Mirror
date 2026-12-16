@@ -285,6 +285,18 @@ export function normalizeTexture(raw) {
             };
         }
     }
+    result.StateSettings = {};
+    if (isRecord(raw.StateSettings)) {
+        for (const [key, state] of Object.entries(raw.StateSettings).slice(0, 200)) {
+            const known = key === "Blink" || (typeof key === "string" && key.length <= 200
+                && /^Expression:[^:\u0000-\u001f]{1,64}:[^:\u0000-\u001f]{1,64}$/.test(key));
+            if (!known || !isRecord(state)) continue;
+            result.StateSettings[key] = {
+                ...normalizeRenderParams(state, true),
+                enabled: state.enabled === true
+            };
+        }
+    }
     return result;
 }
 

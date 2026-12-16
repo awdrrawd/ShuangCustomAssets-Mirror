@@ -15,7 +15,7 @@ import {
     DEFAULT_PROPS, HIDE_CATEGORIES,
     BADGE_ICON_URL, assetStrings, migrateScaleField
 } from "./constants.js";
-import { state, resetDragState } from "./state.js";
+import { state, resetDragState, resetStateBinding } from "./state.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
 import { syncItemToServer, recordItemBaseline } from "./serverSync.js";
 import {
@@ -158,6 +158,7 @@ const extended = {
             state.hideDetailPage = 0;
             state.originalHideOverrides = null;
             state._pendingTextureRefresh = false;
+            resetStateBinding();
             resetDragState();
             // 记录配置基线：让后续配置变化有对比依据（供 syncItemToServer 检测并广播编辑动作）
             recordItemBaseline(item);
@@ -266,6 +267,7 @@ const extended = {
             state.poseComboList = [];
             state.poseComboIndex = 0;
             state.poseViewMode = false;
+            resetStateBinding();
             resetDragState();
             unregisterPoseHook();
             removeEditPanelInputs();

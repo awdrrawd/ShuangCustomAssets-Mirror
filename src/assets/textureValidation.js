@@ -1,4 +1,4 @@
-import { DEFAULT_TEXTURE } from "./constants.js";
+import { DEFAULT_TEXTURE, BLINK_STATE_KEY } from "./constants.js";
 
 const NUMBER_FIELDS = {
     OffsetX: [-10000, 10000], OffsetY: [-10000, 10000],
@@ -7,14 +7,26 @@ const NUMBER_FIELDS = {
 const BOOLEAN_FIELDS = ["Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground"];
 const POSE_KEY_PATTERN = /^[A-Za-z]+(?:\+[A-Za-z]+)*$/;
 const MAX_POSE_SETTINGS = 100;
+const MAX_STATE_SETTINGS = 200;
+// 已知状态键：Blink 或 Expression:<group>:<value>（组名/表情名允许 Unicode 字符，不允许冒号与控制字符）
+const EXPRESSION_STATE_KEY_PATTERN = /^Expression:[^:\u0000-\u001f]{1,64}:[^:\u0000-\u001f]{1,64}$/;
+// 接收/编辑时用来保留未来版本引入的其他状态类型（例如 Effect:Foo:Bar）
+const UNKNOWN_STATE_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,31}(?::[^:\u0000-\u001f]{1,64}){1,2}$/;
+export function isKnownStateKey(key) {
+    return key === BLINK_STATE_KEY
+        || (typeof key === "string" && key.length <= 200 && EXPRESSION_STATE_KEY_PATTERN.test(key));
+}
+function isPreservableStateKey(key) {
+    return isKnownStateKey(key) || (typeof key === "string" && key.length <= 200 && UNKNOWN_STATE_KEY_PATTERN.test(key));
+}
 /** 旧字段：已迁移到 ScaleX/ScaleY，严格清洗会丢弃；保留未知字段时也不能把它带回来 */
 const LEGACY_DROPPED_FIELDS = ["Scale"];
 export const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** Only known render fields may cross the import/server boundary. Missing pose fields inherit. */
 export function sanitizeRenderParams(raw, partial = false) {
-    if (!isRecord(raw)) return partial ? {} : { ...DEFAULT_TEXTURE, PoseSettings: {} };
-    const result = partial ? {} : { ...DEFAULT_TEXTURE, PoseSettings: {} };
+    if (!isRecord(raw)) return partial ? {} : { ...DEFAULT_TEXTURE, PoseSettings: {}, StateSettings: {} };
+    const result = partial ? {} : { ...DEFAULT_TEXTURE, PoseSettings: {}, StateSettings: {} };
     if (typeof raw.TextureURL === "string") result.TextureURL = raw.TextureURL.trim().slice(0, 1000);
     for (const [key, [min, max]] of Object.entries(NUMBER_FIELDS)) {
         const source = raw[key] ?? ((key === "ScaleX" || key === "ScaleY") ? raw.Scale : undefined);
@@ -39,6 +51,12 @@ export function sanitizeTexture(raw) {
             result.PoseSettings[key] = { ...sanitizeRenderParams(pose, true), enabled: pose.enabled === true };
         }
     }
+    if (isRecord(raw.StateSettings)) {
+        for (const [key, state] of Object.entries(raw.StateSettings).slice(0, MAX_STATE_SETTINGS)) {
+            if (!isKnownStateKey(key) || !isRecord(state)) continue;
+            result.StateSettings[key] = { ...sanitizeRenderParams(state, true), enabled: state.enabled === true };
+        }
+    }
     return result;
 }
 
@@ -58,25 +76,27 @@ function dropLegacyFields(target) {
  *
  * 显式导入/导出仍使用严格白名单的 sanitizeTexture。
  */
+function mergeSettingsSection(rawSection, cleanSection, maxEntries, isPreservableKey) {
+    if (!isRecord(rawSection)) return cleanSection;
+    const result = {};
+    for (const [key, entry] of Object.entries(cleanSection)) {
+        const rawEntry = isRecord(rawSection[key]) ? rawSection[key] : null;
+        result[key] = rawEntry ? dropLegacyFields({ ...rawEntry, ...entry }) : entry;
+    }
+    // 保留本版本不认识、但形状合法的键；总数仍受 schema 上限约束
+    for (const [key, entry] of Object.entries(rawSection)) {
+        if (Object.keys(result).length >= maxEntries) break;
+        if (Object.hasOwn(result, key) || !isPreservableKey(key) || !isRecord(entry)) continue;
+        result[key] = dropLegacyFields({ ...entry });
+    }
+    return result;
+}
+
 export function sanitizeTexturePreservingUnknown(raw) {
     const clean = sanitizeTexture(raw);
     const merged = dropLegacyFields({ ...raw, ...clean });
 
-    if (!isRecord(raw.PoseSettings)) return merged;
-
-    const poses = {};
-    for (const [key, pose] of Object.entries(clean.PoseSettings)) {
-        const rawPose = isRecord(raw.PoseSettings[key]) ? raw.PoseSettings[key] : null;
-        poses[key] = rawPose ? dropLegacyFields({ ...rawPose, ...pose }) : pose;
-    }
-
-    // 保留本版本不认识、但形状合法的姿势键；总数仍受 schema 上限约束
-    for (const [key, pose] of Object.entries(raw.PoseSettings)) {
-        if (Object.keys(poses).length >= MAX_POSE_SETTINGS) break;
-        if (Object.hasOwn(poses, key) || !POSE_KEY_PATTERN.test(key) || !isRecord(pose)) continue;
-        poses[key] = dropLegacyFields({ ...pose });
-    }
-
-    merged.PoseSettings = poses;
+    merged.PoseSettings = mergeSettingsSection(raw.PoseSettings, clean.PoseSettings, MAX_POSE_SETTINGS, key => POSE_KEY_PATTERN.test(key));
+    merged.StateSettings = mergeSettingsSection(raw.StateSettings, clean.StateSettings, MAX_STATE_SETTINGS, isPreservableStateKey);
     return merged;
 }

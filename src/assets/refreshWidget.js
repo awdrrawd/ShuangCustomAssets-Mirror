@@ -16,9 +16,10 @@ import { Logger, resetCorsImage } from "@lib/utils.js";
 import { resetAnimatedImage } from "@lib/gifPlayer.js";
 import { ASSET_NAME, MAX_TEXTURE_COUNT } from "./constants.js";
 import {
-    resolvePoseParams,
+    resolveCharacterParams,
+    renderParamsEqual,
     resolveTextureImageUrl,
-    getTextureStatus,
+    getTextureStatusFromParams,
     isTextureBlocked,
     getBlockedPlayers
 } from "./textureReadiness.js";
@@ -589,20 +590,26 @@ function collectTextureUsages() {
             for (let layerIndex = 0; layerIndex < Math.min(textures.length, MAX_TEXTURE_COUNT); layerIndex++) {
                 const texture = textures[layerIndex];
                 if (!texture) continue;
-                const params = resolvePoseParams(texture, character.DrawPose);
-                if (!params.TextureURL) continue;
-                result.push({
-                    characterKey: String(memberNumber),
-                    character,
-                    characterName,
-                    memberNumber,
-                    itemIndex,
-                    layerIndex,
-                    texture,
-                    rawUrl: params.TextureURL,
-                    url: resolveTextureImageUrl(params.TextureURL),
-                    state: resolveEntryState(texture, character, params, blocked, loadingEnabled)
-                });
+                const normalParams = resolveCharacterParams(texture, character, { blink: false });
+                const blinkParams = resolveCharacterParams(texture, character, { blink: true });
+                const variants = [{ params: normalParams, suffix: "" }];
+                if (!renderParamsEqual(normalParams, blinkParams)) variants.push({ params: blinkParams, suffix: "Blink" });
+                for (const { params, suffix } of variants) {
+                    if (!params.TextureURL) continue;
+                    result.push({
+                        characterKey: String(memberNumber),
+                        character,
+                        characterName,
+                        memberNumber,
+                        itemIndex,
+                        layerIndex,
+                        variant: suffix,
+                        texture,
+                        rawUrl: params.TextureURL,
+                        url: resolveTextureImageUrl(params.TextureURL),
+                        state: resolveEntryState(texture, character, params, blocked, loadingEnabled)
+                    });
+                }
             }
         }
     }
@@ -614,7 +621,7 @@ function resolveEntryState(texture, character, params, blocked, loadingEnabled) 
     if (params.Visible === false) return "hidden";
     if (!loadingEnabled) return "disabled";
     if (!isUrlAllowed(params.TextureURL)) return "untrusted";
-    return getTextureStatus(texture, character.DrawPose);
+    return getTextureStatusFromParams(params);
 }
 
 // === 刷新 ===

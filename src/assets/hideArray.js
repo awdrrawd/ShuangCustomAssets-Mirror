@@ -109,7 +109,7 @@ export function toggleGroupHidden(item, group) {
  * HideOnlyWhenReady 开启时，只要还有任何一张应显示的贴图未就绪、加载失败或域名不可信，
  * 就不隐藏任何部位，保留游戏原本的服装。贴图就绪后再次调用会恢复隐藏。
  * @param {Item} item - 当前道具
- * @param {Character} [character] - 需要绘制该道具的角色（需含 DrawPose/MemberNumber）；缺省时不做异常保护
+ * @param {Character} [character] - 需要绘制该道具的角色（含 DrawPose/Appearance/MemberNumber）；缺省时不做异常保护
  * @returns {boolean} 是否需要刷新角色
  */
 export function updateHideArray(item, character) {

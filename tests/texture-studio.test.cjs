@@ -150,6 +150,11 @@ test("normalizeTexture mirrors SCA sanitization and legacy Scale migration", () 
             "Yoked+Kneel": { enabled: true, OffsetX: 12, Visible: false },
             "bad key": { enabled: true },
             "Hogtied": { enabled: 1 }
+        },
+        StateSettings: {
+            Blink: { enabled: true, TextureURL: "https://example.com/blink.png", FutureField: "keep" },
+            "Expression:Eyes:Shy": { enabled: true, OffsetX: 4 },
+            "Effect:Blind": { enabled: true, OffsetX: 9 }
         }
     });
     assert.equal(texture.TextureURL, "https://example.com/a.png");
@@ -167,6 +172,11 @@ test("normalizeTexture mirrors SCA sanitization and legacy Scale migration", () 
     assert.equal(texture.PoseSettings["Yoked+Kneel"].Visible, false);
     assert.equal(texture.PoseSettings["bad key"], undefined);
     assert.equal(texture.PoseSettings.Hogtied.enabled, false);
+    assert.equal(texture.StateSettings.Blink.enabled, true);
+    assert.equal(texture.StateSettings.Blink.TextureURL, "https://example.com/blink.png");
+    assert.equal(texture.StateSettings.Blink.FutureField, undefined);
+    assert.equal(texture.StateSettings["Expression:Eyes:Shy"].OffsetX, 4);
+    assert.equal(texture.StateSettings["Effect:Blind"], undefined);
 });
 
 test("buildConfig creates and updates v7 envelopes", () => {

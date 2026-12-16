@@ -109,3 +109,20 @@ Kneel:  OffsetY=-30 (other params unchanged, inherited from global)
 4. Click "Confirm" to save
 
 > Even if you change only one parameter, per-pose saves the values of all fields. During rendering, the per-pose config takes precedence.
+
+---
+
+## State Binding (Expression / Blink)
+
+Each layer can also bind to the game's facial expressions or blink state and use another set of texture parameters while that state matches.
+
+- Open it from the "State" button at the bottom right of the layer editor.
+- Available groups:
+  - **Blink**: the game's native blink frame (`CanvasBlink`); it blinks for about 400ms roughly every 4–8 seconds and is disabled in photo mode. Useful for open-eye / closed-eye textures.
+  - **Expression groups**: Eyebrows, Eyes (left/right), Mouth, Blush, Fluids, Emoticon, Pussy, and expression groups added by mods. Values are read at runtime from the game's `AllowExpression`, so new game expressions or modded expressions work without updating the plugin.
+- Selecting a state value creates and enables its own config. The bottom bar switches to the state bar, where you can enable / disable it, reopen the state page, or go back to global.
+- State configs support the same parameters as global configs (URL, offset, scale, rotation, opacity, mirror, background removal, visibility, etc.); unspecified fields inherit from global.
+- Preview: while editing a state, the character preview forces that state as matched (editing Blink previews the blink texture on the normal canvas too). It does not change the character's real expression and does not sync to the server.
+- Precedence: global → pose settings → matched expression states (merged in a fixed group order) → blink state (blink canvas only).
+- When multiple expression states match, they override fields in fixed order (Eyebrows → Eyes → Eyes2 → Mouth → Blush → Fluids → Emoticon → Pussy, then modded groups); Blink applies last.
+- Bindings are stored in each texture's `StateSettings` field and are preserved by import/export, item syncing, and the texture studio.
