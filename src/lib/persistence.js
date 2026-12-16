@@ -4,40 +4,126 @@ import { state } from "../assets/state.js";
 import { getSettings, SETTINGS_KEY } from "./settingsStorage.js";
 export { SETTINGS_KEY } from "./settingsStorage.js";
 import { Logger } from "./utils.js";
-import { packetBytes, extensionPacket, ACCOUNT_UPDATE_LIMIT } from "./accountCapacity.js";
+import { readBackupRecord, writeBackupRecord } from "./backupStore.js";
 
-export const CRAFT_KEY = "ShuangCustomAssetsCraft";
+/** BC 的 Player.Crafting 槽位上限 */
+export const CRAFT_SLOT_LIMIT = 200;
+/** 旧版保存订制/外观备份的 ExtensionSettings key，仅用于迁移后清空 */
+const LEGACY_CRAFT_KEY = "ShuangCustomAssetsCraft";
 const BACKUP_TYPE = "ShuangCustomAssetsBackupFile";
 const clone = value => JSON.parse(JSON.stringify(value));
+const emptyBackup = () => ({ version: 1, appearance: [], crafts: {} });
 let readyMember = null;
 let assetsReady = false;
 let loading = false;
+let restoring = false;
+let loginToken = 0;
 let incoming = null;
 let pendingAppearance = [];
 let pendingCrafts = {};
+let backupState = emptyBackup();
+let restoreQueue = Promise.resolve();
+let writeQueue = Promise.resolve();
 
 function playerReady() {
     return typeof Player !== "undefined" && Number.isSafeInteger(Player?.MemberNumber)
         && Player.ExtensionSettings && Array.isArray(Player.Appearance) && Array.isArray(Player.Crafting);
 }
 
-function readBackup() {
-    const appearance = getSettings().appearanceBackup;
-    const crafts = Player.ExtensionSettings[CRAFT_KEY];
-    return { version: 1,
-        appearance: appearance?.version === 1 ? appearance.appearance : [],
-        crafts: crafts?.version === 1 ? crafts.crafts : {} };
+function normalizeBackup(raw) {
+    if (!isRecord(raw) || raw.version !== 1) return emptyBackup();
+    return {
+        version: 1,
+        appearance: Array.isArray(raw.appearance) ? raw.appearance : [],
+        crafts: isRecord(raw.crafts) ? raw.crafts : {},
+    };
+}
+
+function readLegacyBackup() {
+    const legacyAppearance = getSettings().appearanceBackup;
+    const legacyCrafts = Player.ExtensionSettings[LEGACY_CRAFT_KEY];
+    const backup = emptyBackup();
+    let hasAppearance = false;
+    let hasCrafts = false;
+    if (legacyAppearance?.version === 1 && Array.isArray(legacyAppearance.appearance)) {
+        backup.appearance = clone(legacyAppearance.appearance);
+        hasAppearance = true;
+    }
+    if (legacyCrafts?.version === 1 && isRecord(legacyCrafts.crafts) && Object.keys(legacyCrafts.crafts).length > 0) {
+        backup.crafts = clone(legacyCrafts.crafts);
+        hasCrafts = true;
+    }
+    return { backup, hasAppearance, hasCrafts };
+}
+
+function clearLegacyBackups(legacy) {
+    if (legacy.hasAppearance) {
+        const settings = getSettings();
+        const previous = settings.appearanceBackup;
+        delete settings.appearanceBackup;
+        try {
+            if (typeof ServerPlayerExtensionSettingsSync === "function") ServerPlayerExtensionSettingsSync(SETTINGS_KEY);
+        } catch (error) {
+            settings.appearanceBackup = previous;
+            Logger.warn("Cannot clear legacy appearance backup", error);
+        }
+    }
+    if (legacy.hasCrafts) {
+        const previous = Player.ExtensionSettings[LEGACY_CRAFT_KEY];
+        Player.ExtensionSettings[LEGACY_CRAFT_KEY] = { version: 1, crafts: {} };
+        try {
+            if (typeof ServerPlayerExtensionSettingsSync === "function") ServerPlayerExtensionSettingsSync(LEGACY_CRAFT_KEY);
+        } catch (error) {
+            if (previous === undefined) delete Player.ExtensionSettings[LEGACY_CRAFT_KEY];
+            else Player.ExtensionSettings[LEGACY_CRAFT_KEY] = previous;
+            Logger.warn("Cannot clear legacy Craft backup", error);
+        }
+    }
+}
+
+async function loadBackupForMember(member) {
+    let stored = null;
+    try {
+        stored = await readBackupRecord(member);
+    } catch (error) {
+        Logger.warn("Cannot read backup database; using legacy settings backup if present", error);
+        return readLegacyBackup().backup;
+    }
+    const legacy = readLegacyBackup();
+    if (isRecord(stored) && stored.version === 1) {
+        clearLegacyBackups(legacy);
+        return normalizeBackup(stored);
+    }
+    if (!legacy.hasAppearance && !legacy.hasCrafts) return emptyBackup();
+    try {
+        await writeBackupRecord(member, legacy.backup);
+    } catch (error) {
+        Logger.warn("Cannot migrate legacy backup to IndexedDB", error);
+        return legacy.backup;
+    }
+    clearLegacyBackups(legacy);
+    return legacy.backup;
+}
+
+function persistBackup(member) {
+    const record = clone(backupState);
+    writeQueue = writeQueue.then(() => writeBackupRecord(member, record)).catch(error => {
+        Logger.warn("Cannot save backup to IndexedDB", error);
+    });
+    return writeQueue;
 }
 
 /** Portable backup contains saved appearance/Craft data, not downloaded image binaries. */
-export function exportPlayerBackup() {
+export async function exportPlayerBackup() {
+    await restorePlayerData();
     backupAppearance();
     backupCrafts();
-    return { type: BACKUP_TYPE, ...clone(readBackup()) };
+    await writeQueue;
+    return { type: BACKUP_TYPE, ...clone(backupState) };
 }
 
-export function importPlayerBackup(raw) {
-    if (!playerReady() || !assetsReady || loading) throw new Error("Player assets are not ready");
+export async function importPlayerBackup(raw) {
+    if (!playerReady() || !assetsReady || loading || restoring) throw new Error("Player assets are not ready");
     if (!isRecord(raw) || raw.type !== BACKUP_TYPE || raw.version !== 1 ||
         !Array.isArray(raw.appearance) || !isRecord(raw.crafts)) throw new Error("Invalid texture backup");
     const backup = clone({ version: 1, appearance: raw.appearance, crafts: raw.crafts });
@@ -56,50 +142,26 @@ export function importPlayerBackup(raw) {
         sanitizeProperties(saved.Property);
     }
     for (const [index, saved] of Object.entries(backup.crafts)) {
-        if (!/^(0|[1-9][0-9]*)$/.test(index) || Number(index) >= 200 || !isRecord(saved) || saved.Item !== ASSET_NAME) throw new Error("Invalid backup craft");
+        if (!/^(0|[1-9][0-9]*)$/.test(index) || Number(index) >= CRAFT_SLOT_LIMIT || !isRecord(saved) || saved.Item !== ASSET_NAME) throw new Error("Invalid backup craft");
         sanitizeProperties(saved.ItemProperty);
     }
-    // Validate all records and packet size before replacing any live backup or equipment.
-    const appearance = { version: 1, appearance: backup.appearance };
-    const crafts = { version: 1, crafts: backup.crafts };
-    validateBackupSize(SETTINGS_KEY, { ...getSettings(), appearanceBackup: appearance });
-    validateBackupSize(CRAFT_KEY, crafts);
-    writeBackup(SETTINGS_KEY, { ...getSettings(), appearanceBackup: appearance });
-    writeBackup(CRAFT_KEY, crafts);
+    // Validate every record before replacing the IndexedDB snapshot or live equipment.
+    await writeBackupRecord(Player.MemberNumber, backup);
     readyMember = null;
-    restorePlayerData();
-}
-
-function validateBackupSize(key, backup) {
-    if (packetBytes(extensionPacket(key, backup)) > ACCOUNT_UPDATE_LIMIT) {
-        throw new Error(`${key} exceeds the 180 kB AccountUpdate packet budget; previous backup retained`);
-    }
-}
-
-function writeBackup(key, backup) {
-    if (JSON.stringify(Player.ExtensionSettings[key]) === JSON.stringify(backup)) return;
-    validateBackupSize(key, backup);
-    const previous = Player.ExtensionSettings[key];
-    Player.ExtensionSettings[key] = backup;
-    try {
-        if (typeof ServerPlayerExtensionSettingsSync === "function") ServerPlayerExtensionSettingsSync(key);
-    } catch (error) {
-        if (previous === undefined) delete Player.ExtensionSettings[key];
-        else Player.ExtensionSettings[key] = previous;
-        throw error; // Keep the previous snapshot so the next save can retry.
-    }
+    await restorePlayerData();
 }
 
 /** Update only after restoration. Login sanitation must never replace a good backup with an empty list. */
 export function backupAppearance(committed = false) {
-    if (!playerReady() || loading || readyMember !== Player.MemberNumber) return;
+    if (!playerReady() || loading || restoring || readyMember !== Player.MemberNumber) return;
     if (!committed && state.currentEditTexture >= 0) return;
     try {
         const appearance = ServerAppearanceBundle(Player.Appearance).filter(item => item.Name === ASSET_NAME);
         const groups = new Set(appearance.map(item => item.Group));
-        writeBackup(SETTINGS_KEY, { ...getSettings(), appearanceBackup: { version: 1, appearance: clone([
+        backupState.appearance = clone([
             ...appearance, ...pendingAppearance.filter(item => !groups.has(item.Group))
-        ]) } });
+        ]);
+        return persistBackup(readyMember);
     } catch (error) { Logger.warn("Cannot back up texture appearance", error); }
 }
 
@@ -111,16 +173,16 @@ function buildCraftBackup() {
     return { version: 1, crafts };
 }
 
-/** Payload the next Craft save would write: live Craft items plus still-unrestored conflicts. */
-export function currentCraftBackup() {
-    if (playerReady()) return buildCraftBackup();
-    return (typeof Player !== "undefined" && Player?.ExtensionSettings?.[CRAFT_KEY]) || { version: 1, crafts: {} };
+export function countCustomTextureCrafts() {
+    if (typeof Player === "undefined" || !Array.isArray(Player?.Crafting)) return 0;
+    return Player.Crafting.reduce((count, craft) => count + (craft?.Item === ASSET_NAME ? 1 : 0), 0);
 }
 
 export function backupCrafts() {
-    if (!playerReady() || loading || readyMember !== Player.MemberNumber) return;
+    if (!playerReady() || loading || restoring || readyMember !== Player.MemberNumber) return;
     try {
-        writeBackup(CRAFT_KEY, buildCraftBackup());
+        backupState.crafts = buildCraftBackup().crafts;
+        return persistBackup(readyMember);
     } catch (error) { Logger.warn("Cannot back up crafted textures", error); }
 }
 
@@ -154,7 +216,7 @@ function restoreCrafts(backup) {
     let changed = false;
     for (const [key, saved] of Object.entries(backup.crafts || {})) {
         const index = Number(key);
-        if (!Number.isInteger(index) || index < 0 || index >= 200 || saved?.Item !== ASSET_NAME) continue;
+        if (!Number.isInteger(index) || index < 0 || index >= CRAFT_SLOT_LIMIT || saved?.Item !== ASSET_NAME) continue;
         const current = Player.Crafting[index];
         if (current) {
             if (current.Item !== ASSET_NAME || current.Name !== saved.Name) { pendingCrafts[key] = saved; continue; }
@@ -175,12 +237,17 @@ function restoreCrafts(backup) {
     return changed;
 }
 
-export function restorePlayerData() {
-    if (!assetsReady || !playerReady() || loading || readyMember === Player.MemberNumber) return;
-    loading = true;
+async function restoreOnce() {
+    if (!assetsReady || !playerReady() || loading || restoring) return;
+    const member = Player.MemberNumber;
+    if (readyMember === member) return;
+    const token = loginToken;
+    restoring = true;
+    let restored = false;
     try {
-        const backup = clone(readBackup());
-        if (incoming?.member === Player.MemberNumber) {
+        const backup = clone(await loadBackupForMember(member));
+        if (!playerReady() || Player.MemberNumber !== member || token !== loginToken) return;
+        if (incoming?.member === member) {
             for (const raw of incoming.appearance) {
                 const saved = backup.appearance?.find(item => item.Group === raw.Group);
                 if (!raw.Property?.Textures?.length && saved?.Property?.Textures?.length) raw.Property = clone(saved.Property);
@@ -195,22 +262,38 @@ export function restorePlayerData() {
         }
         const appearanceChanged = restoreAppearance(backup);
         const craftsChanged = restoreCrafts(backup);
+        backupState = clone(backup);
         if (appearanceChanged) {
             CharacterRefresh(Player, false, false);
             ServerPlayerAppearanceSync();
             if (typeof ChatRoomCharacterUpdate === "function") ChatRoomCharacterUpdate(Player);
         }
         if (craftsChanged) CraftingSaveServer();
-        readyMember = Player.MemberNumber;
+        readyMember = member;
         incoming = null;
-    } catch (error) { Logger.warn("Cannot restore saved textures; backup retained", error); }
-    finally { loading = false; }
-    backupAppearance();
-    backupCrafts();
+        restored = true;
+    } catch (error) {
+        Logger.warn("Cannot restore saved textures; backup retained", error);
+    } finally {
+        restoring = false;
+    }
+    if (restored) {
+        backupAppearance();
+        backupCrafts();
+        await writeQueue;
+    }
+}
+
+export function restorePlayerData() {
+    restoreQueue = restoreQueue.then(restoreOnce, restoreOnce).catch(error => {
+        Logger.warn("Cannot restore saved textures; backup retained", error);
+    });
+    return restoreQueue;
 }
 
 function captureLogin(packet) {
     if (!packet || !Number.isSafeInteger(packet.MemberNumber)) return;
+    loginToken++;
     readyMember = null;
     const appearance = (Array.isArray(packet.Appearance) ? packet.Appearance : []).filter(item => item?.Name === ASSET_NAME);
     const crafts = {};
@@ -239,5 +322,5 @@ export function persistenceAssetsReady() {
         CraftingAssets = CraftingAssetsPopulate();
     }
     assetsReady = true;
-    restorePlayerData();
+    return restorePlayerData();
 }

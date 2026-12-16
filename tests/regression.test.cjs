@@ -11,7 +11,7 @@ const commonjs = require('@rollup/plugin-commonjs');
 let code;
 before(async () => {
     const modules = {
-        gizmo: 'assets/freeTransform', settings: 'assets/settings', capacity: 'lib/accountCapacity', editor: 'assets/editPanel', validation: 'assets/textureValidation', renderer: 'assets/render', importer: 'assets/importExport',
+        gizmo: 'assets/freeTransform', settings: 'assets/settings', backupStore: 'lib/backupStore', editor: 'assets/editPanel', validation: 'assets/textureValidation', renderer: 'assets/render', importer: 'assets/importExport',
         persistence: 'lib/persistence', list: 'assets/listView', slots: 'assets/textureListCanvas',
         hide: 'assets/hideArray', shared: 'assets/state', constants: 'assets/constants', limits: 'lib/imageLimits',
         tutorial: 'assets/tutorial', tutorialPages: 'i18n/tutorial', images: 'lib/gifPlayer', i18n: 'i18n/index', catalog: 'i18n/messages', animation: 'lib/gifAnimationLoop', modTag: 'lib/modTag',
@@ -32,12 +32,65 @@ before(async () => {
     await bundle.close();
 });
 
+function createFakeIndexedDB() {
+    const databases = new Map();
+    function createDatabase() {
+        const stores = new Map();
+        return {
+            objectStoreNames: { contains: name => stores.has(name) },
+            createObjectStore: name => { stores.set(name, new Map()); return { keyPath: "member" }; },
+            transaction(name) {
+                const store = stores.get(name);
+                const tx = {};
+                tx.objectStore = () => ({
+                    get(key) {
+                        const request = {};
+                        queueMicrotask(() => {
+                            request.result = store.get(key);
+                            request.onsuccess?.();
+                            queueMicrotask(() => tx.oncomplete?.());
+                        });
+                        return request;
+                    },
+                    put(value) {
+                        const request = {};
+                        queueMicrotask(() => {
+                            store.set(value.member, value);
+                            request.result = value.member;
+                            request.onsuccess?.();
+                            queueMicrotask(() => tx.oncomplete?.());
+                        });
+                        return request;
+                    }
+                });
+                return tx;
+            }
+        };
+    }
+    return {
+        databases,
+        open(name) {
+            const request = {};
+            queueMicrotask(() => {
+                let db = databases.get(name);
+                const fresh = !db;
+                if (fresh) { db = createDatabase(); databases.set(name, db); }
+                request.result = db;
+                if (fresh) request.onupgradeneeded?.();
+                request.onsuccess?.();
+            });
+            return request;
+        }
+    };
+}
+
 function session(overrides = {}) {
     const calls = [];
     const player = { MemberNumber: 7, AssetFamily: 'Female3DCG', Appearance: [], Crafting: [], ExtensionSettings: {}, IsPlayer: () => true, UnregisterHook() {} };
     const context = vm.createContext({
         exports: {}, console: { log() {}, warn() {}, error() {} }, URL, AbortController, Uint8Array, DataView, Blob,
         TextEncoder, ReadableStream, setInterval: () => 0, setTimeout: () => 0, clearTimeout() {},
+        indexedDB: createFakeIndexedDB(),
         Player: player, window: {}, CurrentScreen: 'ChatRoom', DialogFocusItem: null, TranslationLanguage: 'EN',
         CharacterLoadCanvas() {}, CharacterGetCurrent: () => player, CharacterRefresh: () => calls.push('refresh'),
         ChatRoomCharacterItemUpdate: () => calls.push('item'), ChatRoomCharacterUpdate: () => calls.push('room'),
@@ -266,57 +319,52 @@ test('crafting bundle whitelist keeps plugin properties and respects omit', () =
     assert.equal(other.properties.has('Textures'), false, '其他道具不受影响');
 });
 
-test('capacity estimates only the requested key in UTF-8 bytes', () => {
-    const { api } = session();
-    const packet = api.capacity.extensionPacket('Example', { text: '中文' });
-    assert.deepEqual(JSON.parse(JSON.stringify(packet)), { 'ExtensionSettings.Example': { text: '中文' } });
-    assert.equal(api.capacity.packetBytes(packet), Buffer.byteLength(JSON.stringify(packet), 'utf8'));
-});
-
-test('login sanitized incoming data cannot overwrite a complete backup', () => {
+test('login sanitized incoming data cannot overwrite a complete backup', async () => {
     const { api, player } = session();
     const saved = item();
     const craft = { Item: saved.Asset.Name, Name: 'kept', ItemProperty: saved.Property };
-    seedBackup(api, player, { version: 1,
+    await seedBackup(api, { version: 1,
         appearance: [{ Name: saved.Asset.Name, Group: 'ItemTorso', Property: saved.Property }], crafts: { 0: craft } });
     let login;
     api.persistence.setupPersistence({ hookFunction: (name, priority, fn) => { if (name === 'LoginResponse') login = fn; } });
     login([{ MemberNumber: player.MemberNumber, Appearance: [{ Name: saved.Asset.Name, Group: 'ItemTorso', Property: {} }],
         Crafting: [{ Item: saved.Asset.Name, Name: 'kept', ItemProperty: {} }] }], () => {});
-    api.persistence.persistenceAssetsReady();
+    await api.persistence.persistenceAssetsReady();
     assert.equal(player.Appearance[0].Property.Textures.length, 1);
     assert.equal(player.Crafting[0].ItemProperty.Textures.length, 1);
 });
 
-test('Craft validation that strips textures retains backup and does not install stripped data', () => {
+test('Craft validation that strips textures retains backup and does not install stripped data', async () => {
     const { api, player } = session({ CraftingValidate: craft => { craft.ItemProperty = {}; return 1; } });
     const saved = { Item: '自定义贴图', Name: 'kept', ItemProperty: item().Property };
-    seedBackup(api, player, { version: 1, appearance: [], crafts: { 0: saved } });
-    api.persistence.persistenceAssetsReady();
+    await seedBackup(api, { version: 1, appearance: [], crafts: { 0: saved } });
+    await api.persistence.persistenceAssetsReady();
     assert.equal(player.Crafting[0], undefined);
-    assert.equal(player.ExtensionSettings[api.persistence.CRAFT_KEY].crafts[0].ItemProperty.Textures.length, 1);
+    const stored = await api.backupStore.readBackupRecord(player.MemberNumber);
+    assert.equal(stored.crafts[0].ItemProperty.Textures.length, 1);
 });
 
-test('late asset readiness refreshes the Craft index before validation', () => {
+test('late asset readiness refreshes the Craft index before validation', async () => {
     let rebuilt = false;
     const { api, player, context } = session({ CraftingAssets: {},
         CraftingAssetsPopulate: () => { rebuilt = true; return { '自定义贴图': ['registered'] }; },
         CraftingValidate: () => { assert.equal(rebuilt, true); return 2; }
     });
-    seedBackup(api, player, { version: 1, appearance: [], crafts: { 0: { Item: '自定义贴图', Name: 'saved', ItemProperty: item().Property } } });
-    api.persistence.persistenceAssetsReady();
+    await seedBackup(api, { version: 1, appearance: [], crafts: { 0: { Item: '自定义贴图', Name: 'saved', ItemProperty: item().Property } } });
+    await api.persistence.persistenceAssetsReady();
     assert.equal(player.Crafting[0].Name, 'saved');
     assert.deepEqual(context.CraftingAssets['自定义贴图'], ['registered']);
 });
 
-test('oversized backup preserves the last valid snapshot', () => {
+test('large backups are stored in IndexedDB instead of ExtensionSettings', async () => {
     const { api, player } = session();
-    api.persistence.persistenceAssetsReady();
-    const previous = JSON.stringify(player.ExtensionSettings[api.persistence.SETTINGS_KEY]);
+    await api.persistence.persistenceAssetsReady();
     const large = item(); large.Property.Textures[0].Alias = 'x'.repeat(180000);
     player.Appearance = [large];
-    api.persistence.backupAppearance();
-    assert.equal(JSON.stringify(player.ExtensionSettings[api.persistence.SETTINGS_KEY]), previous);
+    await api.persistence.backupAppearance();
+    assert.equal(player.ExtensionSettings[api.persistence.SETTINGS_KEY].appearanceBackup, undefined);
+    const stored = await api.backupStore.readBackupRecord(player.MemberNumber);
+    assert.equal(stored.appearance[0].Property.Textures[0].Alias.length, 180000);
 });
 
 test('other-player block shortcut remains usable for locked items and cannot block self', () => {
@@ -605,46 +653,49 @@ test('Canvas preview uses a warning on failure, hovers only on its icon, and tru
     assert.ok(buttons.every(args => args[7] == null));
 });
 
-test('late startup restores appearance and Craft from ExtensionSettings', () => {
+test('late startup restores appearance and Craft from IndexedDB', async () => {
     const { api, player, calls } = session();
     const saved = item();
-    seedBackup(api, player, { version: 1,
+    await seedBackup(api, { version: 1,
         appearance: [{ Name: saved.Asset.Name, Group: 'ItemTorso', Property: saved.Property }],
         crafts: { 4: { Item: saved.Asset.Name, Name: 'saved', ItemProperty: saved.Property } } });
-    api.persistence.persistenceAssetsReady();
+    await api.persistence.persistenceAssetsReady();
     assert.equal(player.Appearance[0].Property.Textures[0].TextureURL, texture().TextureURL);
     assert.equal(player.Crafting[4].Name, 'saved');
     assert.ok(calls.includes('craft'));
     // Normal removal must update the backup instead of resurrecting data on the next login.
     player.Appearance = [];
     player.Crafting[4] = null;
-    api.persistence.backupAppearance(); api.persistence.backupCrafts();
-    assert.equal(player.ExtensionSettings[api.persistence.SETTINGS_KEY].appearanceBackup.appearance.length, 0);
-    assert.equal(Object.keys(player.ExtensionSettings[api.persistence.CRAFT_KEY].crafts).length, 0);
+    await api.persistence.backupAppearance(); await api.persistence.backupCrafts();
+    const stored = await api.backupStore.readBackupRecord(player.MemberNumber);
+    assert.equal(stored.appearance.length, 0);
+    assert.equal(Object.keys(stored.crafts).length, 0);
 });
 
-test('login captures raw Craft before game validation clears it', () => {
+test('login captures raw Craft before game validation clears it', async () => {
     const { api, player } = session();
     const hooks = {};
     api.persistence.setupPersistence({ hookFunction: (name, priority, fn) => hooks[name] = fn });
-    api.persistence.persistenceAssetsReady();
+    await api.persistence.persistenceAssetsReady();
     const raw = { MemberNumber: 7, Appearance: [], Crafting: [{ Item: '自定义贴图', Name: 'raw', ItemProperty: { Textures: [texture()] } }] };
     hooks.LoginResponse([raw], () => { player.Crafting = []; hooks.CraftingSaveServer([], () => {}); });
+    await api.persistence.restorePlayerData();
     assert.equal(player.Crafting[0].Name, 'raw');
 });
 
-test('restore retains conflicts and never overwrites another asset or Craft', () => {
+test('restore retains conflicts and never overwrites another asset or Craft', async () => {
     const { api, player } = session();
     player.Appearance = [{ Asset: { Name: 'Other', Group: { Name: 'ItemTorso' } } }];
     player.Crafting = [{ Item: 'Other', Name: 'keep' }];
-    seedBackup(api, player, { version: 1,
+    await seedBackup(api, { version: 1,
         appearance: [{ Name: '自定义贴图', Group: 'ItemTorso', Property: { Textures: [texture()] } }],
         crafts: { 0: { Item: '自定义贴图', Name: 'saved' } } });
-    api.persistence.persistenceAssetsReady();
+    await api.persistence.persistenceAssetsReady();
     assert.equal(player.Appearance[0].Asset.Name, 'Other');
     assert.equal(player.Crafting[0].Name, 'keep');
-    assert.equal(player.ExtensionSettings[api.persistence.SETTINGS_KEY].appearanceBackup.appearance.length, 1);
-    assert.ok(player.ExtensionSettings[api.persistence.CRAFT_KEY].crafts[0]);
+    const stored = await api.backupStore.readBackupRecord(player.MemberNumber);
+    assert.equal(stored.appearance.length, 1);
+    assert.ok(stored.crafts[0]);
 });
 
 test('animation disabled skips fetch/decode and untrusted hover skips loading', () => {
@@ -965,14 +1016,14 @@ test('all literal translation references exist in the catalog', () => {
     }
 });
 
-test('appearance and Craft properties cleared by login validation recover from backup', () => {
+test('appearance and Craft properties cleared by login validation recover from backup', async () => {
     const { api, player } = session();
     player.Appearance = [item([])];
     player.Crafting = [{ Item: '自定义贴图', Name: 'saved', ItemProperty: {} }];
-    seedBackup(api, player, { version: 1,
+    await seedBackup(api, { version: 1,
         appearance: [{ Name: '自定义贴图', Group: 'ItemTorso', Property: { Textures: [texture()] } }],
         crafts: { 0: { Item: '自定义贴图', Name: 'saved', ItemProperty: { Textures: [texture()] } } } });
-    api.persistence.persistenceAssetsReady();
+    await api.persistence.persistenceAssetsReady();
     assert.equal(player.Appearance[0].Property.Textures.length, 1);
     assert.equal(player.Crafting[0].ItemProperty.Textures.length, 1);
 });
@@ -1051,17 +1102,20 @@ test('bootstrap retries a download failure but never retries a partially registe
     }
 });
 
-test('failed backup sync preserves the old snapshot and allows retry', () => {
-    const { api, player, context } = session();
-    api.persistence.persistenceAssetsReady();
-    const previous = JSON.stringify(player.ExtensionSettings[api.persistence.SETTINGS_KEY]);
+test('backup saves never write to ExtensionSettings even when settings sync would throw', async () => {
+    const sent = [];
+    const { api, player } = session({ ServerPlayerExtensionSettingsSync: key => { sent.push(key); throw Error('offline'); } });
+    await api.persistence.persistenceAssetsReady();
+    sent.length = 0;
     player.Appearance = [item()];
-    context.ServerPlayerExtensionSettingsSync = () => { throw Error('offline'); };
-    api.persistence.backupAppearance();
-    assert.equal(JSON.stringify(player.ExtensionSettings[api.persistence.SETTINGS_KEY]), previous);
-    context.ServerPlayerExtensionSettingsSync = () => {};
-    api.persistence.backupAppearance();
-    assert.equal(player.ExtensionSettings[api.persistence.SETTINGS_KEY].appearanceBackup.appearance.length, 1);
+    player.Crafting = [{ Item: item().Asset.Name, Name: 'saved', ItemProperty: item().Property }];
+    await api.persistence.backupAppearance();
+    await api.persistence.backupCrafts();
+    assert.deepEqual(sent, []);
+    assert.equal(player.ExtensionSettings.ShuangCustomAssetsCraft, undefined);
+    const stored = await api.backupStore.readBackupRecord(player.MemberNumber);
+    assert.equal(stored.appearance.length, 1);
+    assert.equal(stored.crafts[0].Name, 'saved');
 });
 
 test('PNG frame control cannot allocate a frame larger than the declared canvas', () => {
@@ -1132,26 +1186,28 @@ test('plugin switch rejects remote texture application but display switch preser
     assert.equal(check(null, target, remote), 'normal-validation');
 });
 
-test('portable backup import validates atomically and restores missing data without replacing conflicts', () => {
+test('portable backup import validates atomically and restores missing data without replacing conflicts', async () => {
     const { api, player } = session();
-    api.persistence.persistenceAssetsReady();
+    await api.persistence.persistenceAssetsReady();
     const saved = { type: 'ShuangCustomAssetsBackupFile', version: 1, appearance: [
         { Name: api.constants.ASSET_NAME, Group: 'ItemTorso', Property: { Textures: [texture()] } }
     ], crafts: {} };
     const old = JSON.stringify(player.ExtensionSettings);
-    assert.throws(() => api.persistence.importPlayerBackup({ ...saved, crafts: { bad: {} } }));
+    await assert.rejects(api.persistence.importPlayerBackup({ ...saved, crafts: { bad: {} } }), /Invalid backup craft/);
     assert.equal(JSON.stringify(player.ExtensionSettings), old);
     assert.equal(player.Appearance.length, 0);
-    api.persistence.importPlayerBackup(saved);
+    await api.persistence.importPlayerBackup(saved);
     assert.equal(player.Appearance[0].Property.Textures[0].TextureURL, texture().TextureURL);
-    const exported = api.persistence.exportPlayerBackup();
+    const exported = await api.persistence.exportPlayerBackup();
     exported.appearance[0].Property.Textures[0].TextureURL = 'https://example.com/other.png';
-    api.persistence.importPlayerBackup(exported);
+    await api.persistence.importPlayerBackup(exported);
     assert.equal(player.Appearance[0].Property.Textures[0].TextureURL, texture().TextureURL);
-    const huge = { ...saved, appearance: [{ ...saved.appearance[0], extra: 'x'.repeat(180000) }] };
-    const previous = JSON.stringify(player.ExtensionSettings);
-    assert.throws(() => api.persistence.importPlayerBackup(huge), /budget/);
-    assert.equal(JSON.stringify(player.ExtensionSettings), previous);
+    // Large backups are no longer constrained by ExtensionSettings packet budgets.
+    player.Appearance = [];
+    const large = { ...saved, appearance: [{ ...saved.appearance[0], extra: 'x'.repeat(200000) }] };
+    await api.persistence.importPlayerBackup(large);
+    const stored = await api.backupStore.readBackupRecord(player.MemberNumber);
+    assert.equal(stored.appearance[0].extra.length, 200000);
 });
 
 
@@ -1287,73 +1343,85 @@ test('settings drag scroll skips controls, uses a movement threshold and release
     assert.equal(prevented, 1);
 });
 
-function seedBackup(api, player, backup) {
-    api.settings.getSettings().appearanceBackup = { version: 1, appearance: backup.appearance };
-    player.ExtensionSettings[api.persistence.CRAFT_KEY] = { version: 1, crafts: backup.crafts };
+async function seedBackup(api, backup, member = 7) {
+    await api.backupStore.writeBackupRecord(member, { version: 1, appearance: backup.appearance, crafts: backup.crafts });
 }
 
-test('appearance and Craft save independently with separate packet budgets', () => {
+test('large appearance and Craft backups round-trip through IndexedDB without settings limits', async () => {
     const sent = [];
     const { api, player } = session({ ServerPlayerExtensionSettingsSync: key => sent.push(key) });
-    api.persistence.persistenceAssetsReady();
+    await api.persistence.persistenceAssetsReady();
     sent.length = 0;
     const large = item(); large.Property.Padding = 'a'.repeat(100000);
     player.Appearance = [large];
-    api.persistence.backupAppearance();
-    assert.deepEqual(sent, [api.persistence.SETTINGS_KEY]);
-    assert.equal(Object.keys(player.ExtensionSettings[api.persistence.CRAFT_KEY].crafts).length, 0);
-    sent.length = 0;
+    await api.persistence.backupAppearance();
+    assert.deepEqual(sent, []);
+    assert.equal(Object.hasOwn(player.ExtensionSettings, 'ShuangCustomAssetsCraft'), false);
     player.Crafting = [{ Item: large.Asset.Name, Name: 'saved', Description: 'c'.repeat(100000), ItemProperty: item().Property }];
-    api.persistence.backupCrafts();
-    assert.deepEqual(sent, [api.persistence.CRAFT_KEY]);
-    const exported = api.persistence.exportPlayerBackup();
+    await api.persistence.backupCrafts();
+    assert.deepEqual(sent, []);
+    const exported = await api.persistence.exportPlayerBackup();
     assert.ok(Buffer.byteLength(JSON.stringify(exported)) > 180000);
-    const other = session(); other.api.persistence.persistenceAssetsReady();
-    other.api.persistence.importPlayerBackup(exported);
+    const other = session(); await other.api.persistence.persistenceAssetsReady();
+    await other.api.persistence.importPlayerBackup(exported);
     assert.equal(other.player.Appearance[0].Property.Padding.length, 100000);
     assert.equal(other.player.Crafting[0].Description.length, 100000);
-    const before = JSON.stringify(other.player.ExtensionSettings);
-    exported.crafts[0].Description = 'x'.repeat(180000);
-    exported.appearance[0].Property.Padding = 'changed';
-    assert.throws(() => other.api.persistence.importPlayerBackup(exported), /180 kB/);
-    assert.equal(JSON.stringify(other.player.ExtensionSettings), before);
+    const before = JSON.stringify(await other.api.backupStore.readBackupRecord(7));
+    await assert.rejects(other.api.persistence.importPlayerBackup({ ...exported, crafts: { bad: {} } }), /Invalid backup craft/);
+    assert.equal(JSON.stringify(await other.api.backupStore.readBackupRecord(7)), before);
 });
 
-test('Craft capacity reflects live Craft items even when the last backup was rejected', () => {
+test('custom texture count ignores ordinary crafts and tracks live SCA items', async () => {
     const { api, player } = session();
-    api.persistence.persistenceAssetsReady();
+    await api.persistence.persistenceAssetsReady();
     const base = item();
-    seedBackup(api, player, { version: 1, appearance: [],
-        crafts: { 0: { Item: base.Asset.Name, Name: 'saved', ItemProperty: base.Property } } });
-    const stored = JSON.stringify(player.ExtensionSettings[api.persistence.CRAFT_KEY]);
     player.Crafting = [
-        { Item: base.Asset.Name, Name: 'saved', ItemProperty: base.Property },
-        { Item: base.Asset.Name, Name: 'added', Description: 'x'.repeat(180000) },
+        { Item: 'Other', Name: 'ordinary' },
+        { Item: base.Asset.Name, Name: 'one', ItemProperty: base.Property },
+        null,
+        { Item: base.Asset.Name, Name: 'two', ItemProperty: base.Property },
     ];
-    api.persistence.backupCrafts();
-    assert.equal(JSON.stringify(player.ExtensionSettings[api.persistence.CRAFT_KEY]), stored);
-    const live = api.persistence.currentCraftBackup();
-    assert.equal(live.crafts[1].Name, 'added');
-    assert.ok(api.capacity.packetBytes(api.capacity.extensionPacket(api.persistence.CRAFT_KEY, live)) > 180000);
-    player.Crafting[1] = null;
-    api.persistence.backupCrafts();
-    assert.equal(player.ExtensionSettings[api.persistence.CRAFT_KEY].crafts[1], undefined);
+    assert.equal(api.persistence.countCustomTextureCrafts(), 2);
+    assert.equal(api.persistence.CRAFT_SLOT_LIMIT, 200);
 });
 
-test('Craft overflow and failed sync preserve its prior backup without changing appearance', () => {
-    const { api, player, context } = session();
-    api.persistence.persistenceAssetsReady();
-    const before = JSON.stringify(player.ExtensionSettings);
-    player.Crafting = [{ Item: item().Asset.Name, Name: 'saved', Description: 'x'.repeat(180000) }];
-    api.persistence.backupCrafts();
-    assert.equal(JSON.stringify(player.ExtensionSettings), before);
-    player.Crafting[0].Description = 'small';
-    context.ServerPlayerExtensionSettingsSync = () => { throw Error('offline'); };
-    api.persistence.backupCrafts();
-    assert.equal(JSON.stringify(player.ExtensionSettings), before);
-    context.ServerPlayerExtensionSettingsSync = () => {};
-    api.persistence.backupCrafts();
-    assert.equal(player.ExtensionSettings[api.persistence.CRAFT_KEY].crafts[0].Description, 'small');
+test('large Craft backups and deletions persist in IndexedDB', async () => {
+    const { api, player } = session();
+    await api.persistence.persistenceAssetsReady();
+    player.Crafting = [{ Item: item().Asset.Name, Name: 'saved', Description: 'x'.repeat(180000), ItemProperty: item().Property }];
+    await api.persistence.backupCrafts();
+    assert.equal(Object.hasOwn(player.ExtensionSettings, 'ShuangCustomAssetsCraft'), false);
+    let stored = await api.backupStore.readBackupRecord(player.MemberNumber);
+    assert.equal(stored.crafts[0].Description.length, 180000);
+    player.Crafting[0] = null;
+    await api.persistence.backupCrafts();
+    stored = await api.backupStore.readBackupRecord(player.MemberNumber);
+    assert.deepEqual(Object.keys(stored.crafts), []);
+});
+
+test('IndexedDB backups are isolated per account', async () => {
+    const { api, player } = session();
+    await seedBackup(api, { version: 1, appearance: [], crafts: { 0: { Item: '自定义贴图', Name: 'for7', ItemProperty: { Textures: [texture()] } } } }, 7);
+    player.MemberNumber = 8;
+    await api.persistence.persistenceAssetsReady();
+    assert.equal(player.Crafting[0], undefined);
+    await seedBackup(api, { version: 1, appearance: [], crafts: { 0: { Item: '自定义贴图', Name: 'for8', ItemProperty: { Textures: [texture()] } } } }, 8);
+});
+
+test('legacy ExtensionSettings backups migrate to IndexedDB and clear settings data', async () => {
+    const { api, player } = session();
+    api.settings.getSettings().appearanceBackup = { version: 1,
+        appearance: [{ Name: '自定义贴图', Group: 'ItemTorso', Property: { Textures: [texture()] } }] };
+    player.ExtensionSettings.ShuangCustomAssetsCraft = { version: 1,
+        crafts: { 2: { Item: '自定义贴图', Name: 'legacy', ItemProperty: { Textures: [texture()] } } } };
+    await api.persistence.persistenceAssetsReady();
+    assert.equal(player.Appearance[0].Asset.Name, '自定义贴图');
+    assert.equal(player.Crafting[2].Name, 'legacy');
+    const stored = await api.backupStore.readBackupRecord(player.MemberNumber);
+    assert.equal(stored.appearance.length, 1);
+    assert.equal(stored.crafts[2].Name, 'legacy');
+    assert.equal(player.ExtensionSettings[api.persistence.SETTINGS_KEY].appearanceBackup, undefined);
+    assert.equal(JSON.stringify(player.ExtensionSettings.ShuangCustomAssetsCraft), JSON.stringify({ version: 1, crafts: {} }));
 });
 
 test('existing preference names and whitelist values remain intact', () => {
@@ -1369,7 +1437,7 @@ test('existing preference names and whitelist values remain intact', () => {
     assert.equal(api.settings.isPlayerBlocked(99), true);
 });
 
-test('backups include only SCA items and do not modify settings or unrelated items', () => {
+test('backups include only SCA items and do not modify settings or unrelated items', async () => {
     const { api, player } = session();
     const ordinary = { Asset: { Name: 'Other', Group: { Name: 'Cloth' } }, Property: {} };
     const ordinaryCraft = { Item: 'Other', Name: 'keep' };
@@ -1377,14 +1445,16 @@ test('backups include only SCA items and do not modify settings or unrelated ite
     player.ExtensionSettings.ShuangCustomAssets = settings;
     player.Appearance = [ordinary, item()];
     player.Crafting = [ordinaryCraft, { Item: item().Asset.Name, Name: 'SCA' }];
-    api.persistence.persistenceAssetsReady();
-    const backup = api.persistence.exportPlayerBackup();
+    await api.persistence.persistenceAssetsReady();
+    const backup = await api.persistence.exportPlayerBackup();
     assert.equal(backup.appearance.length, 1);
     assert.deepEqual(Object.keys(backup.crafts), ['1']);
     assert.equal(player.Appearance[0], ordinary);
     assert.equal(player.Crafting[0], ordinaryCraft);
     assert.deepEqual(player.ExtensionSettings.ShuangCustomAssets.allowedDomains, settings.allowedDomains);
-    assert.deepEqual(Object.keys(player.ExtensionSettings).sort(), ['ShuangCustomAssets', 'ShuangCustomAssetsCraft']);
+    assert.deepEqual(Object.keys(player.ExtensionSettings).sort(), ['ShuangCustomAssets']);
+    const stored = await api.backupStore.readBackupRecord(player.MemberNumber);
+    assert.equal(stored.crafts[1].Name, 'SCA');
 });
 
 test('transform mapping includes final crop, height scaling, mirroring and canvas matrix', () => {

@@ -10,8 +10,7 @@ import { normalizeProxyTemplate, proxyTemplateError, normalizeProxyMode } from "
 import { BADGE_ICON_URL, ASSET_NAME, MAX_TEXTURE_COUNT, SUPPORT_DISCORD_URL, DEV_MEMBERS } from "./constants.js";
 import ModInfo from "../modInfo.js";
 import { isScaUser } from "../lib/modTag.js";
-import { exportPlayerBackup, importPlayerBackup, currentCraftBackup, CRAFT_KEY } from "../lib/persistence.js";
-import { packetBytes, extensionPacket, ACCOUNT_UPDATE_LIMIT } from "../lib/accountCapacity.js";
+import { exportPlayerBackup, importPlayerBackup, countCustomTextureCrafts, CRAFT_SLOT_LIMIT } from "../lib/persistence.js";
 import { clearCutoutCache } from "@lib/backgroundRemoval.js";
 import { readPixel } from "@lib/canvasPixel.mjs";
 import {
@@ -414,18 +413,18 @@ function settingsToggle(key, label, help = "") {
     const enabled = key === "gifFpsSyncGame" ? !!getSettings()[key] : getSettings()[key] !== false;
     return settingRow(label, `<button class="sca-btn ${enabled ? 'primary' : ''}" aria-pressed="${enabled}" onclick="ShuangSettings.toggle('${key}')">${t(enabled ? 'settings.on' : 'settings.off')}</button>`, help);
 }
-let capacityUpdated = 0;
-function updateCapacityDisplay() {
-    const el = document.querySelector('[data-sca-capacity]');
-    if (!el || Date.now() - capacityUpdated < 500) return;
-    capacityUpdated = Date.now();
-    el.innerHTML = capacityRow(CRAFT_KEY, 'settings.craft_capacity', currentCraftBackup());
+let craftCountUpdated = 0;
+function updateCraftCountDisplay() {
+    const el = document.querySelector('[data-sca-craft-count]');
+    if (!el || Date.now() - craftCountUpdated < 500) return;
+    craftCountUpdated = Date.now();
+    el.innerHTML = craftCountRow('settings.custom_texture_count');
 }
-function capacityRow(key, label, value) {
-    const bytes = packetBytes(extensionPacket(key, value));
-    const color = bytes > ACCOUNT_UPDATE_LIMIT ? '#d84343' : bytes > ACCOUNT_UPDATE_LIMIT * .8 ? '#c57b12' : '#4caf50';
-    const percent = bytes / ACCOUNT_UPDATE_LIMIT * 100;
-    return `<div style="display:flex;justify-content:space-between;gap:6px;font-size:13px"><span>${t(label)}</span><span style="color:${color}">${(bytes / 1000).toFixed(1)} / 180 kB</span></div><div role="progressbar" aria-label="${t(label)}" aria-valuemin="0" aria-valuemax="180000" aria-valuenow="${Math.min(bytes, ACCOUNT_UPDATE_LIMIT)}" aria-valuetext="${percent.toFixed(1)}%" style="height:7px;margin-top:6px;background:var(--sca-line);border-radius:4px;overflow:hidden"><div style="width:${Math.min(100, percent)}%;height:100%;background:${color}"></div></div>`;
+function craftCountRow(label) {
+    const count = countCustomTextureCrafts();
+    const color = count > CRAFT_SLOT_LIMIT ? '#d84343' : count >= CRAFT_SLOT_LIMIT * .8 ? '#c57b12' : '#4caf50';
+    const percent = Math.min(100, count / CRAFT_SLOT_LIMIT * 100);
+    return `<div style="display:flex;justify-content:space-between;gap:6px;font-size:13px"><span>${t(label)}</span><span style="color:${color}">${t('settings.custom_texture_count_value', [count])}</span></div><div role="progressbar" aria-label="${t(label)}" aria-valuemin="0" aria-valuemax="${CRAFT_SLOT_LIMIT}" aria-valuenow="${Math.min(count, CRAFT_SLOT_LIMIT)}" aria-valuetext="${percent.toFixed(1)}%" style="height:7px;margin-top:6px;background:var(--sca-line);border-radius:4px;overflow:hidden"><div style="width:${percent}%;height:100%;background:${color}"></div></div>`;
 }
 
 function _renderMainPage() {
@@ -438,7 +437,7 @@ function _renderMainPage() {
     const sections = [['main', 'settings.main_controls'], ['display', 'settings.display_management'], ['tietie', 'settings.tietie_section'], ['images', 'settings.image_options'], ['cache', 'settings.cache_management'], ['about', 'settings.about']];
     _getContainer().innerHTML = `<div class="sca-page active sca-flex" style="padding:4px 16px 12px">
         <div class="sca-title">${t('settings.custom_texture_settings')} - v${ModInfo.version}</div>
-        <nav class="sca-tabs">${sections.map(([id, label]) => `<button class="sca-btn" onclick="ShuangSettings.jump('${id}')">${t(label)}</button>`).join('')}<span data-sca-capacity title="${t('settings.backup_capacity_help')}" style="display:block;align-self:center;width:200px;flex:0 0 200px;padding:8px 10px;border:1px solid var(--sca-btn-border);border-radius:6px;background:var(--sca-card-bg);white-space:nowrap"></span></nav>
+        <nav class="sca-tabs">${sections.map(([id, label]) => `<button class="sca-btn" onclick="ShuangSettings.jump('${id}')">${t(label)}</button>`).join('')}<span data-sca-craft-count title="${t('settings.custom_texture_count_help')}" style="display:block;align-self:center;width:200px;flex:0 0 200px;padding:8px 10px;border:1px solid var(--sca-btn-border);border-radius:6px;background:var(--sca-card-bg);white-space:nowrap"></span></nav>
         <div data-sca-scroll style="overflow-y:auto;min-height:0;flex:1;padding-right:12px">
         ${section('main', 'settings.main_controls', settingsToggle('pluginEnabled', 'settings.plugin_enabled', 'settings.plugin_help'))}
         ${section('display', 'settings.display_management', settingsToggle('imagesEnabled', 'settings.images_enabled', 'settings.images_help') + settingsToggle('refreshWidgetEnabled', 'settings.refresh_widget_enabled', 'settings.refresh_widget_help') + nav('modeSelect', 'settings.load_mode_settings', t(s.urlLoadMode === 'whitelist' ? 'settings.whitelist' : 'settings.unrestricted')) + nav('whitelist', 'settings.domain_whitelist', t('settings.domains', [s.allowedDomains?.length || 0])) + nav('blocked', 'settings.blocked_players', t('settings.players', [s.blockedPlayers?.length || 0])))}
@@ -474,8 +473,8 @@ function _renderMainPage() {
         ${section('cache', 'settings.cache_management', settingRow('settings.backup_export', `<button class="sca-btn" onclick="ShuangSettings.exportBackup()">${t('settings.backup_export')}</button>`, 'settings.backup_help') + settingRow('settings.backup_import', `<button class="sca-btn" onclick="document.getElementById('ShuangBackupFile').click()">${t('settings.backup_import')}</button><input id="ShuangBackupFile" type="file" accept=".json,application/json" hidden onchange="ShuangSettings.importBackup(this)">`) + '<p data-sca-backup-status role="status" class="sca-card-desc"></p>')}
         <section id="sca-section-about" class="sca-anchor"><h2 class="sca-section-title">${t('settings.about')}</h2>${aboutCard()}</section>
         </div></div>`;
-    capacityUpdated = 0;
-    updateCapacityDisplay();
+    craftCountUpdated = 0;
+    updateCraftCountDisplay();
 }
 
 function _renderModeSelectPage() {
@@ -818,9 +817,9 @@ function backupStatus(success) {
 
 window.ShuangSettings = {
     jump: id => document.getElementById('sca-section-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-    exportBackup: () => {
+    exportBackup: async () => {
         try {
-            const url = URL.createObjectURL(new Blob([JSON.stringify(exportPlayerBackup(), null, 2)], { type: 'application/json' }));
+            const url = URL.createObjectURL(new Blob([JSON.stringify(await exportPlayerBackup(), null, 2)], { type: 'application/json' }));
             const link = document.createElement('a');
             link.href = url; link.download = 'shuang-texture-backup.json'; link.click();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -830,12 +829,11 @@ window.ShuangSettings = {
         const file = input.files?.[0], member = Player.MemberNumber;
         if (!file) return;
         try {
-            if (file.size > ACCOUNT_UPDATE_LIMIT * 4) throw new Error('Backup file too large');
             const data = JSON.parse(await file.text());
             if (Player.MemberNumber !== member) return;
-            importPlayerBackup(data);
+            await importPlayerBackup(data);
             backupStatus(true);
-            capacityUpdated = 0; updateCapacityDisplay();
+            craftCountUpdated = 0; updateCraftCountDisplay();
         } catch (error) { Logger.warn('Cannot import backup', error); backupStatus(false); }
         finally { input.value = ''; }
     },
@@ -1130,7 +1128,7 @@ export function initSettings() {
             }
             _posContainer();
             _applyTheme();
-            if (settingsPage === "main") updateCapacityDisplay();
+            if (settingsPage === "main") updateCraftCountDisplay();
             MainCanvas.textAlign = "center";
         },
         click: () => {
