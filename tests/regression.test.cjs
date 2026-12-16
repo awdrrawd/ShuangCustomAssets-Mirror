@@ -1319,6 +1319,27 @@ test('appearance and Craft save independently with separate packet budgets', () 
     assert.equal(JSON.stringify(other.player.ExtensionSettings), before);
 });
 
+test('Craft capacity reflects live Craft items even when the last backup was rejected', () => {
+    const { api, player } = session();
+    api.persistence.persistenceAssetsReady();
+    const base = item();
+    seedBackup(api, player, { version: 1, appearance: [],
+        crafts: { 0: { Item: base.Asset.Name, Name: 'saved', ItemProperty: base.Property } } });
+    const stored = JSON.stringify(player.ExtensionSettings[api.persistence.CRAFT_KEY]);
+    player.Crafting = [
+        { Item: base.Asset.Name, Name: 'saved', ItemProperty: base.Property },
+        { Item: base.Asset.Name, Name: 'added', Description: 'x'.repeat(180000) },
+    ];
+    api.persistence.backupCrafts();
+    assert.equal(JSON.stringify(player.ExtensionSettings[api.persistence.CRAFT_KEY]), stored);
+    const live = api.persistence.currentCraftBackup();
+    assert.equal(live.crafts[1].Name, 'added');
+    assert.ok(api.capacity.packetBytes(api.capacity.extensionPacket(api.persistence.CRAFT_KEY, live)) > 180000);
+    player.Crafting[1] = null;
+    api.persistence.backupCrafts();
+    assert.equal(player.ExtensionSettings[api.persistence.CRAFT_KEY].crafts[1], undefined);
+});
+
 test('Craft overflow and failed sync preserve its prior backup without changing appearance', () => {
     const { api, player, context } = session();
     api.persistence.persistenceAssetsReady();

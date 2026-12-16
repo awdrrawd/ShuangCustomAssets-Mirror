@@ -103,14 +103,24 @@ export function backupAppearance(committed = false) {
     } catch (error) { Logger.warn("Cannot back up texture appearance", error); }
 }
 
+function buildCraftBackup() {
+    const crafts = { ...pendingCrafts };
+    Player.Crafting.forEach((craft, index) => {
+        if (craft?.Item === ASSET_NAME) crafts[index] = clone(craft);
+    });
+    return { version: 1, crafts };
+}
+
+/** Payload the next Craft save would write: live Craft items plus still-unrestored conflicts. */
+export function currentCraftBackup() {
+    if (playerReady()) return buildCraftBackup();
+    return (typeof Player !== "undefined" && Player?.ExtensionSettings?.[CRAFT_KEY]) || { version: 1, crafts: {} };
+}
+
 export function backupCrafts() {
     if (!playerReady() || loading || readyMember !== Player.MemberNumber) return;
     try {
-        const crafts = { ...pendingCrafts };
-        Player.Crafting.forEach((craft, index) => {
-            if (craft?.Item === ASSET_NAME) crafts[index] = clone(craft);
-        });
-        writeBackup(CRAFT_KEY, { version: 1, crafts });
+        writeBackup(CRAFT_KEY, buildCraftBackup());
     } catch (error) { Logger.warn("Cannot back up crafted textures", error); }
 }
 

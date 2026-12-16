@@ -10,7 +10,7 @@ import { normalizeProxyTemplate, proxyTemplateError, normalizeProxyMode } from "
 import { BADGE_ICON_URL, ASSET_NAME, MAX_TEXTURE_COUNT, SUPPORT_DISCORD_URL, DEV_MEMBERS } from "./constants.js";
 import ModInfo from "../modInfo.js";
 import { isScaUser } from "../lib/modTag.js";
-import { exportPlayerBackup, importPlayerBackup, CRAFT_KEY } from "../lib/persistence.js";
+import { exportPlayerBackup, importPlayerBackup, currentCraftBackup, CRAFT_KEY } from "../lib/persistence.js";
 import { packetBytes, extensionPacket, ACCOUNT_UPDATE_LIMIT } from "../lib/accountCapacity.js";
 import { clearCutoutCache } from "@lib/backgroundRemoval.js";
 import { readPixel } from "@lib/canvasPixel.mjs";
@@ -419,10 +419,10 @@ function updateCapacityDisplay() {
     const el = document.querySelector('[data-sca-capacity]');
     if (!el || Date.now() - capacityUpdated < 500) return;
     capacityUpdated = Date.now();
-    el.innerHTML = capacityRow(CRAFT_KEY, 'settings.craft_capacity');
+    el.innerHTML = capacityRow(CRAFT_KEY, 'settings.craft_capacity', currentCraftBackup());
 }
-function capacityRow(key, label) {
-    const bytes = packetBytes(extensionPacket(key, Player.ExtensionSettings[key] || {}));
+function capacityRow(key, label, value) {
+    const bytes = packetBytes(extensionPacket(key, value));
     const color = bytes > ACCOUNT_UPDATE_LIMIT ? '#d84343' : bytes > ACCOUNT_UPDATE_LIMIT * .8 ? '#c57b12' : '#4caf50';
     const percent = bytes / ACCOUNT_UPDATE_LIMIT * 100;
     return `<div style="display:flex;justify-content:space-between;gap:6px;font-size:13px"><span>${t(label)}</span><span style="color:${color}">${(bytes / 1000).toFixed(1)} / 180 kB</span></div><div role="progressbar" aria-label="${t(label)}" aria-valuemin="0" aria-valuemax="180000" aria-valuenow="${Math.min(bytes, ACCOUNT_UPDATE_LIMIT)}" aria-valuetext="${percent.toFixed(1)}%" style="height:7px;margin-top:6px;background:var(--sca-line);border-radius:4px;overflow:hidden"><div style="width:${Math.min(100, percent)}%;height:100%;background:${color}"></div></div>`;
