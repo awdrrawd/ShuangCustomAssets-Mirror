@@ -160,6 +160,24 @@ test('settings registration uses its own key for immediate and delayed initializ
     }
 });
 
+test('old 15-second image timeout default migrates to 60 seconds once', () => {
+    const { api } = session();
+    const s = api.settings.getSettings();
+    assert.equal(s.imageLimitTimeoutMs, 60000);
+    assert.equal(s.settingsVersion, 2);
+    // Simulate a legacy saved settings object with the old default and no schema marker.
+    delete s.settingsVersion;
+    s.imageLimitTimeoutMs = 15000;
+    assert.equal(api.settings.getSettings().imageLimitTimeoutMs, 60000);
+    assert.equal(s.settingsVersion, 2);
+    // Custom or later-selected values after migration are preserved.
+    s.imageLimitTimeoutMs = 15000;
+    assert.equal(api.settings.getSettings().imageLimitTimeoutMs, 15000);
+    delete s.settingsVersion;
+    s.imageLimitTimeoutMs = 30000;
+    assert.equal(api.settings.getSettings().imageLimitTimeoutMs, 30000);
+});
+
 function item(textures = [texture()]) {
     return { Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } }, Property: { Textures: textures } };
 }
@@ -1012,9 +1030,9 @@ test('queued texture fetches do not start their timeout until they own a downloa
     const second = api.limits.fetchImageAsset('https://example.com/timeout-2.png');
     assert.deepEqual(fetches, ['https://example.com/timeout-1.png']);
     assert.equal(timers.length, 1, 'queued fetch must not arm a timeout while waiting');
-    assert.equal(timers[0].ms, 15000);
+    assert.equal(timers[0].ms, 60000);
     const firstError = assert.rejects(first, error =>
-        error.code === 'TEXTURE_DOWNLOAD_TIMEOUT' && /15000ms/.test(error.message));
+        error.code === 'TEXTURE_DOWNLOAD_TIMEOUT' && /60000ms/.test(error.message));
     timers[0].fn();
     await firstError;
     // The second request starts only after the slot is released, with its own fresh timer.
@@ -2081,7 +2099,7 @@ test('R10: fixed assets use a shorter image timeout', () => {
     assert.deepEqual(delays, [api.cdnFallback.FIXED_ASSET_TIMEOUT_MS]);
 
     api.utils.getCorsImage('https://example.com/user-texture.png');
-    assert.equal(delays[1], 15000);
+    assert.equal(delays[1], 60000);
 });
 
 test('refresh widget clamps to the viewport and docks on the nearest edge', () => {

@@ -26,6 +26,7 @@ export const DEFAULT_ALLOWED_DOMAINS = [
 ];
 
 const DEFAULTS = {
+    settingsVersion: 2,
     urlLoadMode: "whitelist",
     pluginEnabled: true,
     imagesEnabled: true,
@@ -54,7 +55,7 @@ const DEFAULTS = {
     imageLimitMaxFramePixels: 16777216,
     imageLimitMaxAnimationPixels: 33554432,
     imageLimitMaxAnimationFrames: 300,
-    imageLimitTimeoutMs: 15000,
+    imageLimitTimeoutMs: 60000,
     // 贴图网络下载并发上限（静态图片与动图嗅探共用），默认 4
     textureDownloadConcurrency: 4,
 };
@@ -65,6 +66,11 @@ export function getSettings() {
     if (!s) {
         Player.ExtensionSettings[SETTINGS_KEY] = { ...DEFAULTS, allowedDomains: [...DEFAULT_ALLOWED_DOMAINS] };
         return Player.ExtensionSettings[SETTINGS_KEY];
+    }
+    // v2：下载超时默认值 15 秒 → 60 秒；只迁移仍停留在旧默认值的账号一次
+    if ((s.settingsVersion ?? 1) < 2) {
+        if (s.imageLimitTimeoutMs === 15000) s.imageLimitTimeoutMs = 60000;
+        s.settingsVersion = 2;
     }
     // 老用户已有设置对象但可能缺新字段：合并默认值补齐，避免 undefined 导致开关显示错误
     for (const [k, v] of Object.entries(DEFAULTS)) {

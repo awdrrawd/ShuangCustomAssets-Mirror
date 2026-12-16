@@ -5,7 +5,7 @@ export const DEFAULT_MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 export const DEFAULT_MAX_FRAME_PIXELS = 4096 * 4096;
 export const DEFAULT_MAX_ANIMATION_PIXELS = 32 * 1024 * 1024;
 export const DEFAULT_MAX_ANIMATION_FRAMES = 300;
-export const DEFAULT_IMAGE_TIMEOUT_MS = 15000;
+export const DEFAULT_IMAGE_TIMEOUT_MS = 60000;
 
 /** 从设置读取当前图片加载超时（毫秒） */
 export function getImageTimeoutMs() { return cfg().timeoutMs; }
