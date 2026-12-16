@@ -5,6 +5,12 @@ import { t } from "../i18n/index.js";
  */
 import { Logger, cancelTextureImageLoads, resetFailedCorsImages } from "@lib/utils.js";
 import { setTextureDownloadsEnabled } from "../lib/imageLimits.js";
+import {
+    normalizeTextureDownloadConcurrency,
+    setTextureDownloadConcurrency,
+    MIN_TEXTURE_DOWNLOAD_CONCURRENCY,
+    MAX_TEXTURE_DOWNLOAD_CONCURRENCY
+} from "../lib/downloadQueue.js";
 import { resetFailedAnimatedImages } from "../lib/gifPlayer.js";
 import { normalizeProxyTemplate, proxyTemplateError, normalizeProxyMode } from "../lib/corsProxy.mjs";
 import { BADGE_ICON_URL, ASSET_NAME, MAX_TEXTURE_COUNT, SUPPORT_DISCORD_URL, DEV_MEMBERS } from "./constants.js";
@@ -447,6 +453,7 @@ function _renderMainPage() {
             + settingsToggle('animatedImageEnabled', 'settings.enable_animated_images')
             + settingRow('settings.gif_frame_rate', `<input aria-label="fps" class="sca-input" type="number" min="2" max="30" value="${Math.round(1000 / getGifFrameRate())}" style="width:85px" onchange="ShuangSettings.setFps(this.value)" ${s.gifFpsSyncGame ? 'disabled' : ''}> fps`)
             + settingsToggle('gifFpsSyncGame', 'settings.sync_game_fps')
+            + settingRow('settings.download_concurrency', `<input class="sca-input" type="number" min="${MIN_TEXTURE_DOWNLOAD_CONCURRENCY}" max="${MAX_TEXTURE_DOWNLOAD_CONCURRENCY}" step="1" value="${normalizeTextureDownloadConcurrency(s.textureDownloadConcurrency)}" style="width:85px" onchange="ShuangSettings.setImageLimit('textureDownloadConcurrency', this.value)"> <span style="font-size:13px;color:var(--sca-muted)">${t('settings.download_concurrency_unit')}</span>`, 'settings.download_concurrency_help')
             + '<div style="border-top:1px solid var(--sca-line);margin-top:12px;padding-top:12px">'
             + `<div class="sca-card-title" style="font-size:15px;margin-bottom:2px">${t('settings.background_removal')}</div>`
             + `<p class="sca-card-desc" style="margin:0 0 4px">${t('settings.background_removal_help')}</p>`
@@ -867,6 +874,14 @@ window.ShuangSettings = {
 
     setImageLimit: (key, val) => {
         const s = getSettings();
+        if (key === "textureDownloadConcurrency") {
+            const next = normalizeTextureDownloadConcurrency(val);
+            s.textureDownloadConcurrency = next;
+            setTextureDownloadConcurrency(next);
+            saveSettings();
+            _renderCurrentPage();
+            return;
+        }
         const num = Number(val);
         if (!Number.isFinite(num) || num <= 0) return;
         s[key] = num;

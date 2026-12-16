@@ -18,6 +18,7 @@ before(async () => {
         propertyCompat: 'assets/propertyValidationCompat', refreshWidget: 'assets/refreshWidget',
         tietieConstants: 'assets/customTietie/constants',
         utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
+        downloadQueue: 'lib/downloadQueue',
         serverSync: 'assets/serverSync'
     };
     const bundle = await rollup({
@@ -807,6 +808,186 @@ test('always mode image request uses the proxy first and never falls back to dir
     await Promise.resolve();
     assert.deepEqual(seen, ['https://proxy.example/?url=' + encodeURIComponent(url)]);
     assert.equal(entry.failed, true);
+});
+
+test('static texture downloads use four download slots and start queued requests as slots free', () => {
+    const requests = [];
+    const timers = [];
+    class ControlledImage {
+        constructor() { this.listeners = {}; this._src = ''; this.crossOrigin = null; }
+        addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+        set src(value) {
+            this._src = value;
+            if (!value) return;
+            requests.push({ img: this, src: value });
+        }
+        get src() { return this._src; }
+    }
+    const { api } = session({
+        Image: ControlledImage,
+        setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+        clearTimeout: () => {},
+    });
+    const urls = Array.from({ length: 6 }, (_, index) => `https://example.com/queue-${index}.png`);
+    const entries = urls.map(url => api.utils.getCorsImage(url, null, true));
+    assert.equal(requests.length, 4);
+    assert.equal(timers.length, 4, 'queued images must not start their timeout before obtaining a slot');
+    assert.deepEqual(requests.map(request => request.src), urls.slice(0, 4));
+
+    // Completing one request frees a slot and immediately starts the next queued URL.
+    for (const listener of requests[0].img.listeners.load || []) listener();
+    assert.equal(entries[0].loaded, true);
+    assert.equal(requests.length, 5);
+    assert.equal(requests[4].src, urls[4]);
+    assert.equal(timers.length, 5, 'the newly started request gets its own timeout');
+
+    // Cancelling a still-queued URL removes it without waiting for an active slot.
+    api.utils.resetCorsImage(urls[5]);
+    for (const listener of requests[1].img.listeners.load || []) listener();
+    assert.equal(requests.length, 5);
+    assert.equal(requests.filter(request => request.src === urls[5]).length, 0);
+});
+
+test('texture download concurrency defaults to 4 and can be configured from settings', () => {
+    const requests = [];
+    class ControlledImage {
+        constructor() { this.listeners = {}; this._src = ''; }
+        addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+        set src(value) {
+            this._src = value;
+            if (value) requests.push({ img: this, src: value });
+        }
+        get src() { return this._src; }
+    }
+    const { api } = session({
+        Image: ControlledImage,
+        setTimeout: () => 0,
+        clearTimeout: () => {},
+    });
+    assert.equal(api.settings.getSettings().textureDownloadConcurrency, 4);
+    api.settings.getSettings().textureDownloadConcurrency = 2;
+    const urls = Array.from({ length: 4 }, (_, index) => `https://example.com/config-${index}.png`);
+    urls.forEach(url => api.utils.getCorsImage(url, null, true));
+    assert.equal(requests.length, 2, 'settings value two limits active downloads to two');
+    // Raising the concurrency starts queued work immediately without waiting for a completion.
+    api.downloadQueue.setTextureDownloadConcurrency(3);
+    assert.equal(requests.length, 3);
+    assert.equal(api.downloadQueue.getTextureDownloadConcurrency(), 3);
+    assert.equal(api.downloadQueue.normalizeTextureDownloadConcurrency(0), 1);
+    assert.equal(api.downloadQueue.normalizeTextureDownloadConcurrency(99), 16);
+    assert.equal(api.downloadQueue.normalizeTextureDownloadConcurrency('bad'), 4);
+});
+
+test('cancelling all static texture loads does not start queued requests', () => {
+    const requests = [];
+    class ControlledImage {
+        constructor() { this.listeners = {}; this._src = ''; }
+        addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+        set src(value) {
+            this._src = value;
+            if (value) requests.push({ img: this, src: value });
+        }
+        get src() { return this._src; }
+    }
+    const { api } = session({
+        Image: ControlledImage,
+        setTimeout: () => 0,
+        clearTimeout: () => {},
+    });
+    const entries = Array.from({ length: 6 }, (_, index) =>
+        api.utils.getCorsImage(`https://example.com/cancel-${index}.png`, null, true));
+    assert.equal(requests.length, 4);
+    api.utils.cancelTextureImageLoads();
+    assert.equal(requests.length, 4, 'queued images must not be started while releasing slots');
+    assert.ok(entries.every(entry => entry.loaded && entry.failed));
+    // All four slots are free again, so a fresh texture starts immediately.
+    api.utils.getCorsImage('https://example.com/after-cancel.png', null, true);
+    assert.equal(requests.length, 5);
+    assert.equal(requests[4].src, 'https://example.com/after-cancel.png');
+});
+
+test('static image loads and animated byte downloads share the same four download slots', async () => {
+    const imageRequests = [];
+    const fetchRequests = [];
+    let resolveFetch;
+    class ControlledImage {
+        constructor() { this.listeners = {}; this._src = ''; }
+        addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+        set src(value) {
+            this._src = value;
+            if (value) imageRequests.push({ img: this, src: value });
+        }
+        get src() { return this._src; }
+    }
+    const { api } = session({
+        Image: ControlledImage,
+        setTimeout: () => 0,
+        clearTimeout: () => {},
+        fetch: url => {
+            fetchRequests.push(url);
+            return new Promise(resolve => {
+                resolveFetch = () => resolve({
+                    ok: true,
+                    headers: { get: () => null },
+                    body: { getReader: () => ({ read: async () => ({ done: true }) }) },
+                });
+            });
+        },
+    });
+    for (let index = 0; index < 4; index++) {
+        api.utils.getCorsImage(`https://example.com/shared-${index}.png`, null, true);
+    }
+    assert.equal(imageRequests.length, 4);
+    const fetchPromise = api.limits.fetchImageAsset('https://example.com/shared-fetch.png');
+    assert.equal(fetchRequests.length, 0, 'fetch must wait while all four slots are occupied');
+    for (const listener of imageRequests[0].img.listeners.load || []) listener();
+    assert.deepEqual(fetchRequests, ['https://example.com/shared-fetch.png']);
+    resolveFetch();
+    await fetchPromise;
+});
+
+test('animated fetches are limited to four concurrent requests and use FIFO waiters', async () => {
+    let active = 0;
+    let maxActive = 0;
+    const started = [];
+    const pending = [];
+    const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+    const { api } = session({
+        setTimeout: () => 0,
+        clearTimeout: () => {},
+        fetch: url => new Promise(resolve => {
+            active++;
+            maxActive = Math.max(maxActive, active);
+            started.push(url);
+            pending.push({
+                resolve() {
+                    active--;
+                    resolve({
+                        ok: true,
+                        headers: { get: () => null },
+                        body: { getReader: () => ({ read: async () => ({ done: true }) }) },
+                    });
+                },
+            });
+        }),
+    });
+    const promises = Array.from({ length: 6 }, (_, index) =>
+        api.limits.fetchImageAsset(`https://example.com/fetch-${index}.png`));
+    assert.equal(started.length, 4);
+    await pending.shift().resolve();
+    await flush();
+    assert.equal(started.length, 5);
+    assert.equal(maxActive, 4);
+    // Drain remaining requests so the queue is empty and no promise is left hanging.
+    let settled = 0;
+    for (const promise of promises) promise.then(() => { settled++; });
+    while (settled < promises.length) {
+        if (pending.length) pending.shift().resolve();
+        await flush();
+    }
+    await Promise.all(promises);
+    assert.equal(started.length, 6);
+    assert.equal(maxActive, 4);
 });
 
 test('sniffed bytes are reused by the static pipeline instead of a second download', async () => {

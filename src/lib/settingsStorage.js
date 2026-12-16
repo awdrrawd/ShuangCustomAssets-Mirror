@@ -55,6 +55,8 @@ const DEFAULTS = {
     imageLimitMaxAnimationPixels: 33554432,
     imageLimitMaxAnimationFrames: 300,
     imageLimitTimeoutMs: 15000,
+    // 贴图网络下载并发上限（静态图片与动图嗅探共用），默认 4
+    textureDownloadConcurrency: 4,
 };
 
 export function getSettings() {

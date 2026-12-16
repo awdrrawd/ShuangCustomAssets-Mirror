@@ -9,6 +9,7 @@ import { registerPrunableCache } from "./cacheGC.js";
 import { buildProxyUrl, normalizeProxyMode } from "./corsProxy.mjs";
 import { getSettings } from "./settingsStorage.js";
 import { peekStaticImageSeed, releaseStaticImageSeed } from "./imageSeeds.js";
+import { enqueueTextureDownload, syncTextureDownloadConcurrency } from "./downloadQueue.js";
 
 /**
  * 创建虚拟图片路径（用于动态生成的图片）
@@ -159,15 +160,31 @@ export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
         // 如果确认不是动图，这里直接用那份字节的 Blob URL，不再发第二次网络请求
         const seedUrl = peekStaticImageSeed(url);
         // proxied 记录当前用没用代理，避免失败后反复重试同一个代理
-        entry = { img, loaded: false, failed: false, lastUsed: Date.now(), _waiters: new Set(), playerTexture, _timeout: null, proxied: proxyFirst, fromSeed: Boolean(seedUrl) };
+        entry = { img, loaded: false, failed: false, lastUsed: Date.now(), _waiters: new Set(), playerTexture, _timeout: null, proxied: proxyFirst, fromSeed: Boolean(seedUrl), _cancelDownload: null };
         const limit = timeoutMs ?? getImageTimeoutMs();
         let timer = null;
+        let activeTask = null;
+        const clearTimer = () => {
+            clearTimeout(timer);
+            timer = null;
+            entry._timeout = null;
+        };
+        const releaseDownload = () => {
+            if (!activeTask) return;
+            const task = activeTask;
+            activeTask = null;
+            task.finish();
+        };
+        entry._cancelDownload = () => {
+            clearTimer();
+            releaseDownload();
+        };
         const notifyWaiters = () => {
             entry._waiters.forEach((fn) => { try { fn(); } catch (err) { Logger.error("[ShuangAssets] 图片就绪回调执行失败", err); } });
             entry._waiters.clear();
         };
         const armTimer = () => {
-            clearTimeout(timer);
+            clearTimer();
             timer = setTimeout(onFailure, limit);
             entry._timeout = timer;
         };
@@ -175,6 +192,7 @@ export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
         // 代理仍失败才判定加载不出来。缓存 key 始终是原网址，代理只影响这次请求。
         function onFailure() {
             if (entry.loaded) return;
+            clearTimer();
             if (entry.fromSeed) {
                 // 预存的字节解不出图片（损坏、类型不对）：丢掉，改走正常网络加载
                 entry.fromSeed = false;
@@ -192,7 +210,8 @@ export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
                     return;
                 }
             }
-            clearTimeout(timer);
+            clearTimer();
+            releaseDownload();
             entry.loaded = true;
             entry.failed = true;
             img.src = "";
@@ -200,7 +219,9 @@ export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
             Logger.warn(t("utils.failed_to_load_image_the_host_likely_has_no_cors_access_control_a", [url]));
         }
         img.addEventListener("load", () => {
-            clearTimeout(timer);
+            if (entry.loaded) return;
+            clearTimer();
+            releaseDownload();
             entry.loaded = true;
             // 图片元素已经拿到内容，这份压缩字节不再需要，立刻释放
             if (entry.fromSeed) {
@@ -212,8 +233,24 @@ export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
         img.addEventListener("error", onFailure);
         // 必须在设置 src 之前设置 crossOrigin
         img.crossOrigin = "anonymous";
-        armTimer();
-        img.src = seedUrl || (proxyFirst ? proxyUrl : url);
+        const startRequest = () => {
+            if (entry.loaded || entry.failed) return;
+            // 计时从真正获得下载单元、开始发请求时起算，排队等待不应算进超时。
+            armTimer();
+            img.src = seedUrl || (proxyFirst ? proxyUrl : url);
+        };
+        if (playerTexture) {
+            // 玩家贴图共用全局下载队列；插件自身固定资源走原路径，避免排在大量贴图后面。
+            syncTextureDownloadConcurrency();
+            const task = enqueueTextureDownload((startedTask) => {
+                activeTask = startedTask;
+                startRequest();
+                if (entry.loaded || entry.failed) releaseDownload();
+            });
+            if (!task.finished && !activeTask) activeTask = task;
+        } else {
+            startRequest();
+        }
         _corsImageCache.set(url, entry);
     } else {
         entry.playerTexture ||= playerTexture;
@@ -228,11 +265,19 @@ export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
 export function peekCorsImage(url) { return _corsImageCache.get(url); }
 
 export function cancelTextureImageLoads() {
+    const targets = [];
+    // 先全部标记完成再释放下载单元：否则释放一个槽位会立刻 pump 下一张排队贴图，
+    // 在开关关闭的瞬间反而发出新的请求。
     for (const [url, entry] of _corsImageCache) {
         if (!entry.playerTexture || entry.loaded) continue;
         entry.loaded = true;
         entry.failed = true;
+        targets.push([url, entry]);
+    }
+    for (const [url, entry] of targets) {
+        entry._cancelDownload?.();
         clearTimeout(entry._timeout);
+        entry._timeout = null;
         entry._waiters.clear();
         entry.img.src = "";
         _corsImageCache.delete(url);
@@ -250,11 +295,13 @@ export function cancelTextureImageLoads() {
 export function resetCorsImage(url) {
     const entry = _corsImageCache.get(url);
     if (!entry) return false;
-    // 先标记完成再清空 src：清空 src 可能再触发一次 error 事件，
-    // fail() 看到 loaded 就会直接返回，不会重复打印加载失败日志
+    // 先取消排队/进行中的下载并标记完成，再清空 src：清空 src 可能触发一次 error 事件，
+    // onFailure 看到 loaded 就会直接返回，不会重复打印加载失败日志
+    entry._cancelDownload?.();
     entry.loaded = true;
     entry.failed = true;
     clearTimeout(entry._timeout);
+    entry._timeout = null;
     entry._waiters.clear();
     entry.img.src = "";
     _corsImageCache.delete(url);
@@ -266,10 +313,17 @@ export function resetCorsImage(url) {
  * 代理设置变更后调用：之前直连失败的结果已经写进缓存，不清掉的话重画仍命中失败条目。
  */
 export function resetFailedCorsImages() {
+    const targets = [];
+    // 与 cancelTextureImageLoads 同理：先全部标记完成，避免批量重置时释放槽位又启动
+    // 了队列里还没被重置到的旧请求。
     for (const url of [..._corsImageCache.keys()]) {
         const entry = _corsImageCache.get(url);
-        if (entry && (entry.failed || !entry.loaded)) resetCorsImage(url);
+        if (!entry || (!entry.failed && entry.loaded)) continue;
+        entry.loaded = true;
+        entry.failed = true;
+        targets.push(url);
     }
+    for (const url of targets) resetCorsImage(url);
 }
 
 export default {

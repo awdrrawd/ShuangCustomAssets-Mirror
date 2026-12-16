@@ -1,4 +1,5 @@
 import { getSettings } from "./settingsStorage.js";
+import { runTextureDownload, syncTextureDownloadConcurrency } from "./downloadQueue.js";
 
 export const DEFAULT_MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 export const DEFAULT_MAX_FRAME_PIXELS = 4096 * 4096;
@@ -34,11 +35,15 @@ export function checkImageBudget(width, height, frames = 1) {
 }
 
 let downloadsEnabled = true;
+let downloadGeneration = 0;
 const downloads = new Set();
 
 export function setTextureDownloadsEnabled(enabled) {
     downloadsEnabled = enabled;
-    if (!enabled) for (const controller of downloads) controller.abort();
+    if (!enabled) {
+        downloadGeneration++;
+        for (const controller of downloads) controller.abort();
+    }
 }
 
 /**
@@ -49,34 +54,46 @@ export function setTextureDownloadsEnabled(enabled) {
  * @returns {Promise<{buffer: ArrayBuffer, contentType: string}>}
  */
 export async function fetchImageAsset(url) {
-    if (!downloadsEnabled) { const error = new Error("Texture loading disabled"); error.name = "AbortError"; throw error; }
+    const disabled = () => {
+        const error = new Error("Texture loading disabled");
+        error.name = "AbortError";
+        return error;
+    };
+    if (!downloadsEnabled) throw disabled();
+    // 等待队列期间如果开关被关掉（即使之后又立刻打开），旧任务一律作废。
+    const generation = downloadGeneration;
     const { enabled, maxImageBytes, timeoutMs } = cfg();
-    const controller = new AbortController();
-    downloads.add(controller);
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-        const response = await fetch(url, { mode: "cors", credentials: "omit", signal: controller.signal });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        if (enabled && Number(response.headers.get("content-length")) > maxImageBytes) throw new Error("Image too large");
-        const reader = response.body.getReader();
-        const chunks = [];
-        let length = 0;
-        while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            length += value.byteLength;
-            if (enabled && length > maxImageBytes) throw new Error("Image too large");
-            chunks.push(value);
+    syncTextureDownloadConcurrency();
+    return runTextureDownload(async () => {
+        if (!downloadsEnabled || generation !== downloadGeneration) throw disabled();
+        const controller = new AbortController();
+        downloads.add(controller);
+        // 超时从真正获得下载单元时开始算；排队等待不能消耗单张图片的下载超时。
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            const response = await fetch(url, { mode: "cors", credentials: "omit", signal: controller.signal });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            if (enabled && Number(response.headers.get("content-length")) > maxImageBytes) throw new Error("Image too large");
+            const reader = response.body.getReader();
+            const chunks = [];
+            let length = 0;
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                length += value.byteLength;
+                if (enabled && length > maxImageBytes) throw new Error("Image too large");
+                chunks.push(value);
+            }
+            const bytes = new Uint8Array(length);
+            let offset = 0;
+            for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+            return { buffer: bytes.buffer, contentType: response.headers.get("Content-Type") || "" };
+        } finally {
+            downloads.delete(controller);
+            clearTimeout(timer);
+            controller.abort();
         }
-        const bytes = new Uint8Array(length);
-        let offset = 0;
-        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-        return { buffer: bytes.buffer, contentType: response.headers.get("Content-Type") || "" };
-    } finally {
-        downloads.delete(controller);
-        clearTimeout(timer);
-        controller.abort();
-    }
+    });
 }
 
 /** 只要字节的简化版本（保持旧接口） */
