@@ -5,9 +5,11 @@ const { pathToFileURL } = require("node:url");
 
 // 只 import 纯函数模块（不碰 BC 全局），保证可在 Node 里跑
 let snap;
+let removal;
 
 test.before(async () => {
     snap = await import(pathToFileURL(path.join(__dirname, "../src/assets/customTietie/snapshot.mjs")).href);
+    removal = await import(pathToFileURL(path.join(__dirname, "../src/assets/customTietie/removal.mjs")).href);
 });
 
 test("createSnapshot 以自己为唯一成员与组长", () => {
@@ -186,6 +188,22 @@ test("parseSnapshot 也接受对象载荷（Hidden 消息里的快照）", () =>
     assert.equal(s.v, 2);
     assert.equal(s.members[0].id, 9);
     assert.equal(s.members[0].zoom, 1, "缺失字段补默认值");
+});
+
+test("临时 SIMPLE 验证角色的 InventoryRemove 不会清掉共享贴贴道具", () => {
+    const tietieItem = {
+        Asset: { Name: "自定义贴贴" },
+        Property: { SCTGroup: JSON.stringify(snap.createSnapshot(7, "贴贴组")) },
+    };
+    const validationDummy = { Type: "SIMPLE", IsPlayer: () => false, IsOnline: () => false };
+    assert.deepEqual(removal.removedTietieItems(validationDummy, [tietieItem]), []);
+    assert.equal(removal.isRealTietieOwner(validationDummy), false);
+    assert.equal(removal.isRealTietieOwner({ MemberNumber: 7, IsPlayer: () => true }), true);
+    assert.equal(removal.isRealTietieOwner({ MemberNumber: 8, IsOnline: () => true }), true);
+    assert.equal(removal.isRealTietieOwner({ MemberNumber: 0, IsPlayer: () => true }), false);
+    const realPlayer = { MemberNumber: 7, IsPlayer: () => true };
+    assert.deepEqual(removal.removedTietieItems(realPlayer, [tietieItem]), [tietieItem]);
+    assert.deepEqual(removal.removedTietieItems(realPlayer, [{ Asset: { Name: "OtherItem" } }]), []);
 });
 
 test("updateMember 改任意成员并夹取脏值", () => {
