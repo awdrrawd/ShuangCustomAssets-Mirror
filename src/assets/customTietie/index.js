@@ -12,7 +12,6 @@ import { setupTietieRender, drawTietiePreview, refreshTietiePreviewActive, setTi
 import { setupTietieInteraction, consumeTietieDragClick, cancelTietieInteraction } from "./interaction.js";
 import { setupTietieNet } from "./net.js";
 import { setupTietieLeash, syncTietieLeash, debugTietieLeash } from "./leash.js";
-import { removedTietieItems } from "./removal.mjs";
 
 /**
  * 道具预览图：assets/SCA_tietie_logo.png 由 rollup 原样复制到 dist 根目录。
@@ -146,19 +145,18 @@ export default function register() {
         return next(args);
     });
 
-    // 摘掉道具即视为退出：清掉被移除道具上的快照，重新放上的新道具不会带着旧组回来。
-    // 只处理真正返回的已移除道具，且必须作用在真实玩家/在线角色上：BC 的
-    // ValidationGetPrerequisiteBlockingGroups 会拿真实角色的道具引用在临时 SIMPLE
-    // 验证角色上反复 InventoryRemove 探测依赖，曾经因此把 Player 身上贴贴的 SCTGroup 删掉。
+    // 摘掉道具即视为退出：移除前清掉快照，重新放上的新道具不会带着旧组回来
     HookManager.hookFunction("InventoryRemove", 0, (args, next) => {
-        const [C] = args;
-        const ret = next(args);
-        const removedTietie = removedTietieItems(C, ret);
-        if (removedTietie.length === 0) return ret;
-        for (const item of removedTietie) {
-            noteTietieRemoved(C, item);
-            if (item.Property) delete item.Property[TIETIE_PROPERTY_KEY];
+        const [C, group] = args;
+        const groups = Array.isArray(group) ? group : [group];
+        if (groups.includes(TIETIE_GROUP) && C) {
+            const item = InventoryGet(C, TIETIE_GROUP);
+            if (item?.Asset?.Name === TIETIE_ASSET_NAME && item.Property) {
+                noteTietieRemoved(C, item);
+                delete item.Property[TIETIE_PROPERTY_KEY];
+            }
         }
+        const ret = next(args);
         try { syncTietieLeash(); } catch { /* 不在房间/未就绪 */ }
         return ret;
     });
