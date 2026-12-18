@@ -12,6 +12,7 @@ import { setupTietieRender, drawTietiePreview, refreshTietiePreviewActive, setTi
 import { setupTietieInteraction, consumeTietieDragClick, cancelTietieInteraction } from "./interaction.js";
 import { setupTietieNet } from "./net.js";
 import { setupTietieLeash, syncTietieLeash, debugTietieLeash } from "./leash.js";
+import { isRealTietieOwner, shouldCleanTietieRemoval } from "./removal.mjs";
 
 /**
  * 道具预览图：assets/SCA_tietie_logo.png 由 rollup 原样复制到 dist 根目录。
@@ -145,11 +146,14 @@ export default function register() {
         return next(args);
     });
 
-    // 摘掉道具即视为退出：移除前清掉快照，重新放上的新道具不会带着旧组回来
+    // 摘掉道具即视为退出：移除前清掉快照，重新放上的新道具不会带着旧组回来。
+    // 只处理真实玩家/在线角色：BC 的 ValidationGetPrerequisiteBlockingGroups 会把真实角色
+    // Appearance 里的同一批道具引用套到临时 SIMPLE 验证角色上反复 InventoryRemove，
+    // 例如穿戴带 Prerequisite 的贞操带/内裤时会遍历移除每个部位（含 ItemMisc），
+    // 若不跳过临时角色就会把真实贴贴道具对象上的 SCTGroup 删掉，导致贴贴组立刻解散。
     HookManager.hookFunction("InventoryRemove", 0, (args, next) => {
         const [C, group] = args;
-        const groups = Array.isArray(group) ? group : [group];
-        if (groups.includes(TIETIE_GROUP) && C) {
+        if (shouldCleanTietieRemoval(C, group)) {
             const item = InventoryGet(C, TIETIE_GROUP);
             if (item?.Asset?.Name === TIETIE_ASSET_NAME && item.Property) {
                 noteTietieRemoved(C, item);
@@ -157,7 +161,9 @@ export default function register() {
             }
         }
         const ret = next(args);
-        try { syncTietieLeash(); } catch { /* 不在房间/未就绪 */ }
+        if (isRealTietieOwner(C)) {
+            try { syncTietieLeash(); } catch { /* 不在房间/未就绪 */ }
+        }
         return ret;
     });
 

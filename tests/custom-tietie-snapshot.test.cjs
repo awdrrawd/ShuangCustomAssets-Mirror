@@ -5,9 +5,31 @@ const { pathToFileURL } = require("node:url");
 
 // 只 import 纯函数模块（不碰 BC 全局），保证可在 Node 里跑
 let snap;
+let removal;
 
 test.before(async () => {
     snap = await import(pathToFileURL(path.join(__dirname, "../src/assets/customTietie/snapshot.mjs")).href);
+    removal = await import(pathToFileURL(path.join(__dirname, "../src/assets/customTietie/removal.mjs")).href);
+});
+
+test("前置依赖校验的临时 SIMPLE 角色不会触发贴贴快照清理", () => {
+    const validationDummy = {
+        Type: "SIMPLE",
+        MemberNumber: 0,
+        IsPlayer: () => false,
+        IsOnline: () => false,
+    };
+    const realPlayer = { Type: "PLAYER", MemberNumber: 7, IsPlayer: () => true, IsOnline: () => false };
+    const onlineMember = { Type: "ONLINE", MemberNumber: 8, IsPlayer: () => false, IsOnline: () => true };
+    assert.equal(removal.isRealTietieOwner(validationDummy), false);
+    assert.equal(removal.shouldCleanTietieRemoval(validationDummy, "ItemMisc"), false);
+    assert.equal(removal.shouldCleanTietieRemoval(validationDummy, ["ItemPelvis", "ItemMisc"]), false);
+    assert.equal(removal.shouldCleanTietieRemoval(realPlayer, "ItemMisc"), true);
+    assert.equal(removal.shouldCleanTietieRemoval(realPlayer, ["ItemPelvis", "ItemMisc"]), true);
+    assert.equal(removal.shouldCleanTietieRemoval(realPlayer, "ItemPelvis"), false);
+    assert.equal(removal.shouldCleanTietieRemoval(onlineMember, "ItemMisc"), true);
+    assert.equal(removal.isRealTietieOwner({ MemberNumber: 9, IsPlayer: () => true }), true);
+    assert.equal(removal.isRealTietieOwner({ MemberNumber: 0, IsPlayer: () => true }), false);
 });
 
 test("createSnapshot 以自己为唯一成员与组长", () => {
