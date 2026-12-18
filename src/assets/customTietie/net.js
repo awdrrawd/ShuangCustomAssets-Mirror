@@ -164,8 +164,10 @@ export function setupTietieNet(hooks) {
         return ret;
     });
 
-    // 角色外观增量/全量更新：对方可能是不会回 Hidden 的客户端
-    for (const event of ["ChatRoomSyncItem", "ChatRoomCharacterUpdate"]) {
+    // 角色外观增量/全量更新：对方可能是不会回 Hidden 的客户端。
+    // BC R135 把 ChatRoomSyncSingle 接到了 ChatRoomSyncCharacter；完整外观同步
+    // 也走这个入口，必须一起监听，否则只收到角色重载时不会补采纳最新快照。
+    for (const event of ["ChatRoomSyncItem", "ChatRoomCharacterUpdate", "ChatRoomSyncCharacter"]) {
         if (typeof globalThis[event] !== "function") continue;
         hooks.hookFunction(event, 10, (args, next) => {
             const ret = next(args);

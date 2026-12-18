@@ -257,6 +257,8 @@ export function setupTietieLeash(hooks) {
         "ChatRoomSyncMemberLeave",
         "ChatRoomSyncItem",
         "ChatRoomCharacterUpdate",
+        // BC R135 的完整角色同步入口（旧 ChatRoomSyncSingle 已改接到此函数）
+        "ChatRoomSyncCharacter",
     ];
     for (const event of events) {
         if (typeof globalThis[event] !== "function") continue;

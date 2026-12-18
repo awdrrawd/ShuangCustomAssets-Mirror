@@ -69,14 +69,40 @@ export function requestGroupSync() {
     } catch (e) { Logger.warn("[Tietie] 请求同步失败:", e); }
 }
 
+function tietieItemOn(C) {
+    return C?.Appearance?.find(i => i?.Asset?.Name === TIETIE_ASSET_NAME
+        && i.Asset?.Group?.Name === TIETIE_GROUP) ?? null;
+}
+
+function writeSnapshotKey(target, snap) {
+    if (!target) return;
+    target.Property ??= {};
+    if (snap) target.Property[TIETIE_PROPERTY_KEY] = serializeSnapshot(snap);
+    else delete target.Property[TIETIE_PROPERTY_KEY];
+}
+
+function copySnapshotKey(from, to) {
+    if (!from || !to || from === to) return;
+    to.Property ??= {};
+    if (from.Property && Object.prototype.hasOwnProperty.call(from.Property, TIETIE_PROPERTY_KEY)) {
+        to.Property[TIETIE_PROPERTY_KEY] = from.Property[TIETIE_PROPERTY_KEY];
+    } else {
+        delete to.Property[TIETIE_PROPERTY_KEY];
+    }
+}
+
 /** 写自己那份快照并同步外观（Property 随 ChatRoomCharacterItemUpdate 广播） */
 export function writeOwnSnapshot(item, snap, { broadcast = false, owner = null, beacon = false } = {}) {
     if (!item) return false;
-    item.Property ??= {};
-    if (snap) item.Property[TIETIE_PROPERTY_KEY] = serializeSnapshot(snap);
-    else delete item.Property[TIETIE_PROPERTY_KEY];
-    try { syncItemToServer(item, owner, { beacon }); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
-    if (broadcast) broadcastSnapshot();
+    const C = owner ?? (typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null);
+    const live = tietieItemOn(C);
+    // DialogFocusItem 可能因 BC 重建 Appearance 而与 Player.Appearance 脱节；
+    // 以当前实际佩戴的道具为准，避免改了旧对象却同步了另一个对象。
+    const target = live ?? item;
+    writeSnapshotKey(item, snap);
+    writeSnapshotKey(target, snap);
+    try { syncItemToServer(target, owner, { beacon }); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
+    if (broadcast) broadcastSnapshot(undefined, target);
     return true;
 }
 
@@ -86,17 +112,23 @@ export function writeOwnSnapshot(item, snap, { broadcast = false, owner = null, 
  */
 export function writeOwnSnapshotLocal(item, snap) {
     if (!item) return false;
-    item.Property ??= {};
-    if (snap) item.Property[TIETIE_PROPERTY_KEY] = serializeSnapshot(snap);
-    else delete item.Property[TIETIE_PROPERTY_KEY];
+    writeSnapshotKey(item, snap);
+    // 预览按 DialogFocusItem 读值，提交时 syncItemToServer 按当前 Appearance 读值；
+    // 两者脱节时同时更新，保证预览与最终同步的是同一份快照。
+    const live = tietieItemOn(typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null);
+    writeSnapshotKey(live, snap);
     return true;
 }
 
 /** 提交本地编辑：同步外观并广播。owner 显式传入，避免退出时取不到当前角色 */
 export function commitOwnSnapshot(item, owner = null) {
     if (!item) return false;
-    try { syncItemToServer(item, owner, { beacon: true }); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
-    broadcastSnapshot(undefined, item);
+    const C = owner ?? (typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null);
+    const live = tietieItemOn(C);
+    const target = live ?? item;
+    copySnapshotKey(item, target);
+    try { syncItemToServer(target, C, { beacon: true }); } catch (e) { Logger.error("[Tietie] 同步道具失败:", e); }
+    broadcastSnapshot(undefined, target);
     return true;
 }
 
@@ -109,13 +141,18 @@ export function announce(text) {
     catch (e) { Logger.warn("[Tietie] 播报失败:", e); }
 }
 
-/** 拿自己身上的本道具（优先对话框当前道具） */
+/** 拿自己身上的本道具（优先仍佩戴在身上的对话框道具） */
 export function ownItem() {
     const focus = typeof DialogFocusItem !== "undefined" ? DialogFocusItem : null;
-    if (focus?.Asset?.Name === TIETIE_ASSET_NAME) return focus;
     const C = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
-    return C?.Appearance?.find(i => i?.Asset?.Name === TIETIE_ASSET_NAME
-        && i.Asset?.Group?.Name === TIETIE_GROUP) ?? null;
+    const live = tietieItemOn(C);
+    // BC R135 的 Appearance 替换/同步会重建 Appearance 数组，DialogFocusItem 可能指向已脱节的旧实例。
+    // 优先使用当前真正佩戴的道具，避免对话框与同步/预览读到不同快照。
+    if (live && (!focus || focus?.Asset?.Name !== TIETIE_ASSET_NAME || !C.Appearance?.includes(focus))) {
+        return live;
+    }
+    if (focus?.Asset?.Name === TIETIE_ASSET_NAME) return focus;
+    return live;
 }
 
 /**
@@ -125,8 +162,7 @@ export function ownItem() {
  */
 export function playerItem() {
     const C = typeof Player !== "undefined" ? Player : null;
-    return C?.Appearance?.find(i => i?.Asset?.Name === TIETIE_ASSET_NAME
-        && i.Asset?.Group?.Name === TIETIE_GROUP) ?? null;
+    return tietieItemOn(C);
 }
 
 /**

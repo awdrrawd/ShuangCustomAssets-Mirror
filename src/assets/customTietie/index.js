@@ -114,6 +114,26 @@ export default function register() {
     globalThis.SCA_TietieDebug = debugTietieRoom;
     globalThis.SCA_TietieLeashDebug = debugTietieLeash;
 
+    // BC R135 会自动给带 Leash 效果的资产补 AllowEffect += "IsLeashed"（见 AssetAdd），
+    // 于是贴贴道具会被 CharacterRefreshLeash 当成 dynamicLeash：往 Property.Effect
+    // 写 IsLeashed/空数组并主动触发 ChatRoomCharacterUpdate，干扰贴贴自身的快照同步。
+    // 贴贴带队只需要 Asset.Effect 含 Leash（ChatRoomCanBeLeashedBy 与 beep 路径都不依赖
+    // AllowEffect 的 IsLeashed），这里在资产加载后摘掉 R135 自动补的那一项，并清掉旧属性。
+    if (typeof ItemPropertiesValidate === "function") {
+        HookManager.hookFunction("ItemPropertiesValidate", 1, (args, next) => {
+            const [properties, asset] = args;
+            if (asset?.Name === TIETIE_ASSET_NAME && properties && typeof properties === "object"
+                && Array.isArray(properties.Effect) && properties.Effect.includes("IsLeashed")) {
+                const cleaned = { ...properties };
+                const effects = cleaned.Effect.filter(effect => effect !== "IsLeashed");
+                if (effects.length) cleaned.Effect = effects;
+                else delete cleaned.Effect;
+                args[0] = cleaned;
+            }
+            return next(args);
+        });
+    }
+
     // 贴贴对话框打开时，屏蔽角色预览区域（面板/退出按钮/左侧菜单之外）的点击。
     // 否则点到胸口等部位会命中外观界面的部位热区，直接退出贴贴设置。
     HookManager.hookFunction("CommonClick", 1000, (args, next) => {
@@ -128,8 +148,9 @@ export default function register() {
     // 摘掉道具即视为退出：移除前清掉快照，重新放上的新道具不会带着旧组回来
     HookManager.hookFunction("InventoryRemove", 0, (args, next) => {
         const [C, group] = args;
-        if (group === TIETIE_GROUP && C) {
-            const item = InventoryGet(C, group);
+        const groups = Array.isArray(group) ? group : [group];
+        if (groups.includes(TIETIE_GROUP) && C) {
+            const item = InventoryGet(C, TIETIE_GROUP);
             if (item?.Asset?.Name === TIETIE_ASSET_NAME && item.Property) {
                 noteTietieRemoved(C, item);
                 delete item.Property[TIETIE_PROPERTY_KEY];
@@ -181,6 +202,10 @@ export default function register() {
         obj.Block = [];
         obj.AllowLock = false;
         obj.AllowTighten = false;
+        if (Array.isArray(obj.AllowEffect)) {
+            const autoIsLeashed = obj.AllowEffect.indexOf("IsLeashed");
+            if (autoIsLeashed >= 0) obj.AllowEffect.splice(autoIsLeashed, 1);
+        }
         if (Array.isArray(obj.Layer)) for (const layer of obj.Layer) layer.HasImage = false;
         if (obj.Wear === undefined) obj.Wear = true;
         if (obj.Enable === undefined) obj.Enable = true;
