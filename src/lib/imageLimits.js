@@ -51,9 +51,10 @@ export function setTextureDownloadsEnabled(enabled) {
  * 静态回退需要把原始字节交给静态管线时（见 imageSeeds.js），Blob 的类型必须正确，
  * 否则部分浏览器会拒绝把它解码成图片，所以这里不丢掉响应头。
  * @param {string} url
+ * @param {{ maxRetries?: number }} [options] - 下载超时后回到队列末尾的重试参数
  * @returns {Promise<{buffer: ArrayBuffer, contentType: string}>}
  */
-export async function fetchImageAsset(url) {
+export async function fetchImageAsset(url, options = {}) {
     const disabled = () => {
         const error = new Error("Texture loading disabled");
         error.name = "AbortError";
@@ -110,7 +111,7 @@ export async function fetchImageAsset(url) {
             clearTimeout(timer);
             controller.abort();
         }
-    });
+    }, options);
 }
 
 /** 只要字节的简化版本（保持旧接口） */

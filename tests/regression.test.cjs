@@ -866,6 +866,82 @@ test('static texture downloads use four download slots and start queued requests
     assert.equal(requests.filter(request => request.src === urls[5]).length, 0);
 });
 
+test('static texture timeouts return to the queue tail and retry three times before failing', () => {
+    const requests = [];
+    const timers = [];
+    class ControlledImage {
+        constructor() { this.listeners = {}; this._src = ''; this.crossOrigin = null; }
+        addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+        set src(value) {
+            this._src = value;
+            if (value) requests.push({ img: this, src: value });
+        }
+        get src() { return this._src; }
+    }
+    const { api } = session({
+        Image: ControlledImage,
+        setTimeout: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer; },
+        clearTimeout: timer => { if (timer) timer.cleared = true; },
+    });
+    api.settings.getSettings().textureDownloadConcurrency = 1;
+    const urlA = 'https://example.com/static-retry-a.png';
+    const urlB = 'https://example.com/static-retry-b.png';
+    const entryA = api.utils.getCorsImage(urlA, null, true);
+    const entryB = api.utils.getCorsImage(urlB, null, true);
+    assert.deepEqual(requests.map(request => request.src), [urlA]);
+    assert.equal(timers.length, 1);
+
+    const oldImage = requests[0].img;
+    timers[0].fn();
+    assert.deepEqual(requests.map(request => request.src), [urlA, urlB],
+        'timed out request rejoins the queue tail instead of retrying first');
+    assert.equal(entryA.loaded, false);
+    assert.equal(entryA.failed, false);
+    assert.notEqual(entryA.img, oldImage, 'retry uses a fresh Image element to ignore late events');
+    // 被中止的旧请求迟到的 error 不能误伤重试。
+    for (const listener of oldImage.listeners.error || []) listener();
+    assert.equal(entryA.failed, false);
+    assert.equal(timers.length, 2);
+
+    timers[1].fn();
+    assert.deepEqual(requests.map(request => request.src), [urlA, urlB, urlA]);
+    assert.equal(timers.length, 3);
+    for (let index = 2; index < 7; index++) {
+        assert.equal(timers.length, index + 1);
+        timers[index].fn();
+    }
+    assert.equal(entryA.failed, true);
+    assert.equal(entryB.failed, false);
+    assert.equal(timers.length, 8, 'each URL gets one initial attempt plus three retries');
+    timers[7].fn();
+    assert.deepEqual(requests.map(request => request.src),
+        [urlA, urlB, urlA, urlB, urlA, urlB, urlA, urlB]);
+    assert.equal(entryA.failed, true);
+    assert.equal(entryB.failed, true);
+    assert.equal(timers.length, 8);
+});
+
+test('static texture non-timeout failures are not retried', async () => {
+    const requests = [];
+    class FailingImage {
+        constructor() { this.listeners = {}; this._src = ''; }
+        addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+        set src(value) {
+            this._src = value;
+            if (value) {
+                requests.push(value);
+                queueMicrotask(() => { for (const fn of this.listeners.error || []) fn(); });
+            }
+        }
+        get src() { return this._src; }
+    }
+    const { api } = session({ Image: FailingImage, setTimeout: () => 0, clearTimeout() {} });
+    const entry = api.utils.getCorsImage('https://example.com/missing.png', null, true);
+    await Promise.resolve();
+    assert.equal(requests.length, 1);
+    assert.equal(entry.failed, true);
+});
+
 test('texture download concurrency defaults to 4 and can be configured from settings', () => {
     const requests = [];
     class ControlledImage {
@@ -1008,9 +1084,10 @@ test('animated fetches are limited to four concurrent requests and use FIFO wait
     assert.equal(maxActive, 4);
 });
 
-test('queued texture fetches do not start their timeout until they own a download slot', async () => {
+test('queued texture fetches time out to the tail with fresh timers and retry at most three times', async () => {
     const timers = [];
     const fetches = [];
+    const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
     const { api } = session({
         setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
         clearTimeout: () => {},
@@ -1026,21 +1103,44 @@ test('queued texture fetches do not start their timeout until they own a downloa
         },
     });
     api.settings.getSettings().textureDownloadConcurrency = 1;
-    const first = api.limits.fetchImageAsset('https://example.com/timeout-1.png');
-    const second = api.limits.fetchImageAsset('https://example.com/timeout-2.png');
-    assert.deepEqual(fetches, ['https://example.com/timeout-1.png']);
-    assert.equal(timers.length, 1, 'queued fetch must not arm a timeout while waiting');
-    assert.equal(timers[0].ms, 60000);
+    const firstUrl = 'https://example.com/timeout-1.png';
+    const secondUrl = 'https://example.com/timeout-2.png';
+    const first = api.limits.fetchImageAsset(firstUrl);
+    const second = api.limits.fetchImageAsset(secondUrl);
     const firstError = assert.rejects(first, error =>
         error.code === 'TEXTURE_DOWNLOAD_TIMEOUT' && /60000ms/.test(error.message));
-    timers[0].fn();
-    await firstError;
-    // The second request starts only after the slot is released, with its own fresh timer.
-    assert.deepEqual(fetches, ['https://example.com/timeout-1.png', 'https://example.com/timeout-2.png']);
-    assert.equal(timers.length, 2);
     const secondError = assert.rejects(second, error => error.code === 'TEXTURE_DOWNLOAD_TIMEOUT');
+    assert.deepEqual(fetches, [firstUrl]);
+    assert.equal(timers.length, 1, 'queued fetch must not arm a timeout while waiting');
+    assert.equal(timers[0].ms, 60000);
+
+    // Timeout returns the task to the queue tail: the second URL starts before the retry.
+    timers[0].fn();
+    await flush();
+    assert.deepEqual(fetches, [firstUrl, secondUrl]);
+    assert.equal(timers.length, 2, 'the next queued request gets its own fresh timeout');
+
     timers[1].fn();
-    await secondError;
+    await flush();
+    assert.deepEqual(fetches, [firstUrl, secondUrl, firstUrl]);
+    assert.equal(timers.length, 3);
+
+    // Keep timing out; each URL gets its initial attempt plus three retries (four tries).
+    for (let index = 2; index < 7; index++) {
+        assert.equal(timers.length, index + 1);
+        timers[index].fn();
+        await flush();
+    }
+    assert.equal(timers.length, 8);
+    assert.deepEqual(fetches, [
+        firstUrl, secondUrl, firstUrl, secondUrl,
+        firstUrl, secondUrl, firstUrl, secondUrl,
+    ]);
+    timers[7].fn();
+    await flush();
+    await Promise.all([firstError, secondError]);
+    assert.equal(timers.length, 8);
+    assert.ok(timers.every(timer => timer.ms === 60000));
 });
 
 test('disabling downloads while a fetch is active classifies it as disabled instead of a timeout', async () => {
@@ -1111,6 +1211,20 @@ test('sniffed bytes are reused by the static pipeline instead of a second downlo
     assert.match(seen[0], /^blob:/);
     // 嗅探已经下载过整份文件，静态管线只用了它的 Blob URL
     assert.equal(fetches.length, 1);
+});
+
+test('animation non-timeout failures are not retried', async () => {
+    let calls = 0;
+    const { api } = session({
+        fetch: async () => {
+            calls++;
+            return { ok: false, status: 404, headers: { get: () => null } };
+        },
+    });
+    const entry = api.images.getAnimatedImage('https://example.com/missing.png', null, true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(calls, 1);
+    assert.equal(entry.error, true);
 });
 
 test('animation timeout is cached instead of re-queued on every render', async () => {
@@ -1248,14 +1362,28 @@ test('download size limit rejects even without a Content-Length header', async (
     await assert.rejects(api.limits.fetchImageBuffer('https://example.com/huge'), /too large/);
 });
 
-test('download timeout aborts stalled body reads', async () => {
-    let timeout;
-    const { api } = session({ setTimeout: fn => { timeout = fn; return 1; },
-        fetch: async (url, { signal }) => ({ ok: true, headers: { get: () => null },
-            body: new ReadableStream({ start(c) { signal.addEventListener('abort', () => c.error(new Error('aborted'))); } }) }) });
+test('download timeout aborts stalled body reads before retrying and rejects after three retries', async () => {
+    const timers = [];
+    let fetchCalls = 0;
+    const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+    const { api } = session({
+        setTimeout: fn => { timers.push(fn); return timers.length; },
+        clearTimeout: () => {},
+        fetch: async (url, { signal }) => {
+            fetchCalls++;
+            return { ok: true, headers: { get: () => null },
+                body: new ReadableStream({ start(c) { signal.addEventListener('abort', () => c.error(new Error('aborted'))); } }) };
+        },
+    });
     const pending = api.limits.fetchImageBuffer('https://example.com/stall');
-    timeout();
-    await assert.rejects(pending, error => error.code === 'TEXTURE_DOWNLOAD_TIMEOUT' && /timed out/.test(error.message));
+    const rejection = assert.rejects(pending, error => error.code === 'TEXTURE_DOWNLOAD_TIMEOUT' && /timed out/.test(error.message));
+    for (let attempt = 0; attempt < 4; attempt++) {
+        assert.equal(timers.length, attempt + 1);
+        timers[attempt]();
+        await flush();
+    }
+    await rejection;
+    assert.equal(fetchCalls, 4, 'initial attempt plus three timeout retries only');
 });
 
 test('both locales contain the same keys and interpolation does not alter user text', () => {

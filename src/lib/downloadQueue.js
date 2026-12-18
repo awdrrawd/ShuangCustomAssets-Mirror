@@ -11,11 +11,25 @@ import { getSettings } from "./settingsStorage.js";
 export const DEFAULT_TEXTURE_DOWNLOAD_CONCURRENCY = 4;
 export const MIN_TEXTURE_DOWNLOAD_CONCURRENCY = 1;
 export const MAX_TEXTURE_DOWNLOAD_CONCURRENCY = 16;
+/** 下载超时后的最大重试次数（回到队列末尾） */
+export const DEFAULT_TEXTURE_DOWNLOAD_RETRIES = 3;
 
 let maxConcurrent = DEFAULT_TEXTURE_DOWNLOAD_CONCURRENCY;
 let activeCount = 0;
-/** @type {DownloadTask[]} */
+/** @type {DownloadTaskHandle[]} */
 const waiting = [];
+
+/**
+ * @typedef {object} DownloadTaskHandle
+ * @property {boolean} active
+ * @property {boolean} finished
+ * @property {number} retries
+ * @property {number} maxRetries
+ * @property {(task: DownloadTaskHandle) => void} onStart
+ * @property {() => boolean} canRetry
+ * @property {() => boolean} retry
+ * @property {() => void} finish
+ */
 
 /** 把设置值规范化为 1–16 的整数，无效值回退默认 4 */
 export function normalizeTextureDownloadConcurrency(value) {
@@ -29,6 +43,13 @@ export function normalizeTextureDownloadConcurrency(value) {
 
 export function getTextureDownloadConcurrency() {
     return maxConcurrent;
+}
+
+function normalizeRetryCount(value) {
+    if (value === undefined || value === null) return DEFAULT_TEXTURE_DOWNLOAD_RETRIES;
+    const num = Number(value);
+    if (!Number.isFinite(num)) return DEFAULT_TEXTURE_DOWNLOAD_RETRIES;
+    return Math.max(0, Math.floor(num));
 }
 
 /** 更新全局并发上限；调大后立刻从等待队列启动更多任务 */
@@ -67,13 +88,39 @@ function pump() {
 /**
  * 申请一个下载单元。获得单元时同步调用 onStart(task)，调用方必须调用
  * task.finish() 释放；若任务仍在等待队列中，finish() 会直接将其移出队列。
- * @param {(task: { finish: () => void }) => void} onStart
+ * 任务超时时可在仍处于 active 状态时调用 task.retry()：释放当前下载单元，
+ * 并把同一个任务放回等待队列末尾，最多重试 maxRetries 次（默认 3 次）。
+ * @param {(task: DownloadTaskHandle) => void} onStart
+ * @param {{ maxRetries?: number }} [options]
  */
-export function enqueueTextureDownload(onStart) {
+export function enqueueTextureDownload(onStart, options = {}) {
+    const maxRetries = normalizeRetryCount(options.maxRetries);
     const task = {
         active: false,
         finished: false,
+        retries: 0,
+        maxRetries,
         onStart,
+        canRetry() {
+            return !task.finished && task.retries < task.maxRetries;
+        },
+        retry() {
+            if (!task.canRetry()) return false;
+            task.retries++;
+            if (task.active) {
+                task.active = false;
+                activeCount--;
+                waiting.push(task);
+                pump();
+            } else {
+                const index = waiting.indexOf(task);
+                if (index >= 0) {
+                    waiting.splice(index, 1);
+                    waiting.push(task);
+                }
+            }
+            return true;
+        },
         finish() {
             if (task.finished) return;
             task.finished = true;
@@ -94,26 +141,41 @@ export function enqueueTextureDownload(onStart) {
 
 /**
  * 把「返回 Promise」的任务接入下载队列；任务完成或失败后自动释放下载单元。
+ * 默认只对超时错误（TEXTURE_DOWNLOAD_TIMEOUT）回调队列重试：释放当前下载单元，
+ * 等其它等待任务排完后再从队列末尾重新获得下载单元；404/解析失败等其它错误不重试。
  * @template T
  * @param {() => Promise<T>} taskFn
+ * @param {{ maxRetries?: number }} [options]
  * @returns {Promise<T>}
  */
-export function runTextureDownload(taskFn) {
+export function runTextureDownload(taskFn, options = {}) {
+    const retryOn = typeof options.retryOn === "function"
+        ? options.retryOn
+        : (error) => error?.code === "TEXTURE_DOWNLOAD_TIMEOUT";
     return new Promise((resolve, reject) => {
         enqueueTextureDownload((started) => {
             let pending;
+            const onFailure = (error) => {
+                if (started.finished) return;
+                if (retryOn(error, started) && started.retry()) return;
+                started.finish();
+                reject(error);
+            };
             try {
                 pending = Promise.resolve(taskFn());
             } catch (error) {
-                started.finish();
-                reject(error);
+                onFailure(error);
                 return;
             }
             pending.then(
-                value => { started.finish(); resolve(value); },
-                error => { started.finish(); reject(error); }
+                value => {
+                    if (started.finished) return;
+                    started.finish();
+                    resolve(value);
+                },
+                onFailure
             );
-        });
+        }, options);
     });
 }
 

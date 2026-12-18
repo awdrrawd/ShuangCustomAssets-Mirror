@@ -9,7 +9,7 @@ import { registerPrunableCache } from "./cacheGC.js";
 import { buildProxyUrl, normalizeProxyMode } from "./corsProxy.mjs";
 import { getSettings } from "./settingsStorage.js";
 import { peekStaticImageSeed, releaseStaticImageSeed } from "./imageSeeds.js";
-import { enqueueTextureDownload, syncTextureDownloadConcurrency } from "./downloadQueue.js";
+import { DEFAULT_TEXTURE_DOWNLOAD_RETRIES, enqueueTextureDownload, syncTextureDownloadConcurrency } from "./downloadQueue.js";
 
 /**
  * 创建虚拟图片路径（用于动态生成的图片）
@@ -163,91 +163,141 @@ export function getCorsImage(url, onReady, playerTexture = false, timeoutMs) {
         entry = { img, loaded: false, failed: false, lastUsed: Date.now(), _waiters: new Set(), playerTexture, _timeout: null, proxied: proxyFirst, fromSeed: Boolean(seedUrl), _cancelDownload: null };
         const limit = timeoutMs ?? getImageTimeoutMs();
         let timer = null;
-        let activeTask = null;
+        let downloadTask = null;
+        let activeProxyUrl = proxyUrl;
         const clearTimer = () => {
             clearTimeout(timer);
             timer = null;
             entry._timeout = null;
         };
         const releaseDownload = () => {
-            if (!activeTask) return;
-            const task = activeTask;
-            activeTask = null;
+            if (!downloadTask) return;
+            const task = downloadTask;
+            downloadTask = null;
             task.finish();
-        };
-        entry._cancelDownload = () => {
-            clearTimer();
-            releaseDownload();
         };
         const notifyWaiters = () => {
             entry._waiters.forEach((fn) => { try { fn(); } catch (err) { Logger.error("[ShuangAssets] 图片就绪回调执行失败", err); } });
             entry._waiters.clear();
         };
+        const finishFailure = () => {
+            if (entry.loaded || entry.failed) return;
+            clearTimer();
+            releaseDownload();
+            entry.loaded = true;
+            entry.failed = true;
+            if (entry.fromSeed) {
+                entry.fromSeed = false;
+                releaseStaticImageSeed(url);
+            }
+            entry.img.src = "";
+            notifyWaiters();
+            Logger.warn(t("utils.failed_to_load_image_the_host_likely_has_no_cors_access_control_a", [url]));
+        };
+        const attachImage = (image) => {
+            // 必须在设置 src 之前设置 crossOrigin
+            image.crossOrigin = "anonymous";
+            image.addEventListener("load", () => {
+                if (entry.loaded || entry.failed || entry.img !== image) return;
+                clearTimer();
+                releaseDownload();
+                entry.loaded = true;
+                // 图片元素已经拿到内容，这份压缩字节不再需要，立刻释放
+                if (entry.fromSeed) {
+                    entry.fromSeed = false;
+                    releaseStaticImageSeed(url);
+                }
+                notifyWaiters();
+            });
+            image.addEventListener("error", () => {
+                if (entry.loaded || entry.failed || entry.img !== image) return;
+                onImageFailure();
+            });
+        };
         const armTimer = () => {
             clearTimer();
-            timer = setTimeout(onFailure, limit);
+            timer = setTimeout(onTimeout, limit);
             entry._timeout = timer;
         };
-        // 直连失败（error 或超时）时，如果设置里填了代理模板就先换代理地址重试一次；
-        // 代理仍失败才判定加载不出来。缓存 key 始终是原网址，代理只影响这次请求。
-        function onFailure() {
-            if (entry.loaded) return;
+        // 只有超时会回到队列末尾重试；404、CORS、大小超限等其它失败不重试。
+        const onTimeout = () => {
+            if (entry.loaded || entry.failed) return;
+            clearTimer();
+            if (!playerTexture || !downloadTask || !downloadTask.canRetry()) {
+                finishFailure();
+                return;
+            }
+            if (entry.fromSeed) {
+                entry.fromSeed = false;
+                releaseStaticImageSeed(url);
+            }
+            // fallback 策略下超时视为直连失败，下一次队列重试改走代理；always 模式一开始就已是代理
+            if (!entry.proxied) {
+                const proxied = activeProxyUrl || proxyUrlFor(url);
+                if (proxied) {
+                    activeProxyUrl = proxied;
+                    entry.proxied = true;
+                }
+            }
+            // 换用新的 <img>：旧请求迟到的 load/error 会因为 entry.img !== oldImg 被忽略。
+            const oldImg = entry.img;
+            const nextImg = new Image();
+            attachImage(nextImg);
+            entry.img = nextImg;
+            oldImg.src = ""; // 中止旧请求
+            const task = downloadTask;
+            if (!task.retry()) {
+                downloadTask = null;
+                task.finish();
+                finishFailure();
+            }
+        };
+        const onImageFailure = () => {
+            if (entry.loaded || entry.failed) return;
             clearTimer();
             if (entry.fromSeed) {
                 // 预存的字节解不出图片（损坏、类型不对）：丢掉，改走正常网络加载
                 entry.fromSeed = false;
                 releaseStaticImageSeed(url);
                 armTimer();
-                img.src = proxyFirst ? proxyUrl : url;
+                entry.img.src = entry.proxied && activeProxyUrl ? activeProxyUrl : url;
                 return;
             }
             if (!entry.proxied && playerTexture) {
-                const proxied = proxyUrl || proxyUrlFor(url);
+                const proxied = activeProxyUrl || proxyUrlFor(url);
                 if (proxied) {
+                    activeProxyUrl = proxied;
                     entry.proxied = true;
                     armTimer();
-                    img.src = proxied; // 换 src 会中止上一笔请求
+                    entry.img.src = proxied; // 换 src 会中止上一笔请求
                     return;
                 }
             }
-            clearTimer();
-            releaseDownload();
-            entry.loaded = true;
-            entry.failed = true;
-            img.src = "";
-            notifyWaiters();
-            Logger.warn(t("utils.failed_to_load_image_the_host_likely_has_no_cors_access_control_a", [url]));
-        }
-        img.addEventListener("load", () => {
-            if (entry.loaded) return;
-            clearTimer();
-            releaseDownload();
-            entry.loaded = true;
-            // 图片元素已经拿到内容，这份压缩字节不再需要，立刻释放
-            if (entry.fromSeed) {
-                entry.fromSeed = false;
-                releaseStaticImageSeed(url);
-            }
-            notifyWaiters();
-        });
-        img.addEventListener("error", onFailure);
-        // 必须在设置 src 之前设置 crossOrigin
-        img.crossOrigin = "anonymous";
+            finishFailure();
+        };
         const startRequest = () => {
             if (entry.loaded || entry.failed) return;
             // 计时从真正获得下载单元、开始发请求时起算，排队等待不应算进超时。
             armTimer();
-            img.src = seedUrl || (proxyFirst ? proxyUrl : url);
+            const requestUrl = entry.fromSeed
+                ? seedUrl
+                : (entry.proxied ? activeProxyUrl : url);
+            entry.img.src = requestUrl;
+        };
+        attachImage(img);
+        entry._cancelDownload = () => {
+            clearTimer();
+            releaseDownload();
         };
         if (playerTexture) {
             // 玩家贴图共用全局下载队列；插件自身固定资源走原路径，避免排在大量贴图后面。
             syncTextureDownloadConcurrency();
             const task = enqueueTextureDownload((startedTask) => {
-                activeTask = startedTask;
+                downloadTask = startedTask;
                 startRequest();
                 if (entry.loaded || entry.failed) releaseDownload();
-            });
-            if (!task.finished && !activeTask) activeTask = task;
+            }, { maxRetries: DEFAULT_TEXTURE_DOWNLOAD_RETRIES });
+            if (!task.finished && !downloadTask) downloadTask = task;
         } else {
             startRequest();
         }

@@ -1315,12 +1315,15 @@ export function drawTextureEditPanel(item, textureIndex, data) {
             // URL 变化时预加载图片（CORS 安全），加载完成后触发一次刷新
             if (urlChanged && isUrlAllowed(newUrl)) {
                 const entry = getCorsImage(newUrl, undefined, true);
-                if (!entry.img.complete) {
+                if (!entry.loaded) {
                     const C = CharacterGetCurrent();
-                    entry.img.addEventListener("load", () => {
+                    // 用 onReady 而不是绑定当前 img 的 load：超时重试会换一个新的 <img>，
+                    // 旧元素上的监听不会再触发。
+                    getCorsImage(newUrl, () => {
+                        if (entry.failed) return;
                         Logger.info(`[ShuangAssets] 图片加载完成: ${newUrl.substring(0, 50)}...`);
                         if (C) CharacterRefresh(C, false, false);
-                    }, { once: true });
+                    }, true);
                 }
             }
 

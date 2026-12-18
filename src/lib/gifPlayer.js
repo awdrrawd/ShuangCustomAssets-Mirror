@@ -33,6 +33,7 @@ import { registerPrunableCache } from "./cacheGC.js";
 import { buildProxyUrl, normalizeProxyMode } from "./corsProxy.mjs";
 import { getSettings } from "./settingsStorage.js";
 import { seedStaticImage } from "./imageSeeds.js";
+import { DEFAULT_TEXTURE_DOWNLOAD_RETRIES } from "./downloadQueue.js";
 
 /** @type {Map<string, GifEntry>} */
 const _gifCache = new Map();
@@ -129,11 +130,13 @@ function fetchImageAssetWithProxy(url) {
     let always = false;
     try { always = normalizeProxyMode(getSettings().proxyMode) === "always"; } catch (_) { /* 读取失败按 fallback 处理 */ }
     if (proxied && always) return fetchImageAsset(proxied);
-    return fetchImageAsset(url).catch((err) => {
+    if (!proxied) return fetchImageAsset(url);
+    // fallback 策略：直连只占初始一次尝试，超时后不再原地重试，直接回队列末尾换代理；
+    // 若走代理仍超时，剩余重试额度为 总重试数 - 1（直连那次已经算一次尝试）。
+    return fetchImageAsset(url, { maxRetries: 0 }).catch((err) => {
         // 超出大小限制是文件本身的问题，走代理不会变小
         if (err?.message === "Image too large") throw err;
-        if (!proxied) throw err;
-        return fetchImageAsset(proxied);
+        return fetchImageAsset(proxied, { maxRetries: Math.max(0, DEFAULT_TEXTURE_DOWNLOAD_RETRIES - 1) });
     });
 }
 
