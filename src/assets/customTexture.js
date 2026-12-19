@@ -34,7 +34,7 @@ import {
     drawRestraintList, handleRestraintListClick,
     drawRestraintEditor, handleRestraintEditorClick
 } from "./restraintPanel.js";
-import { normalizeRestraintProperty, resolveRestraintItem } from "./restraintRules.js";
+import { normalizeRestraintProperty, resolveRestraintItem, applyRestraintActivePose, applyRestraintFacialEffects } from "./restraintRules.js";
 import { renderTexture } from "./render.js";
 
 
@@ -107,6 +107,7 @@ const extended = {
     // 同一句核心警告。Hide 本身有 BC 原生的 ValidationSanitizeAllowedPropertyArray /
     // ValidationSanitizeStringArray 负责校验，不需要也不应该被这份 BaselineProperty 强制要求
     // 「必须存在」。
+    AllowEffect: [...RESTRAINT_EFFECT_NAMES],
     BaselineProperty: {
         Textures: [],          // 贴图数组
         HideEmoticon: false,   // 隐藏表情图标
@@ -134,7 +135,7 @@ const extended = {
             originalFunction();
             const focusItem = DialogFocusItem;
             if (!focusItem) return;
-            const { item } = resolveRestraintItem(focusItem);
+            const { C: restraintC, item } = resolveRestraintItem(focusItem);
 
             if (!item.Property) item.Property = { ...DEFAULT_PROPS };
             if (!item.Property.Textures) item.Property.Textures = [];
@@ -155,8 +156,18 @@ const extended = {
             item.Property.HideOverrides = sanitizeHideOverrides(item.Property.HideOverrides);
             // 根据开关刷新 Hide 数组，确保生效
             updateHideArray(item);
-            // 动作限制：清洗捆法列表并把当前捆法同步到原生 SetPose / AllowActivePose
-            normalizeRestraintProperty(item.Property);
+            // 动作限制：清洗捆法列表并把当前捆法同步到原生 AllowActivePose / Effect
+            const activeRestraint = normalizeRestraintProperty(item.Property);
+            if (activeRestraint && restraintC) {
+                // 打开道具时立即应用已启用的捆法（姿势限制与眼口效果）
+                try {
+                    if (typeof CharacterRefresh === "function") CharacterRefresh(restraintC, false, false);
+                    applyRestraintActivePose(restraintC, activeRestraint);
+                    applyRestraintFacialEffects(restraintC, activeRestraint);
+                } catch (error) {
+                    console.warn("[ShuangAssets] 打开道具时应用动作限制失败", error);
+                }
+            }
 
             // 兼容旧数据：v6 及以前贴图用单一 Scale 字段，v7 拆分为 ScaleX/ScaleY（默认等比锁定，行为不变）
             item.Property.Textures = item.Property.Textures.map(texture => {

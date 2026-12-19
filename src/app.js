@@ -21,6 +21,7 @@ import { setupItemEditBeacon } from "./assets/itemEditBeacon.js";
 import { setupPropertyValidationCompat, setupCraftingPropertyCompat, registerScaPropertyData } from "./assets/propertyValidationCompat.js";
 import { overlayCraftingProperties } from "./assets/serverSync.js";
 import { setupRefreshWidget } from "./assets/refreshWidget.js";
+import { setupRestraintHooks } from "./assets/restraintRules.js";
 
 // 暴露给控制台，方便排查时打开过程日志：ShuangAssets.Logger.debugEnabled = true
 /** @type {any} */ (globalThis).ShuangAssets = { Logger };
@@ -52,6 +53,8 @@ function init() {
             setupItemEditBeacon(HookManager);
             // 注册房间贴图刷新悬浮按钮（只在聊天室显示）
             setupRefreshWidget(HookManager);
+            // 注册动作限制运行期钩子（加载时同步原生效果/表情，刷新时自动落到允许姿势）
+            setupRestraintHooks(HookManager);
             // 注册扩展设置页面（玩家登录后可用）
             HookManager.afterPlayerLogin(() => {
                 initSettings();

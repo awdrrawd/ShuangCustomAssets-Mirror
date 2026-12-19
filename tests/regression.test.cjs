@@ -2102,6 +2102,73 @@ test('locale aliases, Traditional Chinese and localized legacy labels follow lan
     assert.equal(api.i18n.t('settings.backup_export'), '导出备份');
 });
 
+test('restraint runtime hooks apply persisted active state on load and refresh', () => {
+    const hooks = {};
+    const { api, context, player } = session({
+        ServerSend: () => {},
+        ServerPlayerIsInChatRoom: () => true,
+        ChatRoomCharacterExpressionUpdate: () => {},
+    });
+    api.restraintRules.setupRestraintHooks({ hookFunction: (name, _priority, fn) => { hooks[name] = fn; } });
+    assert.equal(typeof hooks.CharacterLoadEffect, 'function');
+    assert.equal(typeof hooks.PoseRefresh, 'function');
+
+    const item = {
+        Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } },
+        Property: {
+            RestraintStates: [{
+                id: 'r1', name: 'Kneel',
+                allowPose: ['Kneel', 'KneelingSpread', 'Spread'],
+                blindLevel: 3, eyeExpression: 'Closed', gagLevel: 4, mouthExpression: 'Tongue',
+            }],
+            ActiveRestraintState: 'r1',
+            // 模拟旧数据或服务端未保存派生字段的状态
+            AllowActivePose: [], Effect: [], SetPose: ['Kneel'],
+        },
+    };
+    player.Appearance = [
+        item,
+        { Asset: { Group: { Name: 'Eyes' } }, Property: { Expression: null } },
+        { Asset: { Group: { Name: 'Eyes2' } }, Property: { Expression: null } },
+        { Asset: { Group: { Name: 'Mouth' } }, Property: { Expression: null } },
+    ];
+    context.DialogFocusItem = item;
+    player.ActivePoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+    player.PoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+
+    let nextCalled = false;
+    const loadResult = hooks.CharacterLoadEffect([player], () => { nextCalled = true; return 'loaded'; });
+    assert.equal(loadResult, 'loaded');
+    assert.equal(nextCalled, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), ['Kneel', 'KneelingSpread', 'Spread']);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindHeavy', 'GagTotal']);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
+    assert.equal(player.Appearance[1].Property.Expression, 'Closed');
+    assert.equal(player.Appearance[2].Property.Expression, 'Closed');
+    assert.equal(player.Appearance[3].Property.Expression, 'TonguePinch');
+
+    const poseResult = hooks.PoseRefresh([player], () => {
+        player.AllowedActivePoseMapping = {
+            BodyLower: ['Kneel', 'KneelingSpread', 'Spread'],
+            BodyFull: [],
+        };
+        player.PoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+        return 'posed';
+    });
+    assert.equal(poseResult, 'posed');
+    assert.deepEqual(JSON.parse(JSON.stringify(player.ActivePoseMapping)), { BodyUpper: 'BaseUpper', BodyLower: 'Kneel' });
+    assert.equal(player.PoseMapping.BodyLower, 'Kneel');
+
+    // 停用后下一次刷新会清除原生字段并恢复原表情
+    item.Property.ActiveRestraintState = '';
+    hooks.CharacterLoadEffect([player], () => {});
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), []);
+    assert.equal(player.Appearance[1].Property.Expression, null);
+    assert.equal(player.Appearance[2].Property.Expression, null);
+    assert.equal(player.Appearance[3].Property.Expression, null);
+});
+
 test('restraint rules sanitize tie states, derive native fields and apply facial effects', () => {
     const { api } = session();
     const rules = api.restraintRules;

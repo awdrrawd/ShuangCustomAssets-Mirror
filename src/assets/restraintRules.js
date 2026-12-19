@@ -228,6 +228,7 @@ export function applyRestraintActivePose(C, state) {
     C.ActivePoseMapping = next;
     if (typeof CharacterRefresh === "function") CharacterRefresh(C, false, false);
     if (typeof CurrentScreen !== "undefined" && CurrentScreen === "ChatRoom"
+        && !(typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom())
         && typeof ServerSend === "function" && typeof C.IsPlayer === "function" && C.IsPlayer()) {
         try {
             ServerSend("ChatRoomCharacterPoseUpdate", { Pose: C.ActivePose });
@@ -248,7 +249,8 @@ function appearanceGroupName(entry) {
  * @returns {{ C: object | null, item: object }}
  */
 export function resolveRestraintItem(item) {
-    const C = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
+    let C = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
+    if (!C && typeof Player !== "undefined" && Player) C = Player;
     if (!item || !C || !Array.isArray(C.Appearance)) return { C, item };
     let live = C.Appearance.includes(item) ? item : null;
     if (!live) {
@@ -301,8 +303,8 @@ function facialTargets(state) {
  * @param {object} C
  * @param {object | null | undefined} state
  */
-export function applyRestraintFacialEffects(C, state) {
-    if (!C || typeof C !== "object") return;
+function syncRestraintFacialExpressions(C, state) {
+    if (!C || typeof C !== "object") return [];
     const targets = facialTargets(state);
     let backup = facialBackups.get(C);
     const changedGroups = [];
@@ -334,14 +336,139 @@ export function applyRestraintFacialEffects(C, state) {
     }
 
     if (backup && Object.keys(backup).length === 0) facialBackups.delete(C);
+    return changedGroups;
+}
+
+/**
+ * 应用捆法的眼部失明/睁闭眼与口部混淆/张嘴闭嘴伸舌效果，并刷新、同步。
+ * 眼部/口部表情修改会记录原值，切换或停用捆法时恢复。
+ * @param {object} C
+ * @param {object | null | undefined} state
+ */
+export function applyRestraintFacialEffects(C, state) {
+    if (!C || typeof C !== "object") return;
+    const changedGroups = syncRestraintFacialExpressions(C, state);
     if (changedGroups.length === 0) return;
 
-    if (typeof CharacterRefresh === "function") CharacterRefresh(C, false, false);
+    if (typeof CharacterRefresh === "function") {
+        // 把表情写回外观数据；非房间（如衣柜）需要 Push 才能保存到账号
+        const push = typeof C.IsPlayer === "function" && C.IsPlayer();
+        CharacterRefresh(C, push, false);
+    }
     if (typeof CurrentScreen !== "undefined" && CurrentScreen === "ChatRoom"
+        && !(typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom())
         && typeof C.IsPlayer === "function" && C.IsPlayer()
         && typeof ChatRoomCharacterExpressionUpdate === "function") {
         for (const groupName of changedGroups) {
             try { ChatRoomCharacterExpressionUpdate(C, groupName); } catch { /* 同步失败不阻断本地显示 */ }
         }
     }
+}
+
+function sameStringArray(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b)) return false;
+    return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function activeStateOfItem(item) {
+    const property = item?.Property;
+    if (!property || typeof property !== "object") return null;
+    const rawStates = Array.isArray(property.RestraintStates) ? property.RestraintStates : [];
+    const activeId = property.ActiveRestraintState;
+    if (!activeId) return null;
+    const raw = rawStates.find(single => single && single.id === activeId);
+    return raw ? sanitizeRestraintState(raw, 0) : null;
+}
+
+/**
+ * 每次角色加载效果前，把当前佩戴的自定义贴图捆法同步到原生 AllowActivePose / Effect，
+ * 并把启用的眼口表情写入外观。这样刷新、重登或切换外观后都会自动生效，不依赖点击事件。
+ * @param {object} C
+ */
+export function ensureRestraintOnCharacter(C) {
+    if (!C || !Array.isArray(C.Appearance)) return;
+    const activeStates = [];
+    for (const item of C.Appearance) {
+        if (item?.Asset?.Name !== ASSET_NAME) continue;
+        const property = item.Property;
+        if (!property || typeof property !== "object") continue;
+
+        const active = activeStateOfItem(item);
+        if (active) activeStates.push(active);
+
+        const allow = active ? [...active.allowPose] : [];
+        const effects = active ? deriveRestraintEffects(active) : [];
+        if (!sameStringArray(property.AllowActivePose, allow)) property.AllowActivePose = allow;
+        if (!sameStringArray(property.Effect, effects)) property.Effect = effects;
+        if (Array.isArray(property.SetPose) && property.SetPose.length > 0) property.SetPose = [];
+    }
+
+    if (typeof C.IsPlayer === "function" && !C.IsPlayer()) return;
+    const facial = { eyeExpression: "", mouthExpression: "" };
+    for (const active of activeStates) {
+        if (!facial.eyeExpression && active.eyeExpression) facial.eyeExpression = active.eyeExpression;
+        if (!facial.mouthExpression && active.mouthExpression) facial.mouthExpression = active.mouthExpression;
+    }
+    syncRestraintFacialExpressions(C, activeStates.length > 0 ? facial : null);
+}
+
+let pendingPoseSync = null;
+
+/**
+ * PoseRefresh 结束后，把当前玩家不在允许范围内的姿势自动切到允许范围内，
+ * 并让本次绘制使用的 C.PoseMapping 与之一致。
+ */
+function applyRestraintPoseAfterRefresh(C) {
+    if (!C || typeof C.IsPlayer !== "function" || !C.IsPlayer()) return;
+    if (!Array.isArray(C.Appearance)) return;
+    let active = null;
+    for (const item of C.Appearance) {
+        if (item?.Asset?.Name !== ASSET_NAME) continue;
+        active = activeStateOfItem(item);
+        if (active) break;
+    }
+    if (!active || active.allowPose.length === 0) return;
+
+    const before = C.ActivePoseMapping && typeof C.ActivePoseMapping === "object" ? { ...C.ActivePoseMapping } : {};
+    const next = computeRestraintActivePose(before, C.AllowedActivePoseMapping || {}, active);
+    if (samePoseMapping(before, next)) return;
+
+    C.ActivePoseMapping = next;
+    C.PoseMapping = { ...next };
+    if (typeof CurrentScreen !== "undefined" && CurrentScreen === "ChatRoom"
+        && !(typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom())
+        && typeof ServerSend === "function" && typeof C.ActivePose !== "undefined") {
+        if (!pendingPoseSync) {
+            pendingPoseSync = setTimeout(() => {
+                pendingPoseSync = null;
+                try { ServerSend("ChatRoomCharacterPoseUpdate", { Pose: C.ActivePose }); } catch { /* 同步失败不阻断本地显示 */ }
+            }, 0);
+        }
+    }
+}
+
+/**
+ * 注册动作限制的运行期钩子：
+ * - CharacterLoadEffect 前：同步原生 AllowActivePose / Effect 与眼口表情
+ * - PoseRefresh 后：当前姿势不在允许范围时自动切到允许姿势
+ * @param {{ hookFunction: Function }} HookManager
+ */
+export function setupRestraintHooks(HookManager) {
+    if (!HookManager || typeof HookManager.hookFunction !== "function") return;
+    const safeWrap = (name, priority, handler) => {
+        try {
+            HookManager.hookFunction(name, priority, handler);
+        } catch (error) {
+            console.warn(`[ShuangAssets] 注册动作限制钩子 ${name} 失败`, error);
+        }
+    };
+    safeWrap("CharacterLoadEffect", 0, (args, next) => {
+        try { ensureRestraintOnCharacter(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制效果应用失败", error); }
+        return next(args);
+    });
+    safeWrap("PoseRefresh", 0, (args, next) => {
+        const result = next(args);
+        try { applyRestraintPoseAfterRefresh(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制姿势应用失败", error); }
+        return result;
+    });
 }
