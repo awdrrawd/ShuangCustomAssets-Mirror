@@ -2039,6 +2039,7 @@ test('action selection page batches poses, expressions and linked conditions int
         'BaseLower', 'LegsClosed', 'Kneel', 'KneelingSpread', 'Spread',
         'Hogtied', 'AllFours'
     ]);
+    assert.equal(poseData.items.find(item => item.atom === 'Yoked').icon, 'Icons/Poses/Yoked.png');
 
     // 原姿势页布局：选择上身 Yoked、下身 Kneel，再用切换按钮进入表情配置页选 Shy
     clickPose('BodyUpper', 1); // Yoked
@@ -2190,5 +2191,39 @@ test('expression buttons keep localized text visible when their game icon is una
     const textWithIcon = fitted.find(args => args[0] === '闭眼');
     assert.ok(textWithIcon);
     assert.equal(textWithIcon[3], api.constants.ACTION_PAGE_BTN_W - 4 - (5 + 28 + 4));
+    assert.ok(textWithIcon[1] > textWithoutIcon[1]);
+});
+
+test('pose action buttons show game icons and keep localized text when an icon is missing', () => {
+    const fitted = [], icons = [];
+    let iconReady = false;
+    const { api, context } = session({
+        DrawButton() {},
+        DrawText() {},
+        DrawTextFit: (...args) => fitted.push(args),
+        DrawImageResize: (...args) => { icons.push(args); return iconReady; },
+        DrawHoverElements: []
+    });
+    context.TranslationLanguage = 'CN';
+    const shared = api.shared.state;
+    shared.actionPageView = 'pose';
+    shared.actionSelectedList = [];
+    shared.tempTextureData = { ActionSettings: {} };
+    api.editor.drawActionSwitchPage();
+    assert.ok(icons.some(args => args[0] === 'Icons/Poses/Yoked.png'));
+    const label = api.constants.POSE_LABELS.Yoked;
+    const yokedLabel = api.i18n.L(label.cn, label.en);
+    const textWithoutIcon = fitted.find(args => args[0] === yokedLabel);
+    assert.ok(textWithoutIcon);
+    assert.equal(textWithoutIcon[3], api.constants.POSE_PAGE_BTN_W - 4);
+
+    iconReady = true;
+    fitted.length = 0;
+    icons.length = 0;
+    api.editor.drawActionSwitchPage();
+    assert.ok(icons.some(args => args[0] === 'Icons/Poses/Yoked.png' && args[3] === 24 && args[4] === 24));
+    const textWithIcon = fitted.find(args => args[0] === yokedLabel);
+    assert.ok(textWithIcon);
+    assert.equal(textWithIcon[3], api.constants.POSE_PAGE_BTN_W - 4 - (5 + 24 + 4));
     assert.ok(textWithIcon[1] > textWithoutIcon[1]);
 });

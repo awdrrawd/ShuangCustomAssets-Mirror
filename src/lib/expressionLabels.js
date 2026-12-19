@@ -115,9 +115,3 @@ export function expressionValueLabel(value, language) {
     const index = LANGUAGE_INDEX[getLanguage(language)] ?? LANGUAGE_INDEX.EN;
     return row[index] || row[LANGUAGE_INDEX.EN];
 }
-
-/** BC 原生表情图标路径：Icons/Expressions/<组>/<值>.png（缺失时由文字兜底） */
-export function expressionIconPath(group, value) {
-    if (!group || !value) return null;
-    return `Icons/Expressions/${encodeURIComponent(group)}/${encodeURIComponent(value)}.png`;
-}
