@@ -16,6 +16,7 @@ import {
     normalizeRestraintProperty,
     applyRestraintActivePose,
     applyRestraintFacialEffects,
+    resolveRestraintItem,
 } from "./restraintRules.js";
 
 const PAGE_SIZE = 6;
@@ -71,7 +72,8 @@ function touchProperty(item) {
 }
 
 function getStates(item) {
-    return sanitizeRestraintStates(item?.Property?.RestraintStates);
+    const { item: target } = resolveRestraintItem(item);
+    return sanitizeRestraintStates(target?.Property?.RestraintStates);
 }
 
 function poseLabel(poseName) {
@@ -127,8 +129,8 @@ function buildStateSummary(restraintState) {
 }
 
 function syncAndRefresh(item, activeState = null, applyPose = false) {
-    syncItemToServer(item);
-    const C = CharacterGetCurrent();
+    const { C, item: target } = resolveRestraintItem(item);
+    syncItemToServer(target);
     if (!C) return;
     // 先刷新 AllowedActivePoseMapping，再立即把当前捆法的姿势/眼部/口部效果应用到角色
     CharacterRefresh(C, false, false);
@@ -144,7 +146,8 @@ function clampRestraintPage(states) {
 }
 
 function activeStateId(item, states) {
-    const id = item?.Property?.ActiveRestraintState;
+    const { item: target } = resolveRestraintItem(item);
+    const id = target?.Property?.ActiveRestraintState;
     return states.some(single => single.id === id) ? id : "";
 }
 
@@ -182,24 +185,26 @@ function askConfirm(message) {
 }
 
 function deleteState(item, index) {
-    const property = touchProperty(item);
-    const states = getStates(item);
+    const { item: target } = resolveRestraintItem(item);
+    const property = touchProperty(target);
+    const states = getStates(target);
     const removed = states[index];
     if (!removed) return;
     states.splice(index, 1);
     property.RestraintStates = states;
     const active = normalizeRestraintProperty(property);
-    syncAndRefresh(item, active, false);
+    syncAndRefresh(target, active, false);
     showStatus(t("restraint.deleted"), "#4CAF50");
 }
 
 function activateState(item, id) {
-    const property = touchProperty(item);
-    const states = getStates(item);
+    const { item: target } = resolveRestraintItem(item);
+    const property = touchProperty(target);
+    const states = getStates(target);
     property.RestraintStates = states;
     property.ActiveRestraintState = id && states.some(single => single.id === id) ? id : "";
     const active = normalizeRestraintProperty(property);
-    syncAndRefresh(item, active, Boolean(active));
+    syncAndRefresh(target, active, Boolean(active));
     if (active) showStatus(t("restraint.activated", [active.name]), "#4CAF50");
     else showStatus(t("restraint.deactivated"), "#FFB74D");
 }
@@ -226,7 +231,8 @@ function saveEditor(item) {
         state.currentView = "restraintList";
         return;
     }
-    const property = touchProperty(item);
+    const { item: target } = resolveRestraintItem(item);
+    const property = touchProperty(target);
     let states = sanitizeRestraintStates(property.RestraintStates);
     const index = state.restraintEditIndex;
     const fallbackName = t("restraint.default_name", [(index >= 0 ? index : states.length) + 1]);
@@ -253,7 +259,7 @@ function saveEditor(item) {
     const active = normalizeRestraintProperty(property);
     const editedIsActive = !!active && state.restraintEditIndex >= 0
         && property.RestraintStates[state.restraintEditIndex]?.id === active.id;
-    syncAndRefresh(item, active, editedIsActive);
+    syncAndRefresh(target, active, editedIsActive);
     state.restraintEditIndex = -1;
     state.restraintDraft = null;
     state.currentView = "restraintList";

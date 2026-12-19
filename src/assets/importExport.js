@@ -8,13 +8,15 @@ import { LAYER_NAMES, MAX_TEXTURE_COUNT, HIDE_CATEGORIES, DEFAULT_PROPS, migrate
 import { state, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
-import { sanitizeRestraintStates, sanitizeActiveRestraintState, normalizeRestraintProperty, applyRestraintActivePose, applyRestraintFacialEffects } from "./restraintRules.js";
+import { sanitizeRestraintStates, sanitizeActiveRestraintState, normalizeRestraintProperty, applyRestraintActivePose, applyRestraintFacialEffects, resolveRestraintItem } from "./restraintRules.js";
 import { Logger } from "@lib/utils.js";
 
 /**
  * 导出配置到剪贴板
  */
 export function exportConfig(item) {
+    const { item: targetItem } = resolveRestraintItem(item);
+    if (targetItem !== item && targetItem.Property) item.Property = targetItem.Property;
     const textures = item.Property?.Textures || [];
     const usedCount = textures.filter(t => t != null).length;
     const overridePriority = (item.Property?.OverridePriority && typeof item.Property.OverridePriority === "object")
@@ -86,6 +88,8 @@ export function importConfig(item, mode) {
     return Promise.resolve().then(() => navigator.clipboard.readText()).then(text => {
         if (DialogFocusItem !== item || CharacterGetCurrent() !== targetCharacter) return;
         try {
+            const { item: liveItem } = resolveRestraintItem(item);
+            if (liveItem !== item && liveItem.Property) item.Property = liveItem.Property;
             const config = JSON.parse(text);
             if (config.type !== "ShuangCustomAssets") {
                 throw new Error(t("validation.invalid_type"));

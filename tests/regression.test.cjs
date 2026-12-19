@@ -2215,11 +2215,17 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     });
     Object.defineProperty(player, 'ActivePose', { get() { return Object.values(this.ActivePoseMapping || {}); } });
     player.ActivePoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+    const liveItem = {
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Property: { Textures: [], RestraintStates: [], ActiveRestraintState: '', SetPose: [], AllowActivePose: [], Effect: [] },
+    };
     player.Appearance = [
+        liveItem,
         { Asset: { Group: { Name: 'Eyes' } }, Property: { Expression: null } },
         { Asset: { Group: { Name: 'Eyes2' } }, Property: { Expression: null } },
         { Asset: { Group: { Name: 'Mouth' } }, Property: { Expression: null } },
     ];
+    // 模拟 BC 重建 Appearance 后 DialogFocusItem 指向旧对象的情况
     item = {
         Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
         Property: { Textures: [], RestraintStates: [], ActiveRestraintState: '', SetPose: [], AllowActivePose: [], Effect: [] },
@@ -2264,14 +2270,15 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), []);
 
     click(1087, 472); // 启用第一行
-    assert.equal(item.Property.ActiveRestraintState, saved.id);
-    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
-    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindNormal', 'GagHeavy']);
-    assert.equal(item.Property.AllowActivePose.includes('BaseLower'), true);
+    assert.equal(item.Property, liveItem.Property, 'stale focus shares the live equipped item property');
+    assert.equal(liveItem.Property.ActiveRestraintState, saved.id);
+    assert.deepEqual(JSON.parse(JSON.stringify(liveItem.Property.SetPose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(liveItem.Property.Effect)), ['BlindNormal', 'GagHeavy']);
+    assert.equal(liveItem.Property.AllowActivePose.includes('BaseLower'), true);
     assert.deepEqual(JSON.parse(JSON.stringify(player.ActivePoseMapping)), { BodyUpper: 'BackBoxTie', BodyLower: 'BaseLower' });
-    assert.equal(player.Appearance[0].Property.Expression, 'Closed');
     assert.equal(player.Appearance[1].Property.Expression, 'Closed');
-    assert.equal(player.Appearance[2].Property.Expression, 'TonguePinch');
+    assert.equal(player.Appearance[2].Property.Expression, 'Closed');
+    assert.equal(player.Appearance[3].Property.Expression, 'TonguePinch');
     const poseUpdates = sentPose.filter(entry => entry.type === 'ChatRoomCharacterPoseUpdate');
     assert.deepEqual(JSON.parse(JSON.stringify(poseUpdates)), [{
         type: 'ChatRoomCharacterPoseUpdate',
@@ -2283,9 +2290,9 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), []);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), []);
-    assert.equal(player.Appearance[0].Property.Expression, null);
     assert.equal(player.Appearance[1].Property.Expression, null);
     assert.equal(player.Appearance[2].Property.Expression, null);
+    assert.equal(player.Appearance[3].Property.Expression, null);
 });
 
 test('all tutorial pages render the current locale, including after a language switch', () => {

@@ -355,6 +355,12 @@ export default function register(AssetManager) {
                 // 允许上锁和松紧度（SDK 可能不透传，在此确保）
                 assetObj.AllowLock = true;
                 assetObj.AllowTighten = true;
+                // SDK 的 addAssetWithConfig 不传递 AllowEffect；不补上的话
+                // ItemPropertiesValidate 会按空 AllowEffect 把失明/混淆 Effect 丢掉
+                assetObj.AllowEffect = Array.from(new Set([
+                    ...(Array.isArray(assetObj.AllowEffect) ? assetObj.AllowEffect : []),
+                    ...RESTRAINT_EFFECT_NAMES,
+                ]));
                 // 确保道具可用于制作系统（CraftingAssetsPopulate 会过滤 Wear/Enable）
                 if (assetObj.Wear === undefined) assetObj.Wear = true;
                 if (assetObj.Enable === undefined) assetObj.Enable = true;

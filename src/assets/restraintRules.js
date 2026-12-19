@@ -15,6 +15,7 @@ import {
     RESTRAINT_MOUTH_EXPRESSIONS,
     RESTRAINT_BLIND_EFFECT_BY_LEVEL,
     RESTRAINT_GAG_EFFECT_BY_LEVEL,
+    ASSET_NAME,
 } from "./constants.js";
 
 const MAX_NAME_LENGTH = 40;
@@ -240,6 +241,32 @@ function appearanceGroupName(entry) {
     return typeof group === "string" ? group : group?.Name;
 }
 
+/**
+ * BC 可能重建 Appearance，使 DialogFocusItem 脱离真正佩戴的道具。
+ * 找到当前角色身上的同款道具，并让两者共享 Property，避免只改了脱节的旧对象。
+ * @param {object} item
+ * @returns {{ C: object | null, item: object }}
+ */
+export function resolveRestraintItem(item) {
+    const C = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
+    if (!item || !C || !Array.isArray(C.Appearance)) return { C, item };
+    let live = C.Appearance.includes(item) ? item : null;
+    if (!live) {
+        const assetName = item.Asset?.Name ?? ASSET_NAME;
+        const groupName = appearanceGroupName(item);
+        live = C.Appearance.find(entry => {
+            if (entry?.Asset?.Name !== assetName) return false;
+            const entryGroup = appearanceGroupName(entry);
+            return !groupName || !entryGroup || entryGroup === groupName;
+        }) ?? null;
+    }
+    if (live && live !== item) {
+        if (live.Property && item.Property !== live.Property) item.Property = live.Property;
+        else if (!live.Property && item.Property) live.Property = item.Property;
+    }
+    return { C, item: live ?? item };
+}
+
 function findAppearanceItem(C, groupName) {
     if (!C || !Array.isArray(C.Appearance)) return null;
     return C.Appearance.find(entry => appearanceGroupName(entry) === groupName) ?? null;
@@ -251,15 +278,11 @@ function currentExpression(item) {
 
 function setFacialExpression(C, groupName, expression) {
     const item = findAppearanceItem(C, groupName);
-    if (!item) return;
-    if (currentExpression(item) === expression) return;
-    if (typeof CharacterSetFacialExpression === "function") {
-        // Eyes / Eyes2 单独设置，避免 CharacterSetFacialExpression("Eyes") 同时覆盖左右眼
-        CharacterSetFacialExpression(C, groupName === "Eyes" ? "Eyes1" : groupName, expression);
-        return;
-    }
+    if (!item) return false;
+    if (currentExpression(item) === expression) return false;
     if (!item.Property) item.Property = {};
     item.Property.Expression = expression;
+    return true;
 }
 
 function facialTargets(state) {
@@ -282,6 +305,7 @@ export function applyRestraintFacialEffects(C, state) {
     if (!C || typeof C !== "object") return;
     const targets = facialTargets(state);
     let backup = facialBackups.get(C);
+    const changedGroups = [];
 
     for (const groupName of [...EYE_GROUPS, MOUTH_GROUP]) {
         const item = findAppearanceItem(C, groupName);
@@ -292,7 +316,9 @@ export function applyRestraintFacialEffects(C, state) {
         if (target === undefined) {
             const entry = backup?.[groupName];
             if (entry) {
-                if (current === entry.applied) setFacialExpression(C, groupName, entry.original);
+                if (current === entry.applied && setFacialExpression(C, groupName, entry.original)) {
+                    changedGroups.push(groupName);
+                }
                 delete backup[groupName];
             }
             continue;
@@ -304,8 +330,18 @@ export function applyRestraintFacialEffects(C, state) {
         }
         if (!backup[groupName]) backup[groupName] = { original: current, applied: current };
         backup[groupName].applied = target;
-        if (current !== target) setFacialExpression(C, groupName, target);
+        if (setFacialExpression(C, groupName, target)) changedGroups.push(groupName);
     }
 
     if (backup && Object.keys(backup).length === 0) facialBackups.delete(C);
+    if (changedGroups.length === 0) return;
+
+    if (typeof CharacterRefresh === "function") CharacterRefresh(C, false, false);
+    if (typeof CurrentScreen !== "undefined" && CurrentScreen === "ChatRoom"
+        && typeof C.IsPlayer === "function" && C.IsPlayer()
+        && typeof ChatRoomCharacterExpressionUpdate === "function") {
+        for (const groupName of changedGroups) {
+            try { ChatRoomCharacterExpressionUpdate(C, groupName); } catch { /* 同步失败不阻断本地显示 */ }
+        }
+    }
 }
