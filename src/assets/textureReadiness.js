@@ -10,7 +10,7 @@ import { sanitizeRenderParams } from "./textureValidation.js";
 import { getCorsImage } from "@lib/utils.js";
 import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
 import { getAnimatedImage } from "@lib/gifPlayer.js";
-import { isUrlAllowed, getAnimatedImageEnabled } from "./settings.js";
+import { isUrlAllowed, getAnimatedImageEnabled, isCharacterTextureLoadAllowed } from "./settings.js";
 
 /**
  * 解析当前姿势下的有效渲染参数
@@ -130,11 +130,16 @@ export function allTexturesReadyForHide(item, character) {
     if (!Array.isArray(textures)) return true;
 
     const blockedPlayers = getBlockedPlayers();
+    const loadAllowed = isCharacterTextureLoadAllowed(character);
     for (const texture of textures.slice(0, MAX_TEXTURE_COUNT)) {
         if (!texture) continue;
-        const status = getTextureStatus(texture, character.DrawPose);
+        const params = resolvePoseParams(texture, character.DrawPose);
         // 本来就不显示的贴图（未配置 URL、玩家手动隐藏）不参与保护：它们没有可等待的内容
-        if (status === "none") continue;
+        if (!params.TextureURL || params.Visible === false) continue;
+        // 范围外玩家不会加载贴图：不调用 getTextureStatus（避免把贴图塞进下载队列），
+        // 直接保留原服装，避免衣服被隐藏却什么都没画出来
+        if (!loadAllowed) return false;
+        const status = getTextureStatus(texture, character.DrawPose);
         // 被屏蔽的贴图同样不会显示：与加载失败一样保留原服装，避免衣服被隐藏却什么都没画出来
         if (isTextureBlocked(texture, character, blockedPlayers)) return false;
         if (status !== "ready") return false;

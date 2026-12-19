@@ -12,7 +12,7 @@ import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
 import { getAnimatedImage, getGifFrameState, resolveAnimatedFrame, STREAM_RETRY_MS } from "@lib/gifPlayer.js";
 import { notifyGifFrame } from "@lib/gifAnimationLoop.js";
 import { queueOneShotRefresh, queueLayerRefresh, queueDelayedRefresh, getTextureRenderEpoch } from "@lib/refreshScheduler.js";
-import { isUrlAllowed, isDomainInWhitelist, getDomainWarningEnabled, getAnimatedImageEnabled, getImageLoadingEnabled } from "./settings.js";
+import { isUrlAllowed, isDomainInWhitelist, getDomainWarningEnabled, getAnimatedImageEnabled, getImageLoadingEnabled, isCharacterTextureLoadAllowed } from "./settings.js";
 
 // 列表预览等既有调用方仍从 render 取用；实际实现已移到 textureReadiness，避免重复逻辑
 export { resolvePoseParams } from "./textureReadiness.js";
@@ -50,6 +50,8 @@ export function renderTexture(data, originalFunction, drawData) {
 
     if (layerIndex === -1) return;
     if (!getImageLoadingEnabled()) return;
+    // 加载范围外玩家的贴图直接跳过：不调用动图/静态图片缓存，也不进入下载队列
+    if (!isCharacterTextureLoadAllowed(C)) return;
 
     const textures = item?.Property?.Textures;
     if (!textures || layerIndex >= textures.length) return;

@@ -457,5 +457,14 @@ export default {
     "customTietie.kick": "Исключить",
     "customTietie.manage_empty": "Нет участников вне комнаты",
     "customTietie.err_present": "Этот участник всё ещё в комнате",
-    "customTietie.announce_kick": "{0} исключил(а) {1} из группы обнимашек"
+    "customTietie.announce_kick": "{0} исключил(а) {1} из группы обнимашек",
+    "settings.player_load_scope": "Область загрузки текстур",
+    "settings.player_load_scope_help": "Загружать пользовательские текстуры только игроков из выбранной области; текстуры остальных игроков не попадают в очередь загрузки. Друзья и выше включают владельцев и возлюбленных; белый список и выше также включает игроков из белого списка.",
+    "settings.player_load_scope_none": "Не загружать",
+    "settings.player_load_scope_self": "Только себя",
+    "settings.player_load_scope_friends": "Друзья и выше",
+    "settings.player_load_scope_whitelist": "Белый список и выше",
+    "settings.player_load_scope_all": "Все",
+    "refreshWidget.player_scope": "Область загрузки",
+    "refreshWidget.skipped": "Вне области (не загружено)"
 };

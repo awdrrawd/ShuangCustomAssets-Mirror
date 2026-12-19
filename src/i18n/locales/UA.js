@@ -457,5 +457,14 @@ export default {
     "customTietie.kick": "Виключити",
     "customTietie.manage_empty": "Немає учасників поза кімнатою",
     "customTietie.err_present": "Цей учасник ще в кімнаті",
-    "customTietie.announce_kick": "{0} виключив(ла) {1} з групи обіймів"
+    "customTietie.announce_kick": "{0} виключив(ла) {1} з групи обіймів",
+    "settings.player_load_scope": "Область завантаження текстур",
+    "settings.player_load_scope_help": "Завантажувати власні текстури лише гравців із вибраної області; текстури інших гравців не потрапляють до черги завантаження. Друзі й вище включають власників і коханих; білий список і вище також включає гравців із білого списку.",
+    "settings.player_load_scope_none": "Не завантажувати",
+    "settings.player_load_scope_self": "Лише себе",
+    "settings.player_load_scope_friends": "Друзі й вище",
+    "settings.player_load_scope_whitelist": "Білий список і вище",
+    "settings.player_load_scope_all": "Усі",
+    "refreshWidget.player_scope": "Область завантаження",
+    "refreshWidget.skipped": "Поза областю (не завантажено)"
 };

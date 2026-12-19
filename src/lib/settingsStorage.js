@@ -31,6 +31,8 @@ const DEFAULTS = {
     pluginEnabled: true,
     imagesEnabled: true,
     refreshWidgetEnabled: true,
+    // 自定义贴图加载范围：all / whitelist / friends / self / none（见 lib/playerLoadScope.mjs）
+    playerLoadScope: "all",
     tietieHaloEnabled: true,
     tietieBodyClickEnabled: true,
     tietieGlobalHighlightEnabled: false,

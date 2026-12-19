@@ -457,5 +457,14 @@ export default {
     "customTietie.kick": "Entfernen",
     "customTietie.manage_empty": "Keine Mitglieder außerhalb des Raums",
     "customTietie.err_present": "Dieses Mitglied ist noch im Raum",
-    "customTietie.announce_kick": "{0} hat {1} aus der Kuschel-Gruppe entfernt"
+    "customTietie.announce_kick": "{0} hat {1} aus der Kuschel-Gruppe entfernt",
+    "settings.player_load_scope": "Textur-Ladeumfang",
+    "settings.player_load_scope_help": "Nur eigene Texturen von Spielern im gewählten Umfang laden; Texturen anderer Spieler gelangen nie in die Download-Warteschlange. Freunde und höher schließt Besitzer und Liebhaber ein; Whitelist und höher zusätzlich Spieler auf der Whitelist.",
+    "settings.player_load_scope_none": "Keine",
+    "settings.player_load_scope_self": "Nur ich",
+    "settings.player_load_scope_friends": "Freunde und höher",
+    "settings.player_load_scope_whitelist": "Whitelist und höher",
+    "settings.player_load_scope_all": "Alle",
+    "refreshWidget.player_scope": "Ladeumfang",
+    "refreshWidget.skipped": "Außerhalb des Umfangs (nicht geladen)"
 };

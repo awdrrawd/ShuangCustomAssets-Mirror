@@ -457,5 +457,14 @@ export default {
     "customTietie.kick": "Kick",
     "customTietie.manage_empty": "No members outside the room",
     "customTietie.err_present": "That member is still in the room",
-    "customTietie.announce_kick": "{0} kicked {1} from the cuddle group"
+    "customTietie.announce_kick": "{0} kicked {1} from the cuddle group",
+    "settings.player_load_scope": "Texture load scope",
+    "settings.player_load_scope_help": "Only load custom textures for players within the selected scope; textures from other players never enter the download queue. Friends and above includes owners and lovers; whitelist and above also includes whitelisted players.",
+    "settings.player_load_scope_none": "None",
+    "settings.player_load_scope_self": "Self only",
+    "settings.player_load_scope_friends": "Friends and above",
+    "settings.player_load_scope_whitelist": "Whitelist and above",
+    "settings.player_load_scope_all": "All",
+    "refreshWidget.player_scope": "Load scope",
+    "refreshWidget.skipped": "Out of scope (not loaded)"
 };

@@ -284,6 +284,51 @@ test('refresh widget preference defaults on and follows the saved setting', () =
     assert.equal(api.settings.getRefreshWidgetEnabled(), false);
 });
 
+test('player load scope skips out-of-scope textures before they enter the download queue', () => {
+    let fetched = 0;
+    const { api, player } = session({ fetch: () => { fetched++; throw Error('unexpected request'); } });
+    api.settings.getSettings().urlLoadMode = 'unrestricted';
+    player.FriendList = [8];
+    player.WhiteList = [10];
+    const character = memberNumber => ({ MemberNumber: memberNumber, DrawPose: [] });
+    const makeItem = () => {
+        const target = item([{ ...texture(), ScaleX: 100, ScaleY: 100 }]);
+        target.Property.HideHead = true;
+        target.Property.HideOnlyWhenReady = true;
+        return target;
+    };
+
+    assert.equal(api.settings.getPlayerLoadMode(), 'all');
+    assert.equal(api.settings.isCharacterTextureLoadAllowed(character(9)), true);
+
+    assert.equal(api.settings.setPlayerLoadMode('friends'), 'friends');
+    assert.equal(api.settings.getSettings().playerLoadScope, 'friends');
+    assert.equal(api.settings.isCharacterTextureLoadAllowed(player), true);
+    assert.equal(api.settings.isCharacterTextureLoadAllowed(character(8)), true);
+    assert.equal(api.settings.isCharacterTextureLoadAllowed(character(9)), false);
+    assert.equal(api.settings.isCharacterTextureLoadAllowed(character(10)), false);
+
+    // 范围外玩家：渲染直接跳过、异常保护也不触发缓存查询，贴图不进入下载队列
+    const strangerItem = makeItem();
+    api.renderer.renderTexture({}, () => {}, { C: character(9), CA: strangerItem, L: 'Layer1' });
+    assert.equal(fetched, 0);
+    const queueStats = api.downloadQueue.getTextureDownloadQueueStats();
+    assert.equal(queueStats.active, 0);
+    assert.equal(queueStats.waiting, 0);
+    assert.equal(strangerItem.Property.Hide, undefined);
+
+    assert.equal(api.settings.setPlayerLoadMode('whitelist'), 'whitelist');
+    assert.equal(api.settings.isCharacterTextureLoadAllowed(character(8)), true);
+    assert.equal(api.settings.isCharacterTextureLoadAllowed(character(10)), true);
+    assert.equal(api.settings.isCharacterTextureLoadAllowed(character(9)), false);
+
+    assert.equal(api.settings.setPlayerLoadMode('none'), 'none');
+    assert.equal(api.settings.isCharacterTextureLoadAllowed(player), false);
+    assert.equal(api.settings.isCharacterTextureLoadAllowed(character(8)), false);
+    assert.equal(api.settings.setPlayerLoadMode('bogus'), 'all');
+    assert.equal(api.settings.getSettings().playerLoadScope, 'all');
+});
+
 test('crafting page writes plugin properties back into the craft slot', () => {
     const slot = { ItemProperty: { TypeRecord: {} } };
     const compressed = [];

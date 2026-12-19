@@ -13,6 +13,7 @@ import {
 } from "../lib/downloadQueue.js";
 import { resetFailedAnimatedImages } from "../lib/gifPlayer.js";
 import { normalizeProxyTemplate, proxyTemplateError, normalizeProxyMode } from "../lib/corsProxy.mjs";
+import { normalizePlayerLoadMode, isCharacterInLoadScope, PLAYER_LOAD_MODES } from "../lib/playerLoadScope.mjs";
 import { BADGE_ICON_URL, ASSET_NAME, MAX_TEXTURE_COUNT, SUPPORT_DISCORD_URL, DEV_MEMBERS } from "./constants.js";
 import ModInfo from "../modInfo.js";
 import { isScaUser } from "../lib/modTag.js";
@@ -51,6 +52,25 @@ export function getImageLoadingEnabled() { return getPluginEnabled() && getSetti
 /** 设置页开关与面板「隐藏」按钮共用；事件通知悬浮球立即响应 */
 export const REFRESH_WIDGET_EVENT = "SCA_refresh_widget_changed";
 export function getRefreshWidgetEnabled() { return getSettings().refreshWidgetEnabled !== false; }
+
+/** 贴图加载范围设置与悬浮球下拉框共用；切换后重新渲染房间并让悬浮球同步 */
+export const PLAYER_LOAD_SCOPE_EVENT = "SCA_player_load_scope_changed";
+export function getPlayerLoadMode() { return normalizePlayerLoadMode(getSettings().playerLoadScope); }
+export function isCharacterTextureLoadAllowed(character) {
+    return isCharacterInLoadScope(getPlayerLoadMode(), character, typeof Player !== "undefined" ? Player : null);
+}
+export function setPlayerLoadMode(mode) {
+    const next = normalizePlayerLoadMode(mode);
+    const s = getSettings();
+    if (normalizePlayerLoadMode(s.playerLoadScope) === next) return next;
+    s.playerLoadScope = next;
+    saveSettings();
+    _refreshRoomCharacters();
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+        window.dispatchEvent(new CustomEvent(PLAYER_LOAD_SCOPE_EVENT, { detail: next }));
+    }
+    return next;
+}
 
 export function setupSettingsHooks(hooks) {
     // AssetManager's source validator writes the shared params.fromModUser field,
@@ -435,6 +455,10 @@ function craftCountRow(label) {
 
 function _renderMainPage() {
     const s = getSettings();
+    const playerLoadScope = getPlayerLoadMode();
+    const playerLoadScopeButtons = PLAYER_LOAD_MODES
+        .map(mode => `<button class="sca-btn ${playerLoadScope === mode ? 'primary' : ''}" aria-pressed="${playerLoadScope === mode}" onclick="ShuangSettings.setPlayerLoadScope('${mode}')">${t('settings.player_load_scope_' + mode)}</button>`)
+        .join('');
     const proxyError = proxyTemplateError(s.corsProxyTemplate || "");
     const proxyMode = normalizeProxyMode(s.proxyMode);
     const proxyReady = Boolean(s.corsProxyTemplate) && !proxyError;
@@ -446,7 +470,7 @@ function _renderMainPage() {
         <nav class="sca-tabs">${sections.map(([id, label]) => `<button class="sca-btn" onclick="ShuangSettings.jump('${id}')">${t(label)}</button>`).join('')}<span data-sca-craft-count title="${t('settings.custom_texture_count_help')}" style="display:block;align-self:center;width:200px;flex:0 0 200px;padding:8px 10px;border:1px solid var(--sca-btn-border);border-radius:6px;background:var(--sca-card-bg);white-space:nowrap"></span></nav>
         <div data-sca-scroll style="overflow-y:auto;min-height:0;flex:1;padding-right:12px">
         ${section('main', 'settings.main_controls', settingsToggle('pluginEnabled', 'settings.plugin_enabled', 'settings.plugin_help'))}
-        ${section('display', 'settings.display_management', settingsToggle('imagesEnabled', 'settings.images_enabled', 'settings.images_help') + settingsToggle('refreshWidgetEnabled', 'settings.refresh_widget_enabled', 'settings.refresh_widget_help') + nav('modeSelect', 'settings.load_mode_settings', t(s.urlLoadMode === 'whitelist' ? 'settings.whitelist' : 'settings.unrestricted')) + nav('whitelist', 'settings.domain_whitelist', t('settings.domains', [s.allowedDomains?.length || 0])) + nav('blocked', 'settings.blocked_players', t('settings.players', [s.blockedPlayers?.length || 0])))}
+        ${section('display', 'settings.display_management', settingsToggle('imagesEnabled', 'settings.images_enabled', 'settings.images_help') + settingRow('settings.player_load_scope', `<div class="sca-row">${playerLoadScopeButtons}</div>`, 'settings.player_load_scope_help') + settingsToggle('refreshWidgetEnabled', 'settings.refresh_widget_enabled', 'settings.refresh_widget_help') + nav('modeSelect', 'settings.load_mode_settings', t(s.urlLoadMode === 'whitelist' ? 'settings.whitelist' : 'settings.unrestricted')) + nav('whitelist', 'settings.domain_whitelist', t('settings.domains', [s.allowedDomains?.length || 0])) + nav('blocked', 'settings.blocked_players', t('settings.players', [s.blockedPlayers?.length || 0])))}
         ${section('tietie', 'settings.tietie_section', settingsToggle('tietieHaloEnabled', 'settings.tietie_halo', 'settings.tietie_halo_help') + nav('haloStyle', 'settings.tietie_halo_style', t('settings.tietie_halo_style_open')) + settingsToggle('tietieBodyClickEnabled', 'settings.tietie_body_click', 'settings.tietie_body_click_help') + settingsToggle('tietieGlobalHighlightEnabled', 'settings.tietie_global_highlight', 'settings.tietie_global_highlight_help'))}
         ${section('images', 'settings.image_options',
             settingsToggle('domainWarningEnabled', 'settings.untrusted_domain_warning')
@@ -866,6 +890,14 @@ window.ShuangSettings = {
             window.dispatchEvent(new CustomEvent(REFRESH_WIDGET_EVENT));
         }
         _refreshRoomCharacters();
+        const scroll = document.querySelector('[data-sca-scroll]')?.scrollTop || 0;
+        _renderCurrentPage();
+        const body = document.querySelector('[data-sca-scroll]');
+        if (body) body.scrollTop = scroll;
+    },
+
+    setPlayerLoadScope: (mode) => {
+        setPlayerLoadMode(mode);
         const scroll = document.querySelector('[data-sca-scroll]')?.scrollTop || 0;
         _renderCurrentPage();
         const body = document.querySelector('[data-sca-scroll]');

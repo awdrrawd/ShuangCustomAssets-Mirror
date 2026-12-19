@@ -457,5 +457,14 @@ export default {
     "customTietie.kick": "踢出",
     "customTietie.manage_empty": "沒有不在房間內的成員",
     "customTietie.err_present": "該成員還在房間內，不能踢出",
-    "customTietie.announce_kick": "{0} 把 {1} 移出了貼貼組"
+    "customTietie.announce_kick": "{0} 把 {1} 移出了貼貼組",
+    "settings.player_load_scope": "貼圖載入範圍",
+    "settings.player_load_scope_help": "只載入指定範圍內玩家的自訂貼圖；範圍外玩家的貼圖不會進入下載佇列。好友及以上包含主人與戀人，白名單及以上再包含白名單。",
+    "settings.player_load_scope_none": "不載入",
+    "settings.player_load_scope_self": "僅自己",
+    "settings.player_load_scope_friends": "僅好友及以上",
+    "settings.player_load_scope_whitelist": "僅白名單及以上",
+    "settings.player_load_scope_all": "全部",
+    "refreshWidget.player_scope": "載入範圍",
+    "refreshWidget.skipped": "範圍外未載入"
 };

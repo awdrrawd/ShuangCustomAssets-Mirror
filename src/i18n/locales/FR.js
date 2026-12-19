@@ -457,5 +457,14 @@ export default {
     "customTietie.kick": "Exclure",
     "customTietie.manage_empty": "Aucun membre absent",
     "customTietie.err_present": "Ce membre est encore dans la pièce",
-    "customTietie.announce_kick": "{0} a exclu {1} du groupe câlin"
+    "customTietie.announce_kick": "{0} a exclu {1} du groupe câlin",
+    "settings.player_load_scope": "Portée de chargement des textures",
+    "settings.player_load_scope_help": "Ne charger que les textures personnalisées des joueurs de la portée choisie ; celles des autres joueurs n'entrent jamais dans la file de téléchargement. Amis et plus inclut les propriétaires et amoureux ; liste blanche et plus inclut aussi les joueurs en liste blanche.",
+    "settings.player_load_scope_none": "Aucun",
+    "settings.player_load_scope_self": "Moi uniquement",
+    "settings.player_load_scope_friends": "Amis et plus",
+    "settings.player_load_scope_whitelist": "Liste blanche et plus",
+    "settings.player_load_scope_all": "Tous",
+    "refreshWidget.player_scope": "Portée",
+    "refreshWidget.skipped": "Hors portée (non chargé)"
 };

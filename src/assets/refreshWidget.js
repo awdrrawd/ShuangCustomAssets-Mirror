@@ -22,7 +22,19 @@ import {
     isTextureBlocked,
     getBlockedPlayers
 } from "./textureReadiness.js";
-import { isUrlAllowed, getImageLoadingEnabled, getRefreshWidgetEnabled, getSettings, saveSettings, REFRESH_WIDGET_EVENT } from "./settings.js";
+import {
+    isUrlAllowed,
+    getImageLoadingEnabled,
+    getRefreshWidgetEnabled,
+    getSettings,
+    saveSettings,
+    REFRESH_WIDGET_EVENT,
+    getPlayerLoadMode,
+    setPlayerLoadMode,
+    isCharacterTextureLoadAllowed,
+    PLAYER_LOAD_SCOPE_EVENT
+} from "./settings.js";
+import { PLAYER_LOAD_MODES, normalizePlayerLoadMode } from "../lib/playerLoadScope.mjs";
 import { queueOneShotRefresh, invalidateTextureRenderCache } from "@lib/refreshScheduler.js";
 import { resetCutout } from "@lib/backgroundRemoval.js";
 
@@ -48,7 +60,8 @@ const STATUS_LABEL_KEYS = {
     hidden: "refreshWidget.hidden",
     blocked: "refreshWidget.blocked",
     untrusted: "refreshWidget.untrusted",
-    disabled: "refreshWidget.disabled"
+    disabled: "refreshWidget.disabled",
+    skipped: "refreshWidget.skipped"
 };
 
 // === 纯函数（可单测） ===
@@ -81,7 +94,7 @@ export function isRetryableState(state) {
 }
 
 /** 同一网址在多处使用时，按最需要处理的状态展示 */
-const GROUP_STATE_PRIORITY = ["failed", "loading", "ready", "untrusted", "disabled", "hidden", "blocked"];
+const GROUP_STATE_PRIORITY = ["failed", "loading", "ready", "untrusted", "disabled", "hidden", "blocked", "skipped"];
 
 function groupStateRank(state) {
     const rank = GROUP_STATE_PRIORITY.indexOf(state);
@@ -119,6 +132,7 @@ let listEl = null;
 let summaryEl = null;
 let retryAllBtn = null;
 let hideBtn = null;
+let scopeSelect = null;
 let layout = null;
 let panelOpen = false;
 let entries = [];
@@ -257,6 +271,14 @@ function injectStyle() {
 #${ROOT_ID} .sca-rw-state-blocked { background:rgba(255,255,255,.08); color:#a7aeb8; }
 #${ROOT_ID} .sca-rw-state-disabled { background:rgba(255,255,255,.08); color:#a7aeb8; }
 #${ROOT_ID} .sca-rw-state-untrusted { background:rgba(230,81,0,.2); color:#ffab73; }
+#${ROOT_ID} .sca-rw-state-skipped { background:rgba(255,255,255,.08); color:#a7aeb8; }
+#${ROOT_ID} .sca-rw-scope-row { display:flex; align-items:center; gap:8px; padding:6px 12px; border-bottom:1px solid rgba(255,255,255,.07); }
+#${ROOT_ID} .sca-rw-scope-label { flex-shrink:0; font-size:11px; color:#9aa1ab; }
+#${ROOT_ID} .sca-rw-scope-select {
+    flex:1; min-width:0; padding:3px 6px; border-radius:5px; border:1px solid rgba(255,255,255,.22);
+    background:rgba(255,255,255,.08); color:#eef0f4; font-size:12px; cursor:pointer;
+}
+#${ROOT_ID} .sca-rw-scope-select option { background:#1c1e23; color:#eef0f4; }
 #${ROOT_ID} .sca-rw-url { margin-top:1px; font-size:10px; color:#8d95a1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #${ROOT_ID} .sca-rw-refresh {
     width:24px; height:24px; padding:3px; border-radius:5px; border:1px solid transparent;
@@ -311,9 +333,24 @@ function buildDom() {
     hideBtn.addEventListener("click", hideWidget);
     head.append(retryAllBtn, hideBtn, closeButton);
 
+    const scopeRow = el("div", "sca-rw-scope-row");
+    scopeRow.appendChild(el("span", "sca-rw-scope-label", t("refreshWidget.player_scope")));
+    scopeSelect = el("select", "sca-rw-scope-select");
+    scopeSelect.setAttribute("aria-label", t("refreshWidget.player_scope"));
+    scopeSelect.title = t("settings.player_load_scope_help");
+    for (const mode of PLAYER_LOAD_MODES) {
+        const option = el("option", "", t(`settings.player_load_scope_${mode}`));
+        option.value = mode;
+        scopeSelect.appendChild(option);
+    }
+    scopeSelect.addEventListener("change", () => {
+        setPlayerLoadMode(normalizePlayerLoadMode(scopeSelect.value));
+    });
+    scopeRow.appendChild(scopeSelect);
+
     summaryEl = el("div", "sca-rw-summary");
     listEl = el("div", "sca-rw-list");
-    panel.append(head, summaryEl, listEl);
+    panel.append(head, scopeRow, summaryEl, listEl);
     root.append(fab, panel);
     document.body.appendChild(root);
 
@@ -505,6 +542,7 @@ function onDocumentKeyDown(event) {
 }
 
 function refreshPanelContents() {
+    if (scopeSelect) scopeSelect.value = getPlayerLoadMode();
     entries = collectRoomTextures();
     const counts = summarizeEntries(entries);
     if (summaryEl) summaryEl.textContent = t("refreshWidget.summary", [counts.total, counts.loading, counts.failed]);
@@ -614,6 +652,8 @@ function resolveEntryState(texture, character, params, blocked, loadingEnabled) 
     if (params.Visible === false) return "hidden";
     if (!loadingEnabled) return "disabled";
     if (!isUrlAllowed(params.TextureURL)) return "untrusted";
+    // 加载范围外：不查询/触发图片缓存，直接显示未加载，避免进入下载队列
+    if (!isCharacterTextureLoadAllowed(character)) return "skipped";
     return getTextureStatus(texture, character.DrawPose);
 }
 
@@ -713,6 +753,10 @@ export function setupRefreshWidget(hooks) {
     // 设置页开关：关掉立即消失，打开立即出现（不用回房间重进）
     window.addEventListener(REFRESH_WIDGET_EVENT, () => {
         try { syncRefreshWidgetVisibility(); } catch (error) { Logger.error("[ShuangAssets] 刷新按钮显示状态同步失败", error); }
+    });
+    window.addEventListener(PLAYER_LOAD_SCOPE_EVENT, () => {
+        if (scopeSelect) scopeSelect.value = getPlayerLoadMode();
+        try { updateView(); } catch (error) { Logger.error("[ShuangAssets] 刷新按钮加载范围更新失败", error); }
     });
     ensureTicker();
     setTimeout(() => {
