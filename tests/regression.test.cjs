@@ -2129,3 +2129,66 @@ test('BC and Luzi eye expression groups share one action group and match each ot
     assert.equal(resolveOffset(appearance('Eyes', 'Shy'), 'Expression:Eyes2:Shy'), 18);
     assert.equal(resolveOffset(appearance('Eyes', 'Shy'), 'Expression:左眼_Luzi:Shy'), 18);
 });
+
+test('expression action labels follow the selected language and carry BC game icon paths', () => {
+    const { api, context } = session();
+    context.AssetGroup = [
+        { Name: 'Eyes', AllowExpression: ['Closed'] },
+        { Name: 'CustomFace', AllowExpression: ['FutureSmile'] }
+    ];
+    const shared = api.shared.state;
+    shared.actionPageView = 'expression';
+    shared.actionPageCategory = 'eyes';
+    shared.actionSelectedList = [];
+    const expectedClosed = {
+        CN: '闭眼', TW: '閉眼', EN: 'Closed', DE: 'Geschlossen', FR: 'Fermés', RU: 'Закрыты', UA: 'Закриті'
+    };
+    for (const [language, label] of Object.entries(expectedClosed)) {
+        context.TranslationLanguage = language;
+        const data = api.editor.getActionPageData();
+        assert.equal(data.items[0].atom, 'Blink');
+        assert.equal(data.items[0].label, api.i18n.t('editPanel.state_blink'));
+        assert.equal(data.items[0].icon, 'Icons/WinkBoth.png');
+        assert.equal(data.items[1].atom, 'Expression:Eyes:Closed');
+        assert.equal(data.items[1].label, label);
+        assert.equal(data.items[1].icon, 'Icons/Expressions/Eyes/Closed.png');
+    }
+    context.TranslationLanguage = 'EN';
+    shared.actionPageCategory = 'expr:CustomFace';
+    const custom = api.editor.getActionPageData();
+    assert.equal(custom.items[0].atom, 'Expression:CustomFace:FutureSmile');
+    assert.equal(custom.items[0].label, 'Future Smile');
+    assert.equal(custom.items[0].icon, 'Icons/Expressions/CustomFace/FutureSmile.png');
+});
+
+test('expression buttons keep localized text visible when their game icon is unavailable', () => {
+    const fitted = [], icons = [], buttons = [];
+    let iconReady = false;
+    const { api, context } = session({
+        AssetGroup: [{ Name: 'Eyes', AllowExpression: ['Closed'] }],
+        DrawButton: (...args) => buttons.push(args),
+        DrawText() {},
+        DrawTextFit: (...args) => fitted.push(args),
+        DrawImageResize: (...args) => { icons.push(args); return iconReady; },
+        DrawHoverElements: []
+    });
+    context.TranslationLanguage = 'CN';
+    const shared = api.shared.state;
+    shared.actionPageView = 'expression';
+    shared.actionPageCategory = 'eyes';
+    shared.actionSelectedList = [];
+    shared.tempTextureData = { ActionSettings: {} };
+    api.editor.drawActionSwitchPage();
+    assert.ok(icons.some(args => args[0] === 'Icons/Expressions/Eyes/Closed.png'));
+    const textWithoutIcon = fitted.find(args => args[0] === '闭眼');
+    assert.ok(textWithoutIcon);
+    assert.equal(textWithoutIcon[3], api.constants.ACTION_PAGE_BTN_W - 4);
+
+    iconReady = true;
+    fitted.length = 0;
+    api.editor.drawActionSwitchPage();
+    const textWithIcon = fitted.find(args => args[0] === '闭眼');
+    assert.ok(textWithIcon);
+    assert.equal(textWithIcon[3], api.constants.ACTION_PAGE_BTN_W - 4 - (5 + 28 + 4));
+    assert.ok(textWithIcon[1] > textWithoutIcon[1]);
+});

@@ -48,6 +48,7 @@ import {
 import { state, resetDragState, resetActionState, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { getCorsImage, Logger, hideNumberInputSpinner } from "@lib/utils.js";
+import { expressionValueLabel, expressionIconPath } from "../lib/expressionLabels.js";
 import { getAnimatedImage } from "@lib/gifPlayer.js";
 import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
@@ -263,6 +264,9 @@ const EXPRESSION_GROUP_LABEL_KEYS = {
     Pussy: "editPanel.exp_group_pussy"
 };
 
+/** 眨眼动作按钮沿用游戏的 WinkBoth 图标，缺图时只显示本地化文字 */
+const BLINK_EXPRESSION_ICON = "Icons/WinkBoth.png";
+
 /** 固定主分类：眼部表情合并 BC 眼睛与 Luzi 左右眼覆盖组，眨眼也放在这一页 */
 const STANDARD_EXPRESSION_CATEGORIES = [
     { id: "eyes", groupNames: EYE_EXPRESSION_GROUP_ALIASES, canonicalGroup: EYE_EXPRESSION_GROUP, includeBlink: true, labelKey: "editPanel.exp_group_eyes" },
@@ -294,7 +298,7 @@ function actionKeyLabel(key) {
     if (!parsed) return String(key);
     return parsed.atoms.map(atom => {
         if (atom.type === "pose") return poseLabelForUI(atom.value);
-        if (atom.type === "expression") return `${expressionGroupLabel(atom.group)} = ${atom.value}`;
+        if (atom.type === "expression") return `${expressionGroupLabel(atom.group)} = ${expressionValueLabel(atom.value)}`;
         return t("editPanel.state_blink");
     }).join(" · ");
 }
@@ -391,12 +395,17 @@ function getExpressionCategories() {
 function getActionCategoryItems(category) {
     const items = [];
     if (category.includeBlink) {
-        items.push({ atom: BLINK_ACTION_KEY, label: t("editPanel.state_blink") });
+        items.push({
+            atom: BLINK_ACTION_KEY,
+            label: t("editPanel.state_blink"),
+            icon: BLINK_EXPRESSION_ICON
+        });
     }
     for (const value of category.values) {
         items.push({
             atom: makeExpressionActionKey(category.groupName, value),
-            label: value
+            label: expressionValueLabel(value),
+            icon: expressionIconPath(category.groupName, value)
         });
     }
     return items;
@@ -658,6 +667,22 @@ function drawActionPosePage() {
         t("editPanel.confirm"), "White", null, t("editPanel.back_to_edit_panel"), false);
 }
 
+/** 表情值按钮：优先画游戏原生表情图标，图标未加载/缺失时仍把本地化文字居中显示 */
+function drawExpressionActionButton(x, y, item, category) {
+    DrawButton(x, y, ACTION_PAGE_BTN_W, ACTION_PAGE_BTN_H, "", actionItemColor(item, category), null, null, false);
+    const iconSize = 28;
+    const iconLoaded = Boolean(item.icon && DrawImageResize(
+        item.icon,
+        x + 5,
+        y + (ACTION_PAGE_BTN_H - iconSize) / 2,
+        iconSize,
+        iconSize
+    ));
+    const left = iconLoaded ? x + 5 + iconSize + 4 : x + 2;
+    const width = iconLoaded ? x + ACTION_PAGE_BTN_W - 4 - left : ACTION_PAGE_BTN_W - 4;
+    DrawTextFit(item.label, left + width / 2, y + ACTION_PAGE_BTN_H / 2 + 1, width, "Black");
+}
+
 /** 表情配置页：左侧分组标签 + 右侧值网格，多选后可与姿势一起联动批量配置 */
 function drawActionExpressionPage(data) {
     DrawText(t("editPanel.action_expr_title"), 1500, 360, "White", "Gray");
@@ -676,8 +701,7 @@ function drawActionExpressionPage(data) {
     for (let i = 0; i < data.pageItems.length; i++) {
         const item = data.pageItems[i];
         const { x, y } = actionGridPosition(i);
-        DrawButton(x, y, ACTION_PAGE_BTN_W, ACTION_PAGE_BTN_H, item.label,
-            actionItemColor(item, data.activeCategory), null, null, false);
+        drawExpressionActionButton(x, y, item, data.activeCategory);
     }
 
     if (data.totalPages > 1) {
