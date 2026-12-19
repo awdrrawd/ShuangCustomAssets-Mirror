@@ -15,7 +15,7 @@ import {
     DEFAULT_PROPS, HIDE_CATEGORIES,
     BADGE_ICON_URL, assetStrings, migrateScaleField
 } from "./constants.js";
-import { state, resetDragState, resetStateBinding } from "./state.js";
+import { state, resetDragState, resetActionState } from "./state.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
 import { syncItemToServer, recordItemBaseline } from "./serverSync.js";
 import {
@@ -158,7 +158,7 @@ const extended = {
             state.hideDetailPage = 0;
             state.originalHideOverrides = null;
             state._pendingTextureRefresh = false;
-            resetStateBinding();
+            resetActionState();
             resetDragState();
             // 记录配置基线：让后续配置变化有对比依据（供 syncItemToServer 检测并广播编辑动作）
             recordItemBaseline(item);
@@ -170,7 +170,7 @@ const extended = {
             if (!item) return;
 
             // 每帧同步编辑面板 DOM 输入框的创建/位置（含隐藏）：无论当前显示的是哪个子视图，
-            // 都要跑这一步，否则切到列表/隐藏设置/姿势切换等页面时输入框会残留在原位置
+            // 都要跑这一步，否则切到列表/隐藏设置/动作选择等页面时输入框会残留在原位置
             createEditPanelDomInputs();
             positionEditPanelInputs();
 
@@ -262,12 +262,8 @@ const extended = {
             state.hideDetailPage = 0;
             state.originalHideOverrides = null;
             state.tutorialPage = 0;
-            state.poseSwitchMode = false;
-            state.poseSelectedList = [];
-            state.poseComboList = [];
-            state.poseComboIndex = 0;
             state.poseViewMode = false;
-            resetStateBinding();
+            resetActionState();
             resetDragState();
             unregisterPoseHook();
             removeEditPanelInputs();

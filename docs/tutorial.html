@@ -562,7 +562,7 @@
         <li><a href="#ui-map">界面导览</a></li>
         <li><a href="#list">贴图管理列表</a></li>
         <li><a href="#edit">编辑面板</a></li>
-        <li><a href="#pose">姿势独立配置</a></li>
+        <li><a href="#pose">动作独立配置</a></li>
         <li><a href="#hide">隐藏设置</a></li>
         <li><a href="#security">安全与动图</a></li>
         <li><a href="#io">导入导出与备份</a></li>
@@ -728,7 +728,7 @@
 
       <div class="callout info">
         <strong class="label">两套「保存」不要混淆</strong>
-        <p><strong>图层级确认</strong>只把当前图层的参数写回本地道具；<strong>列表页「确认并退出」</strong>才把整份道具属性同步到服务器。姿势独立配置、隐藏详细调整也有各自的「确认」；看到「确认并同步」时，点下去才会广播给别人。</p>
+        <p><strong>图层级确认</strong>只把当前图层的参数写回本地道具；<strong>列表页「确认并退出」</strong>才把整份道具属性同步到服务器。动作独立配置、隐藏详细调整也有各自的「确认」；看到「确认并同步」时，点下去才会广播给别人。</p>
       </div>
     </section>
 
@@ -823,7 +823,7 @@
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>edit-panel.png</strong>
-            <p>进入一个已有贴图的图层编辑页。要露出：贴图 URL 与「信任」、移动/拖移/任意变形三个按钮、X/Y 偏移、缩放 X/Y、旋转、不透明度、图层优先级、镜射、背景移除、底部「视角 / 生效 / 批量配置」栏，以及右上角确认与删除。左侧角色身上最好能明显看到贴图。</p>
+            <p>进入一个已有贴图的图层编辑页。要露出：贴图 URL 与「信任」、移动/拖移/任意变形三个按钮、X/Y 偏移、缩放 X/Y、旋转、不透明度、图层优先级、镜射、背景移除、底部「视角 / 生效 / 批量配置」栏（批量配置打开统一动作选择页），以及右上角确认与删除。左侧角色身上最好能明显看到贴图。</p>
             <span class="shot-path">放入 docs/tutorial-images/edit-panel.png</span>
           </div>
         </div>
@@ -871,7 +871,7 @@
 
       <h3>确认、删除与取消</h3>
       <ul>
-        <li><strong>确认（右上角勾号）</strong>：保存当前图层的全部参数，返回列表。姿势独立配置也会在这一刻一起保存。</li>
+        <li><strong>确认（右上角勾号）</strong>：保存当前图层的全部参数，返回列表。动作独立配置也会在这一刻一起保存。</li>
         <li><strong>删除（右侧垃圾桶）</strong>：删除该图层并返回列表。</li>
         <li><strong>直接关闭对话框</strong>：放弃本次编辑，恢复进入前的配置。</li>
       </ul>
@@ -879,8 +879,8 @@
 
     <!-- 06 -->
     <section class="doc-section" id="pose">
-      <div class="sec-head"><span class="sec-num">06</span><h2>姿势独立配置</h2></div>
-      <p class="lead">同一张贴图在站立、跪姿、举手时往往需要对不同位置。SCA 允许你为每个姿势组合保存一套独立参数，未配置的姿势继续使用全局配置。</p>
+      <div class="sec-head"><span class="sec-num">06</span><h2>动作独立配置（姿势 / 表情 / 眨眼）</h2></div>
+      <p class="lead">同一张贴图在站立、跪姿、举手或不同表情下往往需要不同位置。SCA 把姿势、表情、眨眼统一视为「动作」：在同一套 <code>ActionSettings</code> 中保存独立参数，也支持把多个条件组合成联动动作，未命中的动作继续使用全局配置。</p>
 
       <h3>底部三个控件</h3>
       <div class="grid-3">
@@ -897,7 +897,7 @@
         <div class="card plain">
           <span class="card-kicker">批量</span>
           <h4>批量配置</h4>
-          <p>打开姿势选择页，多选手部 + 腿部组合（或全身姿势），进入统一配置页，一次改完所有选中组合。</p>
+          <p>打开动作选择页：左侧标签切换手部/腿部/全身、眨眼与表情组；多选姿势与表情/眨眼后会生成独立动作或联动组合，进入统一配置页一次改完，并可逐个启用/停用。</p>
         </div>
       </div>
 
@@ -938,8 +938,8 @@
       </ol>
 
       <div class="callout tip">
-        <strong class="label">批量配置适合统一偏移</strong>
-        <p>如果你希望所有「跪姿」组合都往下移 20px，用「批量配置」一次选中全部腿部为跪姿的组合，改一次即可。批量页里的修改会同步到所有选中组合；各组合的「启用」状态保持各自原样。</p>
+        <strong class="label">批量配置适合统一偏移与表情联动</strong>
+        <p>如果你希望所有「跪姿」组合都往下移 20px，用「批量配置」一次选中全部腿部为跪姿的组合，改一次即可。也可以同时勾选姿势和表情/眨眼：同一表情组多选是互斥备选，不同组、姿势与眨眼会相乘成「举手 + 跪姿且闭眼」这样的联动条件。批量页里的修改会同步到所有选中动作；各动作的「启用」状态保持各自原样。</p>
       </div>
 
       <div class="callout warn">
@@ -1192,7 +1192,7 @@
       </div>
 
       <h3>JSON 里有什么</h3>
-      <p>当前格式版本为 <code>v7</code>。核心字段：<code>TextureURL</code>、<code>OffsetX/Y</code>、<code>ScaleX/Y</code>、<code>Rotation</code>、<code>Opacity</code>、<code>MirrorH/V</code>、<code>Visible</code>、<code>RemoveBackground</code>、<code>PoseSettings</code>、<code>overridePriority</code>、<code>hide*</code>、<code>hideOnlyWhenReady</code>、<code>hideOverrides</code>。</p>
+      <p>当前格式版本为 <code>v8</code>。核心字段：<code>TextureURL</code>、<code>OffsetX/Y</code>、<code>ScaleX/Y</code>、<code>Rotation</code>、<code>Opacity</code>、<code>MirrorH/V</code>、<code>Visible</code>、<code>RemoveBackground</code>、<code>ActionSettings</code>、<code>overridePriority</code>、<code>hide*</code>、<code>hideOnlyWhenReady</code>、<code>hideOverrides</code>。旧版 <code>PoseSettings</code> / <code>StateSettings</code> 会自动迁入 <code>ActionSettings</code>。</p>
       <div class="callout tip">
         <strong class="label">版本兼容</strong>
         <p>导入旧配置时缺失字段自动用默认值；旧版 <code>hideBody=true</code> 会迁移成「头部 + 上半身 + 下半身」全部开启。追加导入不修改隐藏开关。</p>

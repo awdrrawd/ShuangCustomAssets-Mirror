@@ -1,10 +1,10 @@
-# Per-Pose Settings
+# Per-Action Settings (Pose / Expression / Blink)
 
 ## What It Does
 
-Characters in the game have different poses (arms, legs, full body). Different poses may need different texture positions and parameters.
+Characters in the game have different poses (arms, legs, full body), facial expressions and blink states. Different actions may need different texture positions and parameters.
 
-Per-pose settings let you set different texture parameters for each pose combination. Poses without a per-pose config fall back to the global config (the default parameters in the edit panel).
+All conditions are stored in the texture's `ActionSettings` map, keyed by an action: a pose combination (e.g. `Yoked+Kneel`), an expression (`Expression:Eyes:Shy`), blink (`Blink`), or a linked condition combining multiple atoms (e.g. `Yoked+Kneel<separator>Expression:Eyes:Shy`). Actions that do not match fall back to the global config (the default parameters in the edit panel).
 
 ## Pose Categories
 
@@ -112,17 +112,14 @@ Kneel:  OffsetY=-30 (other params unchanged, inherited from global)
 
 ---
 
-## State Binding (Expression / Blink)
+## Expression / Blink / Linked Combinations
 
-Each layer can also bind to the game's facial expressions or blink state and use another set of texture parameters while that state matches.
+Poses, expressions and blink share one unified Action selection page instead of a separate state config page.
 
-- Open it from the "State" button at the bottom right of the layer editor.
-- Available groups:
-  - **Blink**: the game's native blink frame (`CanvasBlink`); it blinks for about 400ms roughly every 4–8 seconds and is disabled in photo mode. Useful for open-eye / closed-eye textures.
-  - **Expression groups**: Eyebrows, Eyes (left/right), Mouth, Blush, Fluids, Emoticon, Pussy, and expression groups added by mods. Values are read at runtime from the game's `AllowExpression`, so new game expressions or modded expressions work without updating the plugin.
-- Selecting a state value creates and enables its own config. The bottom bar switches to the state bar, where you can enable / disable it, reopen the state page, or go back to global.
-- State configs support the same parameters as global configs (URL, offset, scale, rotation, opacity, mirror, background removal, visibility, etc.); unspecified fields inherit from global.
-- Preview: while editing a state, the character preview forces that state as matched (editing Blink previews the blink texture on the normal canvas too). It does not change the character's real expression and does not sync to the server.
-- Precedence: global → pose settings → matched expression states (merged in a fixed group order) → blink state (blink canvas only).
-- When multiple expression states match, they override fields in fixed order (Eyebrows → Eyes → Eyes2 → Mouth → Blush → Fluids → Emoticon → Pussy, then modded groups); Blink applies last.
-- Bindings are stored in each texture's `StateSettings` field and are preserved by import/export, item syncing, and the texture studio.
+- Open it from "Batch" at the bottom of the layer editor. The left tabs list arm, leg, full-body poses, Blink, and expression groups read dynamically at runtime from the game's `AssetGroup.AllowExpression` (including modded groups and newly added expressions).
+- Selecting multiple values in the same expression group creates alternative actions (e.g. Eyes Closed / Shy); selections across different expression groups, poses and blink are combined into linked conditions that must match together. For example, selecting Yoked + Kneel and Eyes = Closed creates a linked action key; you can also select only poses or only expressions/blink.
+- Click "Edit Selected Actions" to enter the batch editor: the top dropdown cycles through the selected actions and edits them together; the bottom button enables/disables the current action, then "Save & Back" returns to the action selection page.
+- Configs use the same fields as the global config; unspecified fields inherit from the previous layer. Precedence: global → matching single-condition actions (pose → expression group order → blink) → more specific linked actions; within the same specificity the same pose → expression group → blink order applies.
+- Expression values come from each appearance item's `Property.Expression`; blink uses the game's native `CanvasBlink`; there is no hard-coded expression list, so new game expressions and modded groups work automatically.
+- Preview: while batch-editing an action, the preview forces that action's config (editing Blink previews the blink texture on the normal canvas too; linked actions also preview the associated pose). It does not change the real expression and does not sync to the server.
+- Data lives in `ActionSettings`; legacy `PoseSettings` and `StateSettings` are migrated automatically on receive/open, strict import/export sanitizes against the current schema, and preserve-unknown mode keeps future action-type keys.

@@ -1,32 +1,22 @@
-import { DEFAULT_TEXTURE, BLINK_STATE_KEY } from "./constants.js";
+import { DEFAULT_TEXTURE } from "./constants.js";
+import {
+    MAX_ACTION_SETTINGS, isKnownActionKey, isPreservableActionKey, parseActionKey
+} from "./actionKeys.js";
 
 const NUMBER_FIELDS = {
     OffsetX: [-10000, 10000], OffsetY: [-10000, 10000],
     ScaleX: [0, 2000], ScaleY: [0, 2000], Rotation: [-360, 360], Opacity: [0, 100]
 };
 const BOOLEAN_FIELDS = ["Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground"];
-const POSE_KEY_PATTERN = /^[A-Za-z]+(?:\+[A-Za-z]+)*$/;
-const MAX_POSE_SETTINGS = 100;
-const MAX_STATE_SETTINGS = 200;
-// 已知状态键：Blink 或 Expression:<group>:<value>（组名/表情名允许 Unicode 字符，不允许冒号与控制字符）
-const EXPRESSION_STATE_KEY_PATTERN = /^Expression:[^:\u0000-\u001f]{1,64}:[^:\u0000-\u001f]{1,64}$/;
-// 接收/编辑时用来保留未来版本引入的其他状态类型（例如 Effect:Foo:Bar）
-const UNKNOWN_STATE_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,31}(?::[^:\u0000-\u001f]{1,64}){1,2}$/;
-export function isKnownStateKey(key) {
-    return key === BLINK_STATE_KEY
-        || (typeof key === "string" && key.length <= 200 && EXPRESSION_STATE_KEY_PATTERN.test(key));
-}
-function isPreservableStateKey(key) {
-    return isKnownStateKey(key) || (typeof key === "string" && key.length <= 200 && UNKNOWN_STATE_KEY_PATTERN.test(key));
-}
+const LEGACY_POSE_KEY_PATTERN = /^[A-Za-z]+(?:\+[A-Za-z]+)*$/;
 /** 旧字段：已迁移到 ScaleX/ScaleY，严格清洗会丢弃；保留未知字段时也不能把它带回来 */
 const LEGACY_DROPPED_FIELDS = ["Scale"];
 export const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** Only known render fields may cross the import/server boundary. Missing pose fields inherit. */
+/** Only known render fields may cross the import/server boundary. Missing action fields inherit. */
 export function sanitizeRenderParams(raw, partial = false) {
-    if (!isRecord(raw)) return partial ? {} : { ...DEFAULT_TEXTURE, PoseSettings: {}, StateSettings: {} };
-    const result = partial ? {} : { ...DEFAULT_TEXTURE, PoseSettings: {}, StateSettings: {} };
+    if (!isRecord(raw)) return partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {} };
+    const result = partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {} };
     if (typeof raw.TextureURL === "string") result.TextureURL = raw.TextureURL.trim().slice(0, 1000);
     for (const [key, [min, max]] of Object.entries(NUMBER_FIELDS)) {
         const source = raw[key] ?? ((key === "ScaleX" || key === "ScaleY") ? raw.Scale : undefined);
@@ -38,6 +28,48 @@ export function sanitizeRenderParams(raw, partial = false) {
     return result;
 }
 
+function isLegacyPoseKey(key) {
+    const parsed = parseActionKey(key);
+    return parsed !== null && parsed.atoms.length === 1 && parsed.atoms[0].type === "pose";
+}
+
+function isLegacyStateKey(key) {
+    const parsed = parseActionKey(key);
+    return parsed !== null && parsed.atoms.length === 1
+        && (parsed.atoms[0].type === "expression" || parsed.atoms[0].type === "blink");
+}
+
+/**
+ * 统一读取 ActionSettings，以及 v7 及更早版本遗留的 PoseSettings / StateSettings。
+ * 返回合法动作条目（严格白名单，保留顺序与上限）。
+ */
+function collectKnownActionEntries(raw) {
+    const result = {};
+    const add = (key, entry) => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
+        if (Object.keys(result).length >= MAX_ACTION_SETTINGS) return;
+        result[key] = { ...sanitizeRenderParams(entry, true), enabled: entry.enabled === true };
+    };
+
+    // 旧版拆分的两个配置段：姿势、表情/眨眼。保留迁移顺序，统一并入 ActionSettings。
+    if (isRecord(raw.PoseSettings)) {
+        for (const [key, entry] of Object.entries(raw.PoseSettings).slice(0, MAX_ACTION_SETTINGS)) {
+            if (isLegacyPoseKey(key)) add(key, entry);
+        }
+    }
+    if (isRecord(raw.StateSettings)) {
+        for (const [key, entry] of Object.entries(raw.StateSettings).slice(0, MAX_ACTION_SETTINGS)) {
+            if (isLegacyStateKey(key)) add(key, entry);
+        }
+    }
+    if (isRecord(raw.ActionSettings)) {
+        for (const [key, entry] of Object.entries(raw.ActionSettings).slice(0, MAX_ACTION_SETTINGS)) {
+            if (isKnownActionKey(key)) add(key, entry);
+        }
+    }
+    return result;
+}
+
 export function sanitizeTexture(raw) {
     if (!isRecord(raw)) throw new Error("Invalid texture configuration");
     const result = sanitizeRenderParams(raw);
@@ -45,18 +77,7 @@ export function sanitizeTexture(raw) {
     for (const key of ["TextureURLSource", "CurrentConfigurator"]) {
         result[key] = Number.isSafeInteger(raw[key]) && raw[key] > 0 ? raw[key] : 0;
     }
-    if (isRecord(raw.PoseSettings)) {
-        for (const [key, pose] of Object.entries(raw.PoseSettings).slice(0, MAX_POSE_SETTINGS)) {
-            if (!POSE_KEY_PATTERN.test(key) || !isRecord(pose)) continue;
-            result.PoseSettings[key] = { ...sanitizeRenderParams(pose, true), enabled: pose.enabled === true };
-        }
-    }
-    if (isRecord(raw.StateSettings)) {
-        for (const [key, state] of Object.entries(raw.StateSettings).slice(0, MAX_STATE_SETTINGS)) {
-            if (!isKnownStateKey(key) || !isRecord(state)) continue;
-            result.StateSettings[key] = { ...sanitizeRenderParams(state, true), enabled: state.enabled === true };
-        }
-    }
+    result.ActionSettings = collectKnownActionEntries(raw);
     return result;
 }
 
@@ -66,37 +87,50 @@ function dropLegacyFields(target) {
     return target;
 }
 
-/**
- * 收道具 / 打开编辑框时使用：按当前 schema 清洗已知字段，但保留本版本不认识的字段，
- * 避免新旧客户端混用时把新版本新增的贴图字段洗掉（旧 hook 方案会原样保留）。
- *
- * - 顶层：已知字段用 sanitizeTexture 的结果覆盖，未知字段保留；
- * - PoseSettings：已知姿势的未知子字段保留；形状合法、但本版本不认识的姿势键也保留；
- * - 旧字段 Scale 仍丢弃（已迁移到 ScaleX/ScaleY）。
- *
- * 显式导入/导出仍使用严格白名单的 sanitizeTexture。
- */
-function mergeSettingsSection(rawSection, cleanSection, maxEntries, isPreservableKey) {
-    if (!isRecord(rawSection)) return cleanSection;
-    const result = {};
-    for (const [key, entry] of Object.entries(cleanSection)) {
-        const rawEntry = isRecord(rawSection[key]) ? rawSection[key] : null;
-        result[key] = rawEntry ? dropLegacyFields({ ...rawEntry, ...entry }) : entry;
-    }
-    // 保留本版本不认识、但形状合法的键；总数仍受 schema 上限约束
-    for (const [key, entry] of Object.entries(rawSection)) {
-        if (Object.keys(result).length >= maxEntries) break;
-        if (Object.hasOwn(result, key) || !isPreservableKey(key) || !isRecord(entry)) continue;
-        result[key] = dropLegacyFields({ ...entry });
-    }
-    return result;
+function findRawActionEntry(raw, key) {
+    if (isRecord(raw.ActionSettings) && isRecord(raw.ActionSettings[key])) return raw.ActionSettings[key];
+    if (isRecord(raw.StateSettings) && isRecord(raw.StateSettings[key])) return raw.StateSettings[key];
+    if (isRecord(raw.PoseSettings) && isRecord(raw.PoseSettings[key])) return raw.PoseSettings[key];
+    return null;
 }
 
+/**
+ * 收道具 / 打开编辑框时使用：按当前 schema 清洗已知字段，但保留本版本不认识的字段，
+ * 避免新旧客户端混用时把新版本新增的贴图字段或动作键洗掉（旧 hook 方案会原样保留）。
+ *
+ * - 顶层：已知字段用 sanitizeTexture 的结果覆盖，未知字段保留；
+ * - ActionSettings：已知动作条目的未知子字段保留；形状合法、但本版本不认识的动作键也保留；
+ * - 旧版 PoseSettings / StateSettings 自动迁入 ActionSettings；
+ * - 旧字段 Scale 仍丢弃（已迁移到 ScaleX/ScaleY）。
+ */
 export function sanitizeTexturePreservingUnknown(raw) {
     const clean = sanitizeTexture(raw);
     const merged = dropLegacyFields({ ...raw, ...clean });
+    const result = { ...clean.ActionSettings };
 
-    merged.PoseSettings = mergeSettingsSection(raw.PoseSettings, clean.PoseSettings, MAX_POSE_SETTINGS, key => POSE_KEY_PATTERN.test(key));
-    merged.StateSettings = mergeSettingsSection(raw.StateSettings, clean.StateSettings, MAX_STATE_SETTINGS, isPreservableStateKey);
+    // 1) 已知条目保留未知子字段（包括来自旧 PoseSettings / StateSettings 的条目）
+    for (const [key, cleanEntry] of Object.entries(clean.ActionSettings)) {
+        const rawEntry = findRawActionEntry(raw, key);
+        if (rawEntry) result[key] = dropLegacyFields({ ...rawEntry, ...cleanEntry });
+    }
+
+    // 2) 保留未来版本新增、但形状合法的动作键（数量仍受上限约束）
+    const preserveUnknown = (section, predicate) => {
+        if (!isRecord(section)) return;
+        for (const [key, entry] of Object.entries(section)) {
+            if (Object.keys(result).length >= MAX_ACTION_SETTINGS) break;
+            if (Object.hasOwn(result, key) || !isRecord(entry)) continue;
+            if (!predicate(key)) continue;
+            result[key] = dropLegacyFields({ ...entry });
+        }
+    };
+    preserveUnknown(raw.ActionSettings, isPreservableActionKey);
+    // 旧段的未知键也按各自原有的保留规则迁入；姿势只接受形状合法的姿势键
+    preserveUnknown(raw.PoseSettings, key => LEGACY_POSE_KEY_PATTERN.test(key));
+    preserveUnknown(raw.StateSettings, isPreservableActionKey);
+
+    merged.ActionSettings = result;
+    delete merged.PoseSettings;
+    delete merged.StateSettings;
     return merged;
 }

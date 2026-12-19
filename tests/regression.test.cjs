@@ -18,7 +18,7 @@ before(async () => {
         propertyCompat: 'assets/propertyValidationCompat', refreshWidget: 'assets/refreshWidget',
         tietieConstants: 'assets/customTietie/constants',
         utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
-        serverSync: 'assets/serverSync'
+        serverSync: 'assets/serverSync', actionKeys: 'assets/actionKeys'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -336,6 +336,9 @@ test('pose input is sanitized, legacy scale migrates, zero values remain valid',
     const value = api.validation.sanitizeTexture({ Scale: 0, Opacity: 0, PoseSettings: {
         'BaseUpper+Kneel': { enabled: true, TextureURL: 123, Rotation: 'Infinity', Scale: 25 }, broken: null
     } });
+    assert.equal(value.PoseSettings, undefined, 'legacy PoseSettings migrates into ActionSettings');
+    assert.equal(value.StateSettings, undefined, 'legacy StateSettings migrates into ActionSettings');
+    assert.equal(value.ActionSettings['BaseUpper+Kneel'].ScaleX, 25);
     const result = api.renderer.resolvePoseParams(value, ['BaseUpper', 'Kneel']);
     assert.equal(result.TextureURL, '');
     assert.equal(result.ScaleX, 25);
@@ -344,16 +347,16 @@ test('pose input is sanitized, legacy scale migrates, zero values remain valid',
     assert.equal(result.Rotation, 0);
 });
 
-test('background removal survives sanitization and pose overrides', () => {
+test('background removal survives sanitization and action overrides', () => {
     const { api } = session();
     const value = api.validation.sanitizeTexture({
         RemoveBackground: true,
-        PoseSettings: {
+        ActionSettings: {
             'BaseUpper+Kneel': { enabled: true, RemoveBackground: false }
         }
     });
     assert.equal(value.RemoveBackground, true);
-    assert.equal(value.PoseSettings['BaseUpper+Kneel'].RemoveBackground, false);
+    assert.equal(value.ActionSettings['BaseUpper+Kneel'].RemoveBackground, false);
     assert.equal(api.renderer.resolvePoseParams(value, ['BaseUpper', 'Kneel']).RemoveBackground, false);
     assert.equal(api.renderer.resolvePoseParams(value, ['BaseUpper', 'BaseLower']).RemoveBackground, true);
     assert.equal(api.validation.sanitizeTexture({}).RemoveBackground, false);
@@ -1177,23 +1180,23 @@ test('direct preview movement needs no image geometry or canvas hooks and preser
     assert.equal(focused.Property.Textures[0].OffsetY, 23);
 });
 
-test('direct movement respects locks, preview boundaries and pose editing', () => {
+test('direct movement respects locks, preview boundaries and action editing', () => {
     const { api, context } = session({ MouseX: 1200, MouseY: 200 });
-    const target = { ...texture(), PoseSettings: { Kneel: { OffsetX: 0, OffsetY: 0 } } };
+    const target = { ...texture(), ActionSettings: { Kneel: { OffsetX: 0, OffsetY: 0 } } };
     const focused = context.DialogFocusItem = item([target]);
-    Object.assign(api.shared.state, { currentEditTexture: 0, tempTextureData: target, poseEditing: 'Kneel', isDragMode: true, _pointerDown: true });
+    Object.assign(api.shared.state, { currentEditTexture: 0, tempTextureData: target, actionEditing: 'Kneel', isDragMode: true, _pointerDown: true });
     api.editor.updateDragMove(); assert.equal(api.shared.state.dragActive, false);
     context.MouseX = 600;
     api.editor.updateDragMove();
     context.MouseX = 620; api.editor.updateDragMove();
-    assert.equal(target.PoseSettings.Kneel.OffsetX, 20);
+    assert.equal(target.ActionSettings.Kneel.OffsetX, 20);
     assert.equal(target.OffsetX, undefined);
     focused.Property.LockedBy = 'Padlock'; context.DialogCanUnlock = () => false;
     context.MouseX = 640; api.editor.updateDragMove();
-    assert.equal(target.PoseSettings.Kneel.OffsetX, 20);
+    assert.equal(target.ActionSettings.Kneel.OffsetX, 20);
     assert.equal(api.shared.state.dragActive, false);
     focused.Property.LockedBy = null;
-    api.shared.state.poseSwitchMode = 'select';
+    api.shared.state.actionSwitchMode = 'select';
     api.editor.updateDragMove(); assert.equal(api.shared.state.dragActive, false);
 });
 
@@ -1677,30 +1680,54 @@ test('R4: receive-time texture validation preserves unknown fields', () => {
             Suspended: { enabled: true, OffsetX: 7, FuturePoseField: 'keep' },
             'bad key!': { enabled: true },
         },
+        StateSettings: {
+            Blink: { enabled: true, OffsetX: 3, FutureStateField: 'keep' },
+            'Effect:Blind': { enabled: true, OffsetX: 4, FutureStateField: 'keep' },
+            'Expression:a:b:c': { enabled: true },
+        },
+        ActionSettings: {
+            'Yoked\u001fExpression:Eyes:Shy': { enabled: true, OffsetX: 9, FutureActionField: 'keep' },
+            'bad action': { enabled: true },
+        },
     };
 
-    // 显式导入/导出仍然严格：未知字段不进入结果
+    // 显式导入/导出仍然严格：未知字段不进入结果，旧段有序并入 ActionSettings
     const strict = api.validation.sanitizeTexture(raw);
     assert.equal(strict.FutureTopLevel, undefined);
-    assert.equal(strict.PoseSettings.Yoked.FuturePoseField, undefined);
+    assert.equal(strict.PoseSettings, undefined);
+    assert.equal(strict.StateSettings, undefined);
+    assert.equal(strict.ActionSettings.Yoked.FuturePoseField, undefined);
+    assert.equal(strict.ActionSettings.Blink.OffsetX, 3);
+    assert.equal(strict.ActionSettings['Effect:Blind'], undefined);
+    assert.equal(strict.ActionSettings['Yoked\u001fExpression:Eyes:Shy'].OffsetX, 9);
+    assert.equal(strict.ActionSettings['Expression:a:b:c'], undefined);
 
-    // 收道具/打开编辑框：已知字段清洗，未知字段保留
+    // 收道具/打开编辑框：已知字段清洗，未知字段保留（含旧段保留的未知动作键）
     const preserved = api.validation.sanitizeTexturePreservingUnknown(raw);
     assert.equal(preserved.FutureTopLevel.mode, 'multiply');
     assert.equal(preserved.Scale, undefined, 'legacy Scale is still migrated away');
     assert.equal(preserved.ScaleX, 100);
-    assert.equal(preserved.PoseSettings.Yoked.FuturePoseField, 'keep');
-    assert.equal(preserved.PoseSettings.Yoked.OffsetX, 5);
-    assert.equal(preserved.PoseSettings.Yoked.Scale, undefined);
-    assert.equal(preserved.PoseSettings.Suspended.FuturePoseField, 'keep');
-    assert.equal(preserved.PoseSettings['bad key!'], undefined);
+    assert.equal(preserved.PoseSettings, undefined);
+    assert.equal(preserved.StateSettings, undefined);
+    assert.equal(preserved.ActionSettings.Yoked.FuturePoseField, 'keep');
+    assert.equal(preserved.ActionSettings.Yoked.OffsetX, 5);
+    assert.equal(preserved.ActionSettings.Yoked.Scale, undefined);
+    assert.equal(preserved.ActionSettings.Suspended.FuturePoseField, 'keep');
+    assert.equal(preserved.ActionSettings.Blink.FutureStateField, 'keep');
+    assert.equal(preserved.ActionSettings['Effect:Blind'].OffsetX, 4);
+    assert.equal(preserved.ActionSettings['Yoked\u001fExpression:Eyes:Shy'].FutureActionField, 'keep');
+    assert.equal(preserved.ActionSettings['bad key!'], undefined);
+    assert.equal(preserved.ActionSettings['bad action'], undefined);
 
     // 注册后的 Textures 校验器走同一条保留路径
     const result = context.PropertyData.Textures.validate([raw], own);
     assert.equal(result.status, 'ok');
     assert.equal(result.value[0].FutureTopLevel.mode, 'multiply');
-    assert.equal(result.value[0].PoseSettings.Yoked.FuturePoseField, 'keep');
-    assert.equal(result.value[0].PoseSettings['bad key!'], undefined);
+    assert.equal(result.value[0].PoseSettings, undefined);
+    assert.equal(result.value[0].StateSettings, undefined);
+    assert.equal(result.value[0].ActionSettings.Yoked.FuturePoseField, 'keep');
+    assert.equal(result.value[0].ActionSettings['Effect:Blind'].OffsetX, 4);
+    assert.equal(result.value[0].ActionSettings['bad action'], undefined);
 });
 
 test('R11: over-limit Textures are preserved and trailing nulls are trimmed', () => {
@@ -1814,133 +1841,212 @@ test('refresh widget groups entries by texture url and keeps the most severe sta
     assert.equal(widget.groupEntriesByTexture([]).length, 0);
 });
 
-test('state bindings resolve live expression groups, blink and edit preview', () => {
+test('unified actions resolve live expressions, poses, blink and linked conditions', () => {
     const { api, player } = session();
-    const item = (group, expression, allow) => ({
+    const appearanceItem = (group, expression, allow) => ({
         Asset: { Group: { Name: group, AllowExpression: allow } },
         Property: { Expression: expression }
     });
+    player.DrawPose = ['Yoked', 'Kneel'];
     player.Appearance = [
-        item('Eyes', 'Shy', ['Shy']),
-        item('Mouth', 'Happy', ['Happy']),
-        item('画稿子组', '奇遇', ['奇遇']),
+        appearanceItem('Eyes', 'Shy', ['Shy']),
+        appearanceItem('Mouth', 'Happy', ['Happy']),
+        appearanceItem('画稿子组', '奇遇', ['奇遇']),
     ];
-    const texture = api.validation.sanitizeTexture({
+    const flat = api.validation.sanitizeTexture({
         TextureURL: 'https://example.com/base.png',
         OffsetX: 1,
-        StateSettings: {
-            // 故意逆序写入配置：合并顺序必须按游戏组顺序（Eyes 先、Mouth 后）
+        ActionSettings: {
+            // 故意逆序写入配置：单条件仍按姿势 → 表情组顺序 → 眨眼合并
             'Expression:Mouth:Happy': { enabled: true, OffsetX: 20, TextureURL: 'https://example.com/mouth.png' },
             'Expression:Eyes:Shy': { enabled: true, OffsetX: 10 },
             'Expression:画稿子组:奇遇': { enabled: false, OffsetX: 99 },
+            'Yoked+Kneel': { enabled: true, OffsetX: 5 },
             Blink: { enabled: true, OffsetX: 30, TextureURL: 'https://example.com/blink.png' },
         }
     });
-    const normal = api.renderer.resolveCharacterParams(texture, player, { blink: false });
+    const normal = api.renderer.resolveCharacterParams(flat, player, { blink: false });
     assert.equal(normal.OffsetX, 20);
     assert.equal(normal.TextureURL, 'https://example.com/mouth.png');
-    const blink = api.renderer.resolveCharacterParams(texture, player, { blink: true });
+    const blink = api.renderer.resolveCharacterParams(flat, player, { blink: true });
     assert.equal(blink.OffsetX, 30);
     assert.equal(blink.TextureURL, 'https://example.com/blink.png');
 
-    // 未启用的自定义组状态不生效；编辑预览会强制叠加（即使条目尚未启用）
+    // 联动条件：姿势 + 眼睛同时命中时，比单条件更具体，覆盖单条件结果
+    const linkedKey = api.actionKeys.composeActionKey(['Yoked+Kneel', 'Expression:Eyes:Shy']);
+    assert.ok(linkedKey.includes('\u001f'));
+    const linked = api.validation.sanitizeTexture({
+        TextureURL: 'https://example.com/base.png',
+        ActionSettings: {
+            'Expression:Eyes:Shy': { enabled: true, OffsetX: 10 },
+            'Yoked+Kneel': { enabled: true, OffsetX: 5 },
+            [linkedKey]: { enabled: true, OffsetX: 15, TextureURL: 'https://example.com/combo.png' },
+            [api.actionKeys.composeActionKey(['Yoked+Kneel', 'Blink'])]: { enabled: true, OffsetX: 35 },
+        }
+    });
+    const combined = api.renderer.resolveCharacterParams(linked, player, { blink: false });
+    assert.equal(combined.OffsetX, 15);
+    assert.equal(combined.TextureURL, 'https://example.com/combo.png');
+    assert.equal(api.renderer.resolveCharacterParams(linked, player, { blink: true }).OffsetX, 35);
+
+    // 未启用的自定义组状态不生效；批量编辑预览会强制叠加（即使条目尚未启用）
     api.shared.state.currentEditTexture = 0;
-    api.shared.state.stateEditing = 'Expression:画稿子组:奇遇';
-    const custom = api.renderer.resolveCharacterParams(texture, player, { blink: false });
+    api.shared.state.actionSwitchMode = 'special';
+    api.shared.state.actionEditing = 'Expression:画稿子组:奇遇';
+    const custom = api.renderer.resolveCharacterParams(flat, player, { blink: false });
     assert.equal(custom.OffsetX, 99);
     assert.equal(custom.TextureURL, 'https://example.com/mouth.png');
 
-    // 编辑眨眼状态时，普通预览画布也直接显示眨眼参数
-    api.shared.state.stateEditing = 'Blink';
-    const blinkPreview = api.renderer.resolveCharacterParams(texture, player, { blink: false });
+    // 编辑眨眼动作时，普通预览画布也直接显示眨眼参数
+    api.shared.state.actionEditing = 'Blink';
+    const blinkPreview = api.renderer.resolveCharacterParams(flat, player, { blink: false });
     assert.equal(blinkPreview.OffsetX, 30);
     assert.equal(blinkPreview.TextureURL, 'https://example.com/blink.png');
 });
 
-test('StateSettings validation keeps future/unknown state data and drops invalid keys', () => {
+test('action key schema validates linked keys, preserves future types and drops invalid keys', () => {
     const { api } = session();
+    const { composeActionKey, parseActionKey } = api.actionKeys;
+    const expression = 'Expression:Eyes:Shy';
+    const custom = 'Expression:画稿子组:奇遇';
+    const linked = composeActionKey(['Yoked+Kneel', expression, custom, 'Blink']);
+    assert.ok(linked.includes('\u001f'));
+    assert.deepEqual(Array.from(parseActionKey(linked).atoms, atom => atom.token), [
+        'Yoked+Kneel', expression, custom, 'Blink'
+    ]);
+    assert.equal(composeActionKey(['Yoked+Kneel', 'Expression:Eyes:Shy', 'Expression:Eyes:Closed']), null);
+    assert.equal(composeActionKey(['Yoked', 'Hogtied']), null);
+    assert.equal(parseActionKey('bad key'), null);
+    assert.equal(parseActionKey('Expression:a:b:c'), null);
+
     const raw = {
-        StateSettings: {
+        ActionSettings: {
             Blink: { enabled: true, OffsetX: 5, FutureStateField: 'keep' },
-            'Expression:Eyes:Shy': { enabled: true, Rotation: 15 },
-            'Expression:画稿子组:奇遇': { enabled: true, OffsetX: 7 },
+            [expression]: { enabled: true, Rotation: 15 },
+            [custom]: { enabled: true, OffsetX: 7 },
             'Effect:Blind': { enabled: true, OffsetX: 3 },
             'bad key': { enabled: true, OffsetX: 1 },
             'Expression:a:b:c': { enabled: true },
         }
     };
     const strict = api.validation.sanitizeTexture(raw);
-    assert.equal(strict.StateSettings.Blink.enabled, true);
-    assert.equal(strict.StateSettings.Blink.FutureStateField, undefined);
-    assert.equal(strict.StateSettings['Expression:Eyes:Shy'].Rotation, 15);
-    assert.equal(strict.StateSettings['Expression:画稿子组:奇遇'].OffsetX, 7);
-    assert.equal(strict.StateSettings['Effect:Blind'], undefined);
-    assert.equal(strict.StateSettings['bad key'], undefined);
-    assert.equal(strict.StateSettings['Expression:a:b:c'], undefined);
+    assert.equal(strict.ActionSettings.Blink.enabled, true);
+    assert.equal(strict.ActionSettings.Blink.FutureStateField, undefined);
+    assert.equal(strict.ActionSettings[expression].Rotation, 15);
+    assert.equal(strict.ActionSettings[custom].OffsetX, 7);
+    assert.equal(strict.ActionSettings['Effect:Blind'], undefined);
+    assert.equal(strict.ActionSettings['bad key'], undefined);
+    assert.equal(strict.ActionSettings['Expression:a:b:c'], undefined);
 
     const preserved = api.validation.sanitizeTexturePreservingUnknown(raw);
-    assert.equal(preserved.StateSettings.Blink.FutureStateField, 'keep');
-    assert.equal(preserved.StateSettings['Effect:Blind'].OffsetX, 3);
-    assert.equal(preserved.StateSettings['bad key'], undefined);
+    assert.equal(preserved.ActionSettings.Blink.FutureStateField, 'keep');
+    assert.equal(preserved.ActionSettings['Effect:Blind'].OffsetX, 3);
+    assert.equal(preserved.ActionSettings['bad key'], undefined);
     const emptyA = api.validation.sanitizeTexture({});
     const emptyB = api.validation.sanitizeTexture({});
-    emptyA.StateSettings.Blink = { enabled: true };
-    assert.equal(emptyB.StateSettings.Blink, undefined);
+    emptyA.ActionSettings.Blink = { enabled: true };
+    assert.equal(emptyB.ActionSettings.Blink, undefined);
 });
 
-test('state binding page selects blink/expression states and toggles the edit target', () => {
+test('action selection page batches poses, expressions and linked conditions into ActionSettings', () => {
     const { api, context } = session({
         AssetGroup: [
             { Name: 'Eyes', AllowExpression: ['Shy', 'Closed'] },
             { Name: 'Mouth', AllowExpression: ['Happy'] },
-        ]
+        ],
+        PoseRecord: {
+            BaseUpper: { Name: 'BaseUpper', Category: 'BodyUpper', AllowMenu: true },
+            Yoked: { Name: 'Yoked', Category: 'BodyUpper', AllowMenu: true },
+            BaseLower: { Name: 'BaseLower', Category: 'BodyLower', AllowMenu: true },
+            Kneel: { Name: 'Kneel', Category: 'BodyLower', AllowMenu: true },
+        }
     });
     context.MouseX = 0;
     context.MouseY = 0;
     context.MouseIn = (x, y, w, h) => context.MouseX >= x && context.MouseX < x + w
         && context.MouseY >= y && context.MouseY < y + h;
-    const target = item([texture()]);
+    const dropdowns = new Map();
+    context.document = {
+        getElementById: id => dropdowns.get(id) || null,
+        createElement: () => {
+            const el = {
+                style: {}, children: [], value: "",
+                set innerHTML(_) { this.children = []; },
+                appendChild(child) { this.children.push(child); },
+                remove() { dropdowns.delete(this.id); },
+                addEventListener() {}
+            };
+            return el;
+        },
+        body: { appendChild(el) { dropdowns.set(el.id, el); } }
+    };
+    const target = item([api.validation.sanitizeTexture(texture())]);
     const shared = api.shared.state;
     shared.currentEditTexture = 0;
     shared.tempTextureData = JSON.parse(JSON.stringify(target.Property.Textures[0]));
+    const click = (x, y) => {
+        context.MouseX = x;
+        context.MouseY = y;
+        api.editor.handleTextureEditClick(target, 0, {});
+    };
+    const clickGrid = index => click(
+        api.constants.ACTION_PAGE_GRID_X + (index % api.constants.ACTION_PAGE_COLS) * (api.constants.ACTION_PAGE_BTN_W + api.constants.ACTION_PAGE_COL_GAP) + 5,
+        api.constants.ACTION_PAGE_GRID_Y + Math.floor(index / api.constants.ACTION_PAGE_COLS) * api.constants.ACTION_PAGE_ROW_STEP + 5
+    );
+    const clickTab = index => click(
+        api.constants.ACTION_PAGE_TAB_X + (index % api.constants.ACTION_PAGE_TAB_COLS) * (api.constants.ACTION_PAGE_TAB_W + api.constants.ACTION_PAGE_TAB_COL_GAP) + 5,
+        api.constants.ACTION_PAGE_TAB_START_Y + Math.floor(index / api.constants.ACTION_PAGE_TAB_COLS) * (api.constants.ACTION_PAGE_TAB_H + api.constants.ACTION_PAGE_TAB_ROW_GAP) + 5
+    );
 
-    // 正常编辑底栏的「状态」入口打开状态绑定页面，默认停在眨眼分组
-    context.MouseX = api.constants.STATE_ENTRY_BTN_X + 5;
-    context.MouseY = api.constants.POSE_BUTTON_Y + 5;
-    api.editor.handleTextureEditClick(target, 0, {});
-    assert.equal(shared.statePageOpen, true);
-    assert.equal(shared.statePageGroup, 'Blink');
+    // 正常编辑底栏的「批量配置」打开统一动作选择页
+    click(api.constants.POSE_SWITCH_X + 5, api.constants.POSE_BUTTON_Y + 5);
+    assert.equal(shared.actionSwitchMode, 'select');
+    assert.equal(shared.actionPageGroup, 'pose:BodyUpper');
 
-    // 选中眨眼值 → 创建并启用配置，进入状态编辑
-    context.MouseX = api.constants.STATE_PAGE_GRID_X + 5;
-    context.MouseY = api.constants.STATE_PAGE_GRID_Y + 5;
-    api.editor.handleTextureEditClick(target, 0, {});
-    assert.equal(shared.stateEditing, 'Blink');
-    assert.equal(shared.statePageOpen, false);
-    assert.equal(shared.tempTextureData.StateSettings.Blink.enabled, true);
+    // 选择上身 Yoked、下身 Kneel、眼睛 Shy -> 联动组合
+    clickGrid(1); // BodyUpper: BaseUpper, Yoked...
+    clickTab(1); // BodyLower
+    assert.equal(shared.actionPageGroup, 'pose:BodyLower');
+    clickGrid(2); // BaseLower, LegsClosed, Kneel...
+    clickTab(4); // Expr: Eyes (groups: upper, lower, full, blink, Eyes...)
+    assert.equal(shared.actionPageGroup, 'expr:Eyes');
+    clickGrid(0); // Shy
 
-    // 状态编辑底栏可重新打开状态页并切换分组，选择表情状态
-    context.MouseX = api.constants.STATE_BAR_SWITCH_X + 5;
-    context.MouseY = api.constants.POSE_BUTTON_Y + 5;
-    api.editor.handleTextureEditClick(target, 0, {});
-    const eyesTabY = api.constants.STATE_PAGE_TAB_START_Y + (api.constants.STATE_PAGE_TAB_H + api.constants.STATE_PAGE_TAB_GAP);
-    context.MouseX = api.constants.STATE_PAGE_TAB_X + 5;
-    context.MouseY = eyesTabY + 5;
-    api.editor.handleTextureEditClick(target, 0, {});
-    assert.equal(shared.statePageGroup, 'Eyes');
-    context.MouseX = api.constants.STATE_PAGE_GRID_X + 5;
-    context.MouseY = api.constants.STATE_PAGE_GRID_Y + 5;
-    api.editor.handleTextureEditClick(target, 0, {});
-    assert.equal(shared.stateEditing, 'Expression:Eyes:Shy');
-    assert.equal(shared.tempTextureData.StateSettings['Expression:Eyes:Shy'].enabled, true);
+    const browserSelection = api.editor.composeSelectedActionKeys(shared.actionSelectedList);
+    assert.equal(browserSelection.valid, true);
+    assert.deepEqual(Array.from(browserSelection.keys), [
+        api.actionKeys.composeActionKey(['Yoked+Kneel', 'Expression:Eyes:Shy'])
+    ]);
 
-    // 底栏可切换启用/停用并返回全局
-    context.MouseX = api.constants.STATE_BAR_ENABLED_X + 5;
-    context.MouseY = api.constants.POSE_BUTTON_Y + 5;
-    api.editor.handleTextureEditClick(target, 0, {});
-    assert.equal(shared.tempTextureData.StateSettings['Expression:Eyes:Shy'].enabled, false);
-    context.MouseX = api.constants.STATE_BAR_BACK_X + 5;
-    context.MouseY = api.constants.POSE_BUTTON_Y + 5;
-    api.editor.handleTextureEditClick(target, 0, {});
-    assert.equal(shared.stateEditing, null);
+    // 编辑选中 -> 批量编辑页，条目启用并可使用底部开关停用
+    click(api.constants.ACTION_PAGE_EDIT_X + 5, api.constants.ACTION_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionSwitchMode, 'special');
+    assert.equal(shared.actionComboList.length, 1);
+    assert.equal(shared.actionEditing, browserSelection.keys[0]);
+    assert.equal(shared.tempTextureData.ActionSettings[shared.actionEditing].enabled, true);
+    click(api.constants.POSE_COMBO_ENABLED_X + 5, api.constants.POSE_COMBO_SAVE_Y);
+    assert.equal(shared.tempTextureData.ActionSettings[shared.actionEditing].enabled, false);
+
+    // 保存并返回动作选择页，再返回正常编辑面板
+    click(api.constants.POSE_COMBO_SAVE_X + 5, api.constants.POSE_COMBO_SAVE_Y);
+    assert.equal(shared.actionSwitchMode, 'select');
+    assert.equal(shared.actionEditing, null);
+    click(api.constants.ACTION_PAGE_RETURN_X + 5, api.constants.ACTION_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionSwitchMode, false);
+    assert.equal(shared.actionSelectedList.length, 0);
+
+    // 组合规则：同组多值为备选，不同组/姿势/眨眼相乘联动；上身单独选择为不完整姿势
+    assert.deepEqual(Array.from(api.editor.composeSelectedActionKeys(['Expression:Eyes:Shy', 'Expression:Mouth:Happy']).keys), [
+        api.actionKeys.composeActionKey(['Expression:Eyes:Shy', 'Expression:Mouth:Happy'])
+    ]);
+    assert.deepEqual(Array.from(api.editor.composeSelectedActionKeys([
+        'Yoked', 'Kneel', 'Expression:Eyes:Shy', 'Expression:Eyes:Closed', 'Blink'
+    ]).keys), [
+        api.actionKeys.composeActionKey(['Yoked+Kneel', 'Expression:Eyes:Shy', 'Blink']),
+        api.actionKeys.composeActionKey(['Yoked+Kneel', 'Expression:Eyes:Closed', 'Blink']),
+    ]);
+    const invalidPose = api.editor.composeSelectedActionKeys(['Yoked', 'Expression:Eyes:Shy']);
+    assert.equal(invalidPose.valid, false);
+    assert.equal(invalidPose.poseInvalid, true);
+    assert.equal(api.editor.composeSelectedActionKeys(['Blink']).valid, true);
 });

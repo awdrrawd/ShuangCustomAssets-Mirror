@@ -9,12 +9,11 @@ import {
     MAX_TEXTURE_COUNT, TEXTURES_PER_PAGE, LAYER_NAMES,
     DEFAULT_TEXTURE, DEFAULT_PROPS, HIDE_CATEGORIES, trimTrailingNulls
 } from "./constants.js";
-import { state, resetDragState, showStatus } from "./state.js";
+import { state, resetDragState, resetActionState, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, hasCategoryOverrides } from "./hideArray.js";
 import { drawHoverTooltip } from "./hoverTooltip.js";
 import { createEditInputs, unregisterPoseHook } from "./editPanel.js";
-import { resetStateBinding } from "./state.js";
 import { exportConfig, importConfig } from "./importExport.js";
 import { Logger } from "@lib/utils.js";
 import { extractDomain, addDomainToWhitelist, isPlayerBlocked, togglePlayerBlocked } from "./settings.js";
@@ -344,7 +343,7 @@ export function returnToListFromSubview() {
             if (!item.Property) item.Property = { Textures: [] };
             if (!item.Property.Textures) item.Property.Textures = [];
             if (state.originalEditTexture) {
-                // 编辑已存在图层：深拷贝还原（避免 PoseSettings 引用共享）
+                // 编辑已存在图层：深拷贝还原（避免 ActionSettings 引用共享）
                 item.Property.Textures[state.currentEditTexture] = JSON.parse(JSON.stringify(state.originalEditTexture));
             } else {
                 // 新增但未确认的图层：取消即清空该槽位
@@ -368,8 +367,7 @@ export function returnToListFromSubview() {
     state.originalEditTexture = null;
     state.originalOverridePriority = undefined;
     state.pendingDomainToAdd = null;
-    state.poseSwitchMode = false;
-    resetStateBinding();
+    resetActionState();
     unregisterPoseHook();
     resetDragState();
     state.currentView = "list";

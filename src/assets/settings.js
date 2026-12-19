@@ -598,7 +598,7 @@ function _renderBlockedPage() {
 
 /**
  * 遍历当前房间所有玩家的自定义贴图道具，收集所有不在白名单中的贴图 URL
- * 同时检查全局 TextureURL 和 PoseSettings 中各姿势覆盖的 TextureURL
+ * 同时检查全局 TextureURL 和 ActionSettings 中各动作（姿势/表情/眨眼/联动）覆盖的 TextureURL
  * @returns {{name: string, url: string, domain: string}[]}
  */
 function collectUntrustedUrls() {
@@ -627,19 +627,11 @@ function collectUntrustedUrls() {
                 if (!texture) continue;
                 // 全局 URL
                 _addIfUntrusted(results, name, texture.TextureURL);
-                // 姿势级 URL（不同姿势可能使用不同贴图源）
-                if (texture.PoseSettings && typeof texture.PoseSettings === "object") {
-                    for (const ps of Object.values(texture.PoseSettings)) {
-                        if (ps && typeof ps === "object") {
-                            _addIfUntrusted(results, name, ps.TextureURL);
-                        }
-                    }
-                }
-                // 表情/眨眼状态级 URL（绑定状态时可能切换贴图源）
-                if (texture.StateSettings && typeof texture.StateSettings === "object") {
-                    for (const ss of Object.values(texture.StateSettings)) {
-                        if (ss && typeof ss === "object") {
-                            _addIfUntrusted(results, name, ss.TextureURL);
+                // 动作级 URL（姿势 / 表情 / 眨眼 / 联动条件可能切换贴图源）
+                if (texture.ActionSettings && typeof texture.ActionSettings === "object") {
+                    for (const settings of Object.values(texture.ActionSettings)) {
+                        if (settings && typeof settings === "object" && !Array.isArray(settings)) {
+                            _addIfUntrusted(results, name, settings.TextureURL);
                         }
                     }
                 }

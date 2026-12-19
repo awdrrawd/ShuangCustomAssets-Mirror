@@ -22,26 +22,23 @@ import {
     POSE_LABELS, getPoseKey, POSE_BAR_Y, POSE_TOGGLE_H, POSE_BUTTON_Y,
     POSE_EDIT_TOGGLE_X, POSE_EDIT_TOGGLE_W, POSE_ACTIVE_TOGGLE_X, POSE_ACTIVE_TOGGLE_W,
     POSE_SWITCH_X, POSE_SWITCH_W,
-    POSE_PAGE_BTN_W, POSE_PAGE_BTN_H, POSE_PAGE_BTN_GAP, POSE_PAGE_START_X,
-    POSE_PAGE_COLS, POSE_PAGE_START_Y, POSE_PAGE_ROW_STEP, POSE_PAGE_CATEGORY_GAP,
-    POSE_PAGE_LABEL_X, POSE_PAGE_LABEL_Y_OFFSET,
-    POSE_PAGE_BOTTOM_Y,
-    POSE_SPECIAL_BTN_X, POSE_SPECIAL_BTN_W, POSE_CONFIRM_BTN_X, POSE_CONFIRM_BTN_W,
     POSE_COMBO_LEFT_X, POSE_COMBO_RIGHT_X, POSE_COMBO_BTN_W, POSE_COMBO_NAME_Y,
     POSE_COMBO_DROPDOWN_ID, POSE_COMBO_DROPDOWN_X, POSE_COMBO_DROPDOWN_Y, POSE_COMBO_DROPDOWN_W, POSE_COMBO_DROPDOWN_H,
-    POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y,
+    POSE_COMBO_ENABLED_X, POSE_COMBO_ENABLED_W,
+    POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y, POSE_COMBO_SAVE_W,
     POSE_CATEGORIES, trimTrailingNulls,
-    BLINK_STATE_KEY, EXPRESSION_STATE_PREFIX, makeExpressionStateKey,
-    STATE_ENTRY_BTN_X, STATE_ENTRY_BTN_W, STATE_ENTRY_BTN_H,
-    STATE_BAR_LABEL_X, STATE_BAR_LABEL_Y, STATE_BAR_ENABLED_X, STATE_BAR_ENABLED_W,
-    STATE_BAR_SWITCH_X, STATE_BAR_SWITCH_W, STATE_BAR_BACK_X, STATE_BAR_BACK_W,
-    STATE_PAGE_TAB_X, STATE_PAGE_TAB_W, STATE_PAGE_TAB_H, STATE_PAGE_TAB_START_Y, STATE_PAGE_TAB_GAP,
-    STATE_PAGE_GRID_X, STATE_PAGE_GRID_Y, STATE_PAGE_BTN_W, STATE_PAGE_BTN_H,
-    STATE_PAGE_COLS, STATE_PAGE_ROWS, STATE_PAGE_COL_GAP, STATE_PAGE_ROW_STEP,
-    STATE_PAGE_PREV_X, STATE_PAGE_PREV_W, STATE_PAGE_NEXT_X, STATE_PAGE_NEXT_W,
-    STATE_PAGE_RETURN_X, STATE_PAGE_RETURN_W, STATE_PAGE_BOTTOM_Y
+    ACTION_PAGE_TAB_X, ACTION_PAGE_TAB_W, ACTION_PAGE_TAB_H, ACTION_PAGE_TAB_START_Y,
+    ACTION_PAGE_TAB_COL_GAP, ACTION_PAGE_TAB_ROW_GAP, ACTION_PAGE_TAB_COLS, ACTION_PAGE_TAB_ROWS,
+    ACTION_PAGE_GRID_X, ACTION_PAGE_GRID_Y, ACTION_PAGE_BTN_W, ACTION_PAGE_BTN_H,
+    ACTION_PAGE_COLS, ACTION_PAGE_ROWS, ACTION_PAGE_COL_GAP, ACTION_PAGE_ROW_STEP,
+    ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_EDIT_X, ACTION_PAGE_EDIT_W,
+    ACTION_PAGE_PREV_X, ACTION_PAGE_PREV_W, ACTION_PAGE_NEXT_X, ACTION_PAGE_NEXT_W,
+    ACTION_PAGE_PAGE_INFO_X, ACTION_PAGE_RETURN_X, ACTION_PAGE_RETURN_W
 } from "./constants.js";
-import { state, resetDragState, resetStateBinding, showStatus } from "./state.js";
+import {
+    BLINK_ACTION_KEY, makeExpressionActionKey, composeActionKey, parseActionKey, compareExpressionGroups
+} from "./actionKeys.js";
+import { state, resetDragState, resetActionState, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { getCorsImage, Logger, hideNumberInputSpinner } from "@lib/utils.js";
 import { getAnimatedImage } from "@lib/gifPlayer.js";
@@ -50,17 +47,14 @@ import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js"
 
 /**
  * 获取当前编辑目标对象（全局配置或姿势独立配置）
- * 这是姿势感知编辑的核心抽象：根据 state.poseEditing 决定读写哪个对象
- * - poseEditing 非 null 且对应 PoseSettings 存在：返回该姿势的独立配置对象
+ * 这是动作感知编辑的核心抽象：根据 state.actionEditing 决定读写哪个对象
+ * - actionEditing 非 null 且对应 ActionSettings 存在：返回该动作的独立配置对象
  * - 否则：返回 tempTextureData（全局配置）
  * @returns {object|null}
  */
 export function getEditTarget() {
-    if (state.stateEditing && state.tempTextureData?.StateSettings?.[state.stateEditing]) {
-        return state.tempTextureData.StateSettings[state.stateEditing];
-    }
-    if (state.poseEditing && state.tempTextureData?.PoseSettings?.[state.poseEditing]) {
-        return state.tempTextureData.PoseSettings[state.poseEditing];
+    if (state.actionEditing && state.tempTextureData?.ActionSettings?.[state.actionEditing]) {
+        return state.tempTextureData.ActionSettings[state.actionEditing];
     }
     return state.tempTextureData;
 }
@@ -75,7 +69,7 @@ export function refreshEditInputs() {
 }
 
 /**
- * 从全局配置继承所有字段，生成姿势独立配置的初始对象
+ * 从全局配置继承所有字段，生成动作独立配置的初始对象
  * @returns {object}
  */
 function inheritGlobalFields(enabled = false) {
@@ -107,30 +101,30 @@ function clearPreviewPose() {
 }
 
 /**
- * 根据视角模式和生效状态派生 poseEditing
- * - 全局视角：poseEditing 始终为 null
- * - 当前姿势视角 + 生效=独特：poseEditing = poseKey
- * - 当前姿势视角 + 生效=全局：poseEditing = null
+ * 根据视角模式和生效状态派生 actionEditing（当前姿势的纯姿势动作键）
+ * - 全局视角：actionEditing 始终为 null
+ * - 当前姿势视角 + 生效=独特：actionEditing = poseKey
+ * - 当前姿势视角 + 生效=全局：actionEditing = null
  * @param {string} poseKey - 当前姿势键名
  */
-function derivePoseEditing(poseKey) {
+function deriveActionEditing(poseKey) {
     if (!state.poseViewMode) {
-        state.poseEditing = null;
+        state.actionEditing = null;
         return;
     }
-    const ps = state.tempTextureData?.PoseSettings?.[poseKey];
-    state.poseEditing = (ps && ps.enabled === true) ? poseKey : null;
+    const ps = poseKey ? state.tempTextureData?.ActionSettings?.[poseKey] : null;
+    state.actionEditing = (ps && ps.enabled === true) ? poseKey : null;
 }
 
 /**
  * 切换到另一个姿势的编辑视图
- * - 全局视角：poseEditing 始终 null
- * - 当前姿势视角：根据新姿势的 enabled 状态决定 poseEditing
+ * - 全局视角：actionEditing 始终 null
+ * - 当前姿势视角：根据新姿势的 enabled 状态决定 actionEditing
  * @param {string|null} newPoseKey - 新姿势键名
  */
 export function switchPose(newPoseKey) {
     if (!newPoseKey) {
-        state.poseEditing = null;
+        state.actionEditing = null;
         refreshEditInputs();
         return;
     }
@@ -143,7 +137,7 @@ export function switchPose(newPoseKey) {
         setPreviewPose(poseName);
     }
 
-    derivePoseEditing(newPoseKey);
+    deriveActionEditing(newPoseKey);
     refreshEditInputs();
 }
 
@@ -171,7 +165,7 @@ export function drawPoseBar() {
         // 小字标签"生效"（开关2上方）+ 开关2：始终显示
         DrawText(t("editPanel.active"), POSE_ACTIVE_TOGGLE_X + POSE_ACTIVE_TOGGLE_W / 2, POSE_BAR_Y - 28, "White", "Black");
 
-        const ps = state.tempTextureData?.PoseSettings?.[poseKey];
+        const ps = state.tempTextureData?.ActionSettings?.[poseKey];
         const isActive = ps?.enabled === true;
         DrawButton(POSE_ACTIVE_TOGGLE_X, POSE_BUTTON_Y,
             POSE_ACTIVE_TOGGLE_W, POSE_TOGGLE_H,
@@ -180,7 +174,7 @@ export function drawPoseBar() {
             t("editPanel.switch_config_source_for_current_pose"), false);
     }
 
-    // "批量配置"按钮：打开姿势选择页面
+    // "批量配置"按钮：打开动作（姿势 / 表情 / 眨眼）选择页面
     DrawButton(POSE_SWITCH_X, POSE_BUTTON_Y,
         POSE_SWITCH_W, POSE_TOGGLE_H,
         t("editPanel.batch"), "White", null,
@@ -195,10 +189,10 @@ export function handlePoseBarClick() {
     const C = CharacterGetCurrent();
     const poseKey = getPoseKey(C?.DrawPose);
 
-    // "批量配置"按钮：进入姿势选择页面
+    // "批量配置"按钮：进入动作选择页面
     if (MouseIn(POSE_SWITCH_X, POSE_BUTTON_Y,
             POSE_SWITCH_W, POSE_TOGGLE_H)) {
-        state.poseSwitchMode = "select";
+        openActionSwitchPage();
         return true;
     }
 
@@ -211,11 +205,11 @@ export function handlePoseBarClick() {
                 // 切到当前姿势视角：设置预览姿势
                 const parts = poseKey.split("+");
                 setPreviewPose(parts[0] || poseKey);
-                derivePoseEditing(poseKey);
+                deriveActionEditing(poseKey);
             } else {
-                // 切到全局视角：清除预览，poseEditing = null
+                // 切到全局视角：清除预览，actionEditing = null
                 clearPreviewPose();
-                state.poseEditing = null;
+                state.actionEditing = null;
             }
             refreshEditInputs();
             return true;
@@ -225,21 +219,20 @@ export function handlePoseBarClick() {
         if (MouseIn(POSE_ACTIVE_TOGGLE_X, POSE_BUTTON_Y,
                 POSE_ACTIVE_TOGGLE_W, POSE_TOGGLE_H)) {
             if (!state.tempTextureData) return true;
-            if (!state.tempTextureData.PoseSettings) {
-                state.tempTextureData.PoseSettings = {};
+            if (!state.tempTextureData.ActionSettings) {
+                state.tempTextureData.ActionSettings = {};
             }
-            let ps = state.tempTextureData.PoseSettings[poseKey];
+            let ps = state.tempTextureData.ActionSettings[poseKey];
             if (!ps) {
                 // 不存在则创建（从全局继承），直接设为 enabled=true
-                ps = inheritGlobalFields();
-                ps.enabled = true;
-                state.tempTextureData.PoseSettings[poseKey] = ps;
+                ps = inheritGlobalFields(true);
+                state.tempTextureData.ActionSettings[poseKey] = ps;
             } else {
                 ps.enabled = !(ps.enabled === true);
             }
-            // 如果视角模式为当前姿势视角，需要更新 poseEditing
+            // 如果视角模式为当前姿势视角，需要更新 actionEditing
             if (state.poseViewMode) {
-                derivePoseEditing(poseKey);
+                deriveActionEditing(poseKey);
             }
             state._fieldsDirty = true;
             return true;
@@ -248,9 +241,8 @@ export function handlePoseBarClick() {
     return false;
 }
 
-// === 状态绑定（表情 / 眨眼）编辑 ===
+// === 动作选择页（姿势 / 表情 / 眨眼统一多选 + 批量联动）===
 
-const STANDARD_EXPRESSION_GROUP_ORDER = ["Eyebrows", "Eyes", "Eyes2", "Mouth", "Blush", "Fluids", "Emoticon", "Pussy"];
 const EXPRESSION_GROUP_LABEL_KEYS = {
     Eyebrows: "editPanel.exp_group_eyebrows",
     Eyes: "editPanel.exp_group_eyes",
@@ -267,18 +259,26 @@ function expressionGroupLabel(groupName) {
     return key ? t(key) : groupName;
 }
 
-function stateKeyLabel(key) {
-    if (key === BLINK_STATE_KEY) return t("editPanel.state_blink");
-    if (typeof key === "string" && key.startsWith(EXPRESSION_STATE_PREFIX)) {
-        const rest = key.slice(EXPRESSION_STATE_PREFIX.length);
-        const sep = rest.indexOf(":");
-        if (sep > 0) return `${expressionGroupLabel(rest.slice(0, sep))} = ${rest.slice(sep + 1)}`;
-    }
-    return String(key);
+function poseLabelForUI(poseKey) {
+    return String(poseKey || "").split("+").map(name => {
+        const label = POSE_LABELS[name];
+        return label ? L(label.cn, label.en) : name;
+    }).join(" + ");
+}
+
+/** 动作键展示名：姿势 + 表情 + 眨眼条件用 " · " 连接 */
+function actionKeyLabel(key) {
+    const parsed = parseActionKey(key);
+    if (!parsed) return String(key);
+    return parsed.atoms.map(atom => {
+        if (atom.type === "pose") return poseLabelForUI(atom.value);
+        if (atom.type === "expression") return `${expressionGroupLabel(atom.group)} = ${atom.value}`;
+        return t("editPanel.state_blink");
+    }).join(" · ");
 }
 
 /** 动态读取游戏当前的表情组与允许值（含模组自定义组，不硬编码表情表） */
-function getExpressionStateGroups() {
+function getExpressionGroups() {
     const map = new Map();
     const addGroup = group => {
         const name = group?.Name;
@@ -294,385 +294,331 @@ function getExpressionStateGroups() {
     if (map.size === 0 && typeof Player !== "undefined" && Array.isArray(Player?.Appearance)) {
         for (const item of Player.Appearance) addGroup(item?.Asset?.Group);
     }
-    const rank = name => {
-        const index = STANDARD_EXPRESSION_GROUP_ORDER.indexOf(name);
-        return index >= 0 ? index : STANDARD_EXPRESSION_GROUP_ORDER.length;
-    };
-    const names = [...map.keys()].sort((a, b) => {
-        const ra = rank(a), rb = rank(b);
-        if (ra !== rb) return ra - rb;
-        return a < b ? -1 : a > b ? 1 : 0;
-    });
-    return [
-        { name: BLINK_STATE_KEY, label: t("editPanel.state_blink"), values: null },
-        ...names.map(name => ({ name, label: expressionGroupLabel(name), values: map.get(name) }))
-    ];
+    return [...map.entries()]
+        .sort(([a], [b]) => compareExpressionGroups(a, b))
+        .map(([name, values]) => ({ name, label: expressionGroupLabel(name), values }));
 }
 
-/** 状态绑定页面当前分组/分页的绘制与命中共用数据 */
-function getStatePageData() {
-    const groups = getExpressionStateGroups();
-    const active = groups.find(group => group.name === state.statePageGroup) || groups[0];
-    const items = active.name === BLINK_STATE_KEY
-        ? [{ key: BLINK_STATE_KEY, label: t("editPanel.state_blink") }]
-        : active.values.map(value => ({ key: makeExpressionStateKey(active.name, value), label: value }));
-    const pageSize = STATE_PAGE_COLS * STATE_PAGE_ROWS;
+/** 动作选择页左侧分组：姿势分类 → 眨眼 → 表情组 */
+function getActionGroups() {
+    const poseGroups = Object.entries(POSE_CATEGORIES).map(([catKey, cat]) => ({
+        id: `pose:${catKey}`,
+        kind: "pose",
+        groupName: catKey,
+        poses: cat.poses,
+        label: L(cat.label, cat.labelEn)
+    }));
+    const blinkGroup = { id: "blink", kind: "blink", label: t("editPanel.state_blink") };
+    const expressionGroups = getExpressionGroups().map(group => ({
+        id: `expr:${group.name}`,
+        kind: "expression",
+        groupName: group.name,
+        values: group.values,
+        label: group.label
+    }));
+    return [...poseGroups, blinkGroup, ...expressionGroups];
+}
+
+function getActionGroupItems(active) {
+    if (active.kind === "pose") {
+        return active.poses.map(poseName => ({
+            atom: poseName,
+            label: poseLabelForUI(poseName)
+        }));
+    }
+    if (active.kind === "blink") {
+        return [{ atom: BLINK_ACTION_KEY, label: t("editPanel.state_blink") }];
+    }
+    return active.values.map(value => ({
+        atom: makeExpressionActionKey(active.groupName, value),
+        label: value
+    }));
+}
+
+function getActionPageData() {
+    const groups = getActionGroups();
+    const active = groups.find(group => group.id === state.actionPageGroup) || groups[0];
+    const items = getActionGroupItems(active);
+    const pageSize = ACTION_PAGE_COLS * ACTION_PAGE_ROWS;
     const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
-    const page = Math.min(Math.max(0, state.statePagePage | 0), totalPages - 1);
+    const page = Math.min(Math.max(0, state.actionPagePage | 0), totalPages - 1);
     return {
         groups, active, items, page, totalPages,
         pageItems: items.slice(page * pageSize, (page + 1) * pageSize)
     };
 }
 
-function stateGridPosition(index) {
+function actionGridPosition(index) {
     return {
-        x: STATE_PAGE_GRID_X + (index % STATE_PAGE_COLS) * (STATE_PAGE_BTN_W + STATE_PAGE_COL_GAP),
-        y: STATE_PAGE_GRID_Y + Math.floor(index / STATE_PAGE_COLS) * STATE_PAGE_ROW_STEP
+        x: ACTION_PAGE_GRID_X + (index % ACTION_PAGE_COLS) * (ACTION_PAGE_BTN_W + ACTION_PAGE_COL_GAP),
+        y: ACTION_PAGE_GRID_Y + Math.floor(index / ACTION_PAGE_COLS) * ACTION_PAGE_ROW_STEP
     };
 }
 
-function openStatePage() {
-    const groups = getExpressionStateGroups();
-    let targetGroup = state.statePageGroup;
-    if (state.stateEditing) {
-        if (state.stateEditing === BLINK_STATE_KEY) targetGroup = BLINK_STATE_KEY;
-        else if (state.stateEditing.startsWith(EXPRESSION_STATE_PREFIX)) {
-            const rest = state.stateEditing.slice(EXPRESSION_STATE_PREFIX.length);
-            const sep = rest.indexOf(":");
-            if (sep > 0) targetGroup = rest.slice(0, sep);
+function actionTabPosition(index) {
+    const col = index % ACTION_PAGE_TAB_COLS;
+    const row = Math.floor(index / ACTION_PAGE_TAB_COLS);
+    return {
+        x: ACTION_PAGE_TAB_X + col * (ACTION_PAGE_TAB_W + ACTION_PAGE_TAB_COL_GAP),
+        y: ACTION_PAGE_TAB_START_Y + row * (ACTION_PAGE_TAB_H + ACTION_PAGE_TAB_ROW_GAP)
+    };
+}
+
+function actionGroupHasSelection(group) {
+    const selected = new Set(state.actionSelectedList);
+    if (group.kind === "pose") return group.poses.some(pose => selected.has(pose));
+    if (group.kind === "blink") return selected.has(BLINK_ACTION_KEY);
+    return [...selected].some(token => {
+        const parsed = parseActionKey(token);
+        return parsed?.atoms.length === 1 && parsed.atoms[0].type === "expression"
+            && parsed.atoms[0].group === group.groupName;
+    });
+}
+
+/**
+ * 将选中的动作原子（姿势 / 表情 / 眨眼）组合成待配置的动作键：
+ * - 上身手部姿势 × 腿部姿势、全身姿势各自作为姿势备选；
+ * - 同一表情组的多个值为互斥备选，不同表情组 / 眨眼 / 姿势之间按联动条件相乘；
+ * - 例：选「举手 + 跪姿」和「眼睛 = 闭眼」→ 生成组合动作键 "Yoked+Kneel\u001fExpression:Eyes:Closed"；
+ *   只选表情值则生成普通表情动作键。
+ * @param {string[]} [selected]
+ * @returns {{keys:string[], valid:boolean, poseInvalid:boolean, hasSelection:boolean}}
+ */
+export function composeSelectedActionKeys(selected = state.actionSelectedList) {
+    const tokens = Array.isArray(selected) ? [...new Set(selected.filter(token => typeof token === "string"))] : [];
+    const atoms = tokens.map(token => parseActionKey(token))
+        .filter(parsed => parsed && parsed.atoms.length === 1)
+        .map(parsed => parsed.atoms[0]);
+    const selectedPose = new Set(atoms.filter(atom => atom.type === "pose").map(atom => atom.value));
+    const upper = POSE_CATEGORIES.BodyUpper.poses.filter(pose => selectedPose.has(pose));
+    const lower = POSE_CATEGORIES.BodyLower.poses.filter(pose => selectedPose.has(pose));
+    const full = POSE_CATEGORIES.BodyFull.poses.filter(pose => selectedPose.has(pose));
+    const poseInvalid = (upper.length > 0 || lower.length > 0)
+        && !(upper.length > 0 && lower.length > 0) && full.length === 0;
+
+    const expressionByGroup = new Map();
+    for (const atom of atoms) {
+        if (atom.type !== "expression") continue;
+        if (!expressionByGroup.has(atom.group)) expressionByGroup.set(atom.group, []);
+        const values = expressionByGroup.get(atom.group);
+        if (!values.includes(atom.token)) values.push(atom.token);
+    }
+    const selectedBlink = atoms.some(atom => atom.type === "blink");
+    const groups = [...expressionByGroup.keys()].sort(compareExpressionGroups);
+
+    let expressionConditions = [[]];
+    for (const group of groups) {
+        const next = [];
+        const values = expressionByGroup.get(group);
+        for (const condition of expressionConditions) {
+            for (const token of values) next.push([...condition, token]);
+        }
+        expressionConditions = next;
+    }
+    if (selectedBlink) {
+        expressionConditions = expressionConditions.map(condition => [...condition, BLINK_ACTION_KEY]);
+    }
+
+    const poseKeys = [];
+    for (const up of upper) for (const lo of lower) poseKeys.push(`${up}+${lo}`);
+    for (const fp of full) poseKeys.push(fp);
+
+    const keys = [];
+    const addKey = key => { if (key && !keys.includes(key)) keys.push(key); };
+    if (poseKeys.length > 0) {
+        for (const poseKey of poseKeys) {
+            for (const condition of expressionConditions) {
+                addKey(composeActionKey([poseKey, ...condition]));
+            }
+        }
+    } else {
+        for (const condition of expressionConditions) {
+            if (condition.length > 0) addKey(composeActionKey(condition));
         }
     }
-    if (!groups.some(group => group.name === targetGroup)) {
-        targetGroup = groups[0]?.name || BLINK_STATE_KEY;
-    }
-    state.statePageGroup = targetGroup;
-    state.statePagePage = 0;
-    if (state.stateEditing) {
-        const data = getStatePageData();
-        const index = data.items.findIndex(item => item.key === state.stateEditing);
-        if (index >= 0) state.statePagePage = Math.floor(index / (STATE_PAGE_COLS * STATE_PAGE_ROWS));
-    }
-    state.statePageOpen = true;
-    hideTransformOverlay();
+    return {
+        keys,
+        valid: !poseInvalid && keys.length > 0,
+        poseInvalid,
+        hasSelection: tokens.length > 0
+    };
 }
 
-function selectStateForEditing(key) {
+function openActionSwitchPage() {
     if (!state.tempTextureData) return;
-    if (!state.tempTextureData.StateSettings || typeof state.tempTextureData.StateSettings !== "object"
-        || Array.isArray(state.tempTextureData.StateSettings)) {
-        state.tempTextureData.StateSettings = {};
-    }
-    let cfg = state.tempTextureData.StateSettings[key];
-    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) {
-        cfg = inheritGlobalFields(true);
-        state.tempTextureData.StateSettings[key] = cfg;
-    } else {
-        cfg.enabled = true;
-    }
-    state.stateEditing = key;
-    state.statePageOpen = false;
-    state.poseEditing = null;
-    refreshEditInputs();
+    const previous = state.actionEditing ? parseActionKey(state.actionEditing) : null;
+    state.actionSwitchMode = "select";
+    state.actionSelectedList = [];
+    state.actionComboList = [];
+    state.actionComboIndex = 0;
+    state.actionPagePage = 0;
+    state.actionEditing = null;
+    if (previous?.blink) state.actionPageGroup = "blink";
+    else if (previous?.expressions?.length) state.actionPageGroup = `expr:${previous.expressions[0].group}`;
+    else state.actionPageGroup = "pose:BodyUpper";
+    hideTransformOverlay();
+    clearPreviewPose();
 }
 
-function exitStateEditingToGlobal() {
-    state.stateEditing = null;
+/** 取消/离开动作选择或批量编辑页，返回普通编辑面板 */
+export function exitActionSwitchMode() {
+    removeComboDropdown();
     const C = CharacterGetCurrent();
-    const poseKey = getPoseKey(C?.DrawPose);
-    if (state.poseViewMode) derivePoseEditing(poseKey);
-    else state.poseEditing = null;
+    state.actionSwitchMode = false;
+    state.actionSelectedList = [];
+    state.actionComboList = [];
+    state.actionComboIndex = 0;
+    state.actionPagePage = 0;
+    state.previewPoseMapping = null;
+    state.actionEditing = null;
+    if (C) {
+        if (state.poseViewMode) deriveActionEditing(getPoseKey(C.DrawPose));
+        CharacterLoadCanvas(C);
+    }
     refreshEditInputs();
 }
 
-function drawStateBar() {
-    const key = state.stateEditing;
-    const cfg = state.tempTextureData?.StateSettings?.[key];
-    const enabled = cfg?.enabled === true;
-    DrawText(t("editPanel.state_editing", [stateKeyLabel(key)]),
-        STATE_BAR_LABEL_X, STATE_BAR_LABEL_Y, "White", "Black");
-    DrawButton(STATE_BAR_ENABLED_X, POSE_BUTTON_Y, STATE_BAR_ENABLED_W, POSE_TOGGLE_H,
-        enabled ? t("editPanel.state_disable") : t("editPanel.state_enable"),
-        enabled ? "#4CAF50" : "White", null, t("editPanel.state_enable_help"), false);
-    DrawButton(STATE_BAR_SWITCH_X, POSE_BUTTON_Y, STATE_BAR_SWITCH_W, POSE_TOGGLE_H,
-        t("editPanel.state"), "White", null, null, false);
-    DrawButton(STATE_BAR_BACK_X, POSE_BUTTON_Y, STATE_BAR_BACK_W, POSE_TOGGLE_H,
-        t("editPanel.state_back_global"), "White", null, null, false);
-}
-
-function drawStateEntryButton() {
-    const hasEnabled = Object.values(state.tempTextureData?.StateSettings || {})
-        .some(entry => entry && typeof entry === "object" && entry.enabled === true);
-    DrawButton(STATE_ENTRY_BTN_X, POSE_BUTTON_Y, STATE_ENTRY_BTN_W, STATE_ENTRY_BTN_H,
-        t("editPanel.state"), hasEnabled ? "#4CAF50" : "White", null,
-        t("editPanel.open_state_binding"), false);
-}
-
-function drawStatePage() {
-    const data = getStatePageData();
-    DrawText(t("editPanel.state_bindings"), 1500, 360, "White", "Gray");
-    DrawText(t("editPanel.select_state_for_this_layer"), 1505, 405, "Yellow", "Black");
+/**
+ * 动作选择页：统一列出姿势分类、眨眼与动态表情组。
+ * 同一表情组多选为互斥动作，不同组/姿势/眨眼会组合成联动条件。
+ */
+export function drawActionSwitchPage() {
+    const data = getActionPageData();
+    DrawText(t("editPanel.switch_pose"), 1500, 360, "White", "Gray");
+    DrawText(t("editPanel.select_poses_for_batch_configuration"), 1505, 405, "Yellow", "Black");
+    DrawText(t("editPanel.action_link_hint", [state.actionSelectedList.length]),
+        1575, 430, "White", "Black");
 
     for (let i = 0; i < data.groups.length; i++) {
         const group = data.groups[i];
-        const tabY = STATE_PAGE_TAB_START_Y + i * (STATE_PAGE_TAB_H + STATE_PAGE_TAB_GAP);
-        DrawButton(STATE_PAGE_TAB_X, tabY, STATE_PAGE_TAB_W, STATE_PAGE_TAB_H,
-            group.label, group.name === data.active.name ? "#4CAF50" : "White", null, null, false);
+        const { x, y } = actionTabPosition(i);
+        const color = group.id === data.active.id
+            ? "#4CAF50"
+            : (actionGroupHasSelection(group) ? "#FF9800" : "White");
+        DrawButton(x, y, ACTION_PAGE_TAB_W, ACTION_PAGE_TAB_H, group.label, color, null, null, false);
     }
 
     for (let i = 0; i < data.pageItems.length; i++) {
         const item = data.pageItems[i];
-        const { x, y } = stateGridPosition(i);
-        const cfg = state.tempTextureData?.StateSettings?.[item.key];
-        const color = cfg ? (cfg.enabled === true ? "#4CAF50" : "#FF9800") : "White";
-        DrawButton(x, y, STATE_PAGE_BTN_W, STATE_PAGE_BTN_H, item.label, color, null, null, false);
+        const { x, y } = actionGridPosition(i);
+        const selected = state.actionSelectedList.includes(item.atom);
+        const cfg = state.tempTextureData?.ActionSettings?.[item.atom];
+        const color = selected
+            ? "#FF9800"
+            : (cfg ? (cfg.enabled === true ? "#4CAF50" : "Gray") : "White");
+        DrawButton(x, y, ACTION_PAGE_BTN_W, ACTION_PAGE_BTN_H, item.label, color, null, null, false);
     }
 
     if (data.totalPages > 1) {
-        DrawButton(STATE_PAGE_PREV_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_PREV_W, STATE_PAGE_BTN_H,
+        DrawButton(ACTION_PAGE_PREV_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_PREV_W, ACTION_PAGE_BTN_H,
             t("editPanel.state_page_prev"), "White", null, null, false);
-        DrawButton(STATE_PAGE_NEXT_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_NEXT_W, STATE_PAGE_BTN_H,
+        DrawButton(ACTION_PAGE_NEXT_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_NEXT_W, ACTION_PAGE_BTN_H,
             t("editPanel.state_page_next"), "White", null, null, false);
         DrawText(t("editPanel.state_page_info", [data.page + 1, data.totalPages]),
-            1495, STATE_PAGE_BOTTOM_Y + STATE_PAGE_BTN_H / 2, "White", "Black");
+            ACTION_PAGE_PAGE_INFO_X, ACTION_PAGE_BOTTOM_Y + ACTION_PAGE_BTN_H / 2, "White", "Black");
     }
-    DrawButton(STATE_PAGE_RETURN_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_RETURN_W, STATE_PAGE_BTN_H,
+
+    const selection = composeSelectedActionKeys();
+    DrawButton(ACTION_PAGE_EDIT_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_EDIT_W, ACTION_PAGE_BTN_H,
+        t("editPanel.edit_selected"), selection.valid ? "White" : "Gray", null,
+        t("editPanel.set_unified_config_for_selected_pose_combinations_requires_both_u"), false);
+    DrawButton(ACTION_PAGE_RETURN_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_RETURN_W, ACTION_PAGE_BTN_H,
         t("editPanel.state_return"), "White", null, null, false);
 }
 
-function handleStatePageClick() {
-    const data = getStatePageData();
+function handleActionSwitchClick() {
+    const data = getActionPageData();
 
-    if (MouseIn(STATE_PAGE_RETURN_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_RETURN_W, STATE_PAGE_BTN_H)) {
-        state.statePageOpen = false;
-        return;
+    if (MouseIn(ACTION_PAGE_RETURN_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_RETURN_W, ACTION_PAGE_BTN_H)) {
+        exitActionSwitchMode();
+        return true;
     }
     if (data.totalPages > 1) {
-        if (MouseIn(STATE_PAGE_PREV_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_PREV_W, STATE_PAGE_BTN_H)) {
-            state.statePagePage = (data.page - 1 + data.totalPages) % data.totalPages;
+        if (MouseIn(ACTION_PAGE_PREV_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_PREV_W, ACTION_PAGE_BTN_H)) {
+            state.actionPagePage = (data.page - 1 + data.totalPages) % data.totalPages;
             return true;
         }
-        if (MouseIn(STATE_PAGE_NEXT_X, STATE_PAGE_BOTTOM_Y, STATE_PAGE_NEXT_W, STATE_PAGE_BTN_H)) {
-            state.statePagePage = (data.page + 1) % data.totalPages;
+        if (MouseIn(ACTION_PAGE_NEXT_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_NEXT_W, ACTION_PAGE_BTN_H)) {
+            state.actionPagePage = (data.page + 1) % data.totalPages;
             return true;
         }
+    }
+    if (MouseIn(ACTION_PAGE_EDIT_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_EDIT_W, ACTION_PAGE_BTN_H)) {
+        const selection = composeSelectedActionKeys();
+        if (selection.valid) {
+            enterActionBatchEdit(selection.keys);
+        } else if (selection.poseInvalid) {
+            showStatus(t("editPanel.need_to_select_both_upper_and_lower_poses"), "#FF6B6B", 3000);
+        } else {
+            showStatus(t("editPanel.select_poses_for_batch_configuration"), "#FF6B6B", 3000);
+        }
+        return true;
     }
 
     for (let i = 0; i < data.groups.length; i++) {
         const group = data.groups[i];
-        const tabY = STATE_PAGE_TAB_START_Y + i * (STATE_PAGE_TAB_H + STATE_PAGE_TAB_GAP);
-        if (MouseIn(STATE_PAGE_TAB_X, tabY, STATE_PAGE_TAB_W, STATE_PAGE_TAB_H)) {
-            state.statePageGroup = group.name;
-            state.statePagePage = 0;
+        const { x, y } = actionTabPosition(i);
+        if (MouseIn(x, y, ACTION_PAGE_TAB_W, ACTION_PAGE_TAB_H)) {
+            state.actionPageGroup = group.id;
+            state.actionPagePage = 0;
             return true;
         }
     }
 
     for (let i = 0; i < data.pageItems.length; i++) {
-        const { x, y } = stateGridPosition(i);
-        if (MouseIn(x, y, STATE_PAGE_BTN_W, STATE_PAGE_BTN_H)) {
-            selectStateForEditing(data.pageItems[i].key);
+        const { x, y } = actionGridPosition(i);
+        if (MouseIn(x, y, ACTION_PAGE_BTN_W, ACTION_PAGE_BTN_H)) {
+            const atom = data.pageItems[i].atom;
+            const index = state.actionSelectedList.indexOf(atom);
+            if (index >= 0) state.actionSelectedList.splice(index, 1);
+            else state.actionSelectedList.push(atom);
             return true;
         }
     }
     return false;
 }
 
-function handleStateBarClick() {
-    if (state.stateEditing) {
-        const cfg = state.tempTextureData?.StateSettings?.[state.stateEditing];
-        if (cfg && MouseIn(STATE_BAR_ENABLED_X, POSE_BUTTON_Y, STATE_BAR_ENABLED_W, POSE_TOGGLE_H)) {
-            cfg.enabled = cfg.enabled !== true;
-            refreshEditInputs();
-            return true;
-        }
-        if (MouseIn(STATE_BAR_SWITCH_X, POSE_BUTTON_Y, STATE_BAR_SWITCH_W, POSE_TOGGLE_H)) {
-            openStatePage();
-            return true;
-        }
-        if (MouseIn(STATE_BAR_BACK_X, POSE_BUTTON_Y, STATE_BAR_BACK_W, POSE_TOGGLE_H)) {
-            exitStateEditingToGlobal();
-            return true;
-        }
-        return false;
-    }
-    if (MouseIn(STATE_ENTRY_BTN_X, POSE_BUTTON_Y, STATE_ENTRY_BTN_W, STATE_ENTRY_BTN_H)) {
-        openStatePage();
-        return true;
-    }
-    return false;
-}
 
 /**
- * 绘制姿势切换页面：分三组显示所有可选手部/腿部/全身姿势
- * 默认多选模式：点击姿势按钮切换选中状态（橙色=选中），用于特殊配置
+ * 进入批量动作编辑：为选中的动作键创建/启用 ActionSettings 条目并循环编辑。
+ * 姿势、表情、眨眼和联动组合共用这一套批量编辑逻辑。
+ * @param {string[]} keys
  */
-export function drawPoseSwitchPage() {
-    const C = CharacterGetCurrent();
-    if (!C) return;
-
-    // 标题（与 贴图管理/编辑图层/隐藏设置 三页统一坐标+颜色）
-    DrawText(t("editPanel.switch_pose"), 1500, 360, "White", "Gray");
-    // 说明文字
-    DrawText(t("editPanel.select_poses_for_batch_configuration"),
-        1505, 405, "Yellow", "Black");
-
-    let rowY = POSE_PAGE_START_Y;
-
-    // 按分类绘制姿势按钮：每个分类的按钮从 X1265 开始，每行固定 3 个自动换行；
-    // 分类标题在左侧(X1100)，与该分类第一行按钮同一行对齐
-    for (const [catKey, cat] of Object.entries(POSE_CATEGORIES)) {
-        const categoryFirstRowY = rowY;
-        DrawText(L(cat.label, cat.labelEn), POSE_PAGE_LABEL_X,
-            categoryFirstRowY + POSE_PAGE_LABEL_Y_OFFSET, "White", "Gray");
-
-        for (let i = 0; i < cat.poses.length; i++) {
-            const poseName = cat.poses[i];
-            const col = i % POSE_PAGE_COLS;
-            const row = Math.floor(i / POSE_PAGE_COLS);
-            const btnX = POSE_PAGE_START_X + col * (POSE_PAGE_BTN_W + POSE_PAGE_BTN_GAP);
-            const btnY = categoryFirstRowY + row * POSE_PAGE_ROW_STEP;
-            const isSelected = state.poseSelectedList.includes(poseName);
-            const label = POSE_LABELS[poseName];
-            const btnText = label ? L(label.cn, label.en) : poseName;
-
-            // 默认多选：选中=橙色，未选中=白色
-            const bgColor = isSelected ? "#FF9800" : "White";
-            DrawButton(btnX, btnY, POSE_PAGE_BTN_W, POSE_PAGE_BTN_H,
-                btnText, bgColor, null, null, false);
-        }
-
-        const rowCount = Math.ceil(cat.poses.length / POSE_PAGE_COLS);
-        rowY = categoryFirstRowY + rowCount * POSE_PAGE_ROW_STEP + POSE_PAGE_CATEGORY_GAP;
+function enterActionBatchEdit(keys) {
+    if (!state.tempTextureData || !Array.isArray(keys) || keys.length === 0) return;
+    if (!state.tempTextureData.ActionSettings || typeof state.tempTextureData.ActionSettings !== "object"
+        || Array.isArray(state.tempTextureData.ActionSettings)) {
+        state.tempTextureData.ActionSettings = {};
     }
-
-    // 底部按钮：编辑选中姿势 + 确认
-    const upperPoses = POSE_CATEGORIES.BodyUpper.poses;
-    const lowerPoses = POSE_CATEGORIES.BodyLower.poses;
-    const hasUpper = state.poseSelectedList.some(p => upperPoses.includes(p));
-    const hasLower = state.poseSelectedList.some(p => lowerPoses.includes(p));
-    const hasFull = state.poseSelectedList.some(p => POSE_CATEGORIES.BodyFull.poses.includes(p));
-    // 必须同时选了上身和下身姿势（或选了全身姿势）才能批量编辑
-    const canEnter = (hasUpper && hasLower) || hasFull;
-    DrawButton(POSE_SPECIAL_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_SPECIAL_BTN_W, POSE_PAGE_BTN_H,
-        t("editPanel.edit_selected"), canEnter ? "White" : "Gray", null,
-        t("editPanel.set_unified_config_for_selected_pose_combinations_requires_both_u"), false);
-    DrawButton(POSE_CONFIRM_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_CONFIRM_BTN_W, POSE_PAGE_BTN_H,
-        t("editPanel.confirm"), "White", null,
-        t("editPanel.back_to_edit_panel"), false);
-}
-
-/**
- * 处理姿势切换页面的点击
- * @returns {boolean} 是否命中并处理了某个按钮
- */
-export function handlePoseSwitchClick() {
-    const C = CharacterGetCurrent();
-    if (!C) return false;
-
-    // "编辑选中姿势"按钮
-    if (MouseIn(POSE_SPECIAL_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_SPECIAL_BTN_W, POSE_PAGE_BTN_H)) {
-        const upperPoses = POSE_CATEGORIES.BodyUpper.poses;
-        const lowerPoses = POSE_CATEGORIES.BodyLower.poses;
-        const hasUpper = state.poseSelectedList.some(p => upperPoses.includes(p));
-        const hasLower = state.poseSelectedList.some(p => lowerPoses.includes(p));
-        const hasFull = state.poseSelectedList.some(p => POSE_CATEGORIES.BodyFull.poses.includes(p));
-        if ((hasUpper && hasLower) || hasFull) {
-            enterSpecialConfig();
+    for (const key of keys) {
+        const cfg = state.tempTextureData.ActionSettings[key];
+        if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) {
+            state.tempTextureData.ActionSettings[key] = inheritGlobalFields(true);
         } else {
-            showStatus(
-                t("editPanel.need_to_select_both_upper_and_lower_poses"),
-                "#FF6B6B", 3000
-            );
-        }
-        return true;
-    }
-
-    // "确认"按钮：返回编辑面板
-    if (MouseIn(POSE_CONFIRM_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_CONFIRM_BTN_W, POSE_PAGE_BTN_H)) {
-        state.poseSwitchMode = false;
-        state.poseSelectedList = [];
-        return true;
-    }
-
-    // 命中判定必须与 drawPoseSwitchPage 的网格布局完全一致（每行 3 个按钮，自动换行）
-    let rowY = POSE_PAGE_START_Y;
-
-    for (const [catKey, cat] of Object.entries(POSE_CATEGORIES)) {
-        const categoryFirstRowY = rowY;
-        for (let i = 0; i < cat.poses.length; i++) {
-            const poseName = cat.poses[i];
-            const col = i % POSE_PAGE_COLS;
-            const row = Math.floor(i / POSE_PAGE_COLS);
-            const btnX = POSE_PAGE_START_X + col * (POSE_PAGE_BTN_W + POSE_PAGE_BTN_GAP);
-            const btnY = categoryFirstRowY + row * POSE_PAGE_ROW_STEP;
-
-            if (MouseIn(btnX, btnY, POSE_PAGE_BTN_W, POSE_PAGE_BTN_H)) {
-                // 切换选中状态
-                const idx = state.poseSelectedList.indexOf(poseName);
-                if (idx >= 0) {
-                    state.poseSelectedList.splice(idx, 1);
-                } else {
-                    state.poseSelectedList.push(poseName);
-                }
-                return true;
-            }
-        }
-        const rowCount = Math.ceil(cat.poses.length / POSE_PAGE_COLS);
-        rowY = categoryFirstRowY + rowCount * POSE_PAGE_ROW_STEP + POSE_PAGE_CATEGORY_GAP;
-    }
-
-    return false;
-}
-
-/**
- * 进入特殊配置页面：对选中的姿势进行笛卡尔积组合并逐一配置
- * - 上身姿势 x 下身姿势 => "Upper+Lower" 组合键
- * - 全身姿势 => 单独的姿势名作为键
- */
-function enterSpecialConfig() {
-    const upperPoses = POSE_CATEGORIES.BodyUpper.poses;
-    const lowerPoses = POSE_CATEGORIES.BodyLower.poses;
-    const fullPoses = POSE_CATEGORIES.BodyFull.poses;
-
-    const selectedUpper = state.poseSelectedList.filter(p => upperPoses.includes(p));
-    const selectedLower = state.poseSelectedList.filter(p => lowerPoses.includes(p));
-    const selectedFull = state.poseSelectedList.filter(p => fullPoses.includes(p));
-
-    // 笛卡尔积：上身 x 下身
-    const combos = [];
-    for (const up of selectedUpper) {
-        for (const lo of selectedLower) {
-            combos.push(`${up}+${lo}`);
-        }
-    }
-    // 全身姿势单独加入
-    for (const fp of selectedFull) {
-        combos.push(fp);
-    }
-
-    state.poseComboList = combos;
-    state.poseComboIndex = 0;
-    state.poseSwitchMode = "special";
-
-    // 为所有组合创建 PoseSettings 条目（从全局继承，enabled: true）
-    if (!state.tempTextureData.PoseSettings) {
-        state.tempTextureData.PoseSettings = {};
-    }
-    for (const comboKey of combos) {
-        if (!state.tempTextureData.PoseSettings[comboKey]) {
-            const cfg = inheritGlobalFields();
             cfg.enabled = true;
-            state.tempTextureData.PoseSettings[comboKey] = cfg;
-        } else {
-            state.tempTextureData.PoseSettings[comboKey].enabled = true;
         }
     }
-
-    // 预览第一个组合
-    state.poseEditing = combos[0];
-    setPreviewPoseCombo(combos[0]);
+    state.actionComboList = [...keys];
+    state.actionComboIndex = 0;
+    state.actionSwitchMode = "special";
+    state.actionEditing = keys[0];
+    previewActionKey(keys[0]);
     createComboDropdown();
+    refreshEditInputs();
+}
+
+/** 预览动作键关联的姿势（表情/眨眼只强制贴图预览，不改角色真实表情） */
+function previewActionKey(key) {
+    const parsed = parseActionKey(key);
+    if (parsed?.pose) setPreviewPoseCombo(parsed.pose);
+    else clearPreviewPose();
+}
+
+function setActiveActionCombo(index) {
+    if (state.actionComboList.length === 0) return;
+    state.actionComboIndex = ((index % state.actionComboList.length) + state.actionComboList.length) % state.actionComboList.length;
+    state.actionEditing = state.actionComboList[state.actionComboIndex];
+    previewActionKey(state.actionEditing);
     refreshEditInputs();
 }
 
@@ -688,7 +634,7 @@ function setPreviewPoseCombo(poseKey) {
 }
 
 /**
- * 创建姿势组合下拉框（DOM <select>），仅在特殊配置页面使用
+ * 创建动作组合下拉框（DOM <select>），仅在批量编辑页面使用
  */
 function createComboDropdown() {
     let sel = document.getElementById(POSE_COMBO_DROPDOWN_ID);
@@ -700,29 +646,21 @@ function createComboDropdown() {
         sel.style.fontSize = "14px";
         sel.addEventListener("change", () => {
             const idx = parseInt(sel.value, 10);
-            if (Number.isFinite(idx) && idx >= 0 && idx < state.poseComboList.length) {
-                state.poseComboIndex = idx;
-                state.poseEditing = state.poseComboList[idx];
-                setPreviewPoseCombo(state.poseEditing);
-                refreshEditInputs();
+            if (Number.isFinite(idx) && idx >= 0 && idx < state.actionComboList.length) {
+                setActiveActionCombo(idx);
             }
         });
         document.body.appendChild(sel);
     }
-    // 填充选项
     sel.innerHTML = "";
-    for (let i = 0; i < state.poseComboList.length; i++) {
-        const comboKey = state.poseComboList[i];
-        const labels = comboKey.split("+").map(p => {
-            const label = POSE_LABELS[p];
-            return label ? L(label.cn, label.en) : p;
-        });
+    for (let i = 0; i < state.actionComboList.length; i++) {
+        const actionKey = state.actionComboList[i];
         const opt = document.createElement("option");
         opt.value = String(i);
-        opt.textContent = `(${i + 1}/${state.poseComboList.length}) ${labels.join(" + ")}`;
+        opt.textContent = `(${i + 1}/${state.actionComboList.length}) ${actionKeyLabel(actionKey)}`;
         sel.appendChild(opt);
     }
-    sel.value = String(state.poseComboIndex);
+    sel.value = String(state.actionComboIndex);
     positionComboDropdown();
 }
 
@@ -732,9 +670,8 @@ function createComboDropdown() {
 function positionComboDropdown() {
     const sel = document.getElementById(POSE_COMBO_DROPDOWN_ID);
     if (!sel) return;
-    sel.value = String(state.poseComboIndex);
-    // 与 BC 的 ElementPosition 类似：将 CSS 坐标映射到画布坐标
-    const canvas = MainCanvas?.canvas;
+    sel.value = String(state.actionComboIndex);
+    const canvas = typeof MainCanvas !== "undefined" ? MainCanvas?.canvas : null;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const scaleX = rect.width / (MainCanvas?.width || 2000);
@@ -743,84 +680,77 @@ function positionComboDropdown() {
     sel.style.top = `${rect.top + POSE_COMBO_DROPDOWN_Y * scaleY}px`;
     sel.style.width = `${POSE_COMBO_DROPDOWN_W * scaleX}px`;
     sel.style.height = `${POSE_COMBO_DROPDOWN_H * scaleY}px`;
-    sel.style.display = state.poseSwitchMode === "special" ? "block" : "none";
+    sel.style.display = state.actionSwitchMode === "special" ? "block" : "none";
 }
 
-/**
- * 移除下拉框（离开特殊配置页面时调用）
- */
+/** 移除下拉框（离开批量编辑页面时调用） */
 function removeComboDropdown() {
     const sel = document.getElementById(POSE_COMBO_DROPDOWN_ID);
     if (sel) sel.remove();
 }
 
 /**
- * 绘制特殊配置页面的组合选择器
+ * 绘制批量编辑页面的动作选择器与启用开关
  * - 顶部（Y=405）：左箭头 | 下拉框 | 右箭头
- * - 底部（Y=900）：保存并返回按钮
+ * - 底部（Y=900）：启用/停用当前动作 + 保存并返回
  */
 function drawComboSelector() {
-    // 左箭头按钮
     DrawButton(POSE_COMBO_LEFT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
         POSE_COMBO_BTN_W, POSE_TOGGLE_H,
         "\u25C0", "White", null, t("editPanel.previous_combo"), false);
-
-    // 右箭头按钮
     DrawButton(POSE_COMBO_RIGHT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
         POSE_COMBO_BTN_W, POSE_TOGGLE_H,
         "\u25B6", "White", null, t("editPanel.next_combo"), false);
-
-    // 下拉框定位（DOM 元素由 createComboDropdown 创建，这里每帧同步位置和选中项）
     positionComboDropdown();
 
-    // 底部：保存并返回按钮
+    const activeKey = state.actionComboList[state.actionComboIndex];
+    const enabled = state.tempTextureData?.ActionSettings?.[activeKey]?.enabled === true;
+    DrawButton(POSE_COMBO_ENABLED_X, POSE_COMBO_SAVE_Y - POSE_TOGGLE_H / 2,
+        POSE_COMBO_ENABLED_W, POSE_TOGGLE_H,
+        enabled ? t("editPanel.state_disable") : t("editPanel.state_enable"),
+        enabled ? "#4CAF50" : "White", null, t("editPanel.state_enable_help"), false);
     DrawButton(POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y - POSE_TOGGLE_H / 2,
-        POSE_CONFIRM_BTN_W, POSE_TOGGLE_H,
+        POSE_COMBO_SAVE_W, POSE_TOGGLE_H,
         t("editPanel.save_back"), "White", null,
         t("editPanel.save_config_and_return_to_pose_selection"), false);
 }
 
 /**
- * 处理特殊配置页面的点击（组合选择器按钮）
+ * 处理批量编辑页面顶部选择器/底部开关的点击
  * @returns {boolean} 是否命中并处理了某个按钮
  */
-function handlePoseSpecialConfigClick(item, textureIndex, data) {
-    // 左箭头：上一个组合
+function handleActionSpecialConfigClick() {
     if (MouseIn(POSE_COMBO_LEFT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
             POSE_COMBO_BTN_W, POSE_TOGGLE_H)) {
-        state.poseComboIndex = (state.poseComboIndex - 1 + state.poseComboList.length) % state.poseComboList.length;
-        state.poseEditing = state.poseComboList[state.poseComboIndex];
-        setPreviewPoseCombo(state.poseEditing);
-        refreshEditInputs();
+        setActiveActionCombo(state.actionComboIndex - 1);
         return true;
     }
-
-    // 右箭头：下一个组合
     if (MouseIn(POSE_COMBO_RIGHT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
             POSE_COMBO_BTN_W, POSE_TOGGLE_H)) {
-        state.poseComboIndex = (state.poseComboIndex + 1) % state.poseComboList.length;
-        state.poseEditing = state.poseComboList[state.poseComboIndex];
-        setPreviewPoseCombo(state.poseEditing);
-        refreshEditInputs();
+        setActiveActionCombo(state.actionComboIndex + 1);
         return true;
     }
-
-    // 保存并返回按钮
-    if (MouseIn(POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y - POSE_TOGGLE_H / 2,
-            POSE_CONFIRM_BTN_W, POSE_TOGGLE_H)) {
-        // 确保所有组合的 enabled 都为 true
-        for (const comboKey of state.poseComboList) {
-            if (state.tempTextureData?.PoseSettings?.[comboKey]) {
-                state.tempTextureData.PoseSettings[comboKey].enabled = true;
-            }
+    if (MouseIn(POSE_COMBO_ENABLED_X, POSE_COMBO_SAVE_Y - POSE_TOGGLE_H / 2,
+            POSE_COMBO_ENABLED_W, POSE_TOGGLE_H)) {
+        const activeKey = state.actionComboList[state.actionComboIndex];
+        const cfg = state.tempTextureData?.ActionSettings?.[activeKey];
+        if (cfg) {
+            cfg.enabled = cfg.enabled !== true;
+            refreshEditInputs();
         }
+        return true;
+    }
+    if (MouseIn(POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y - POSE_TOGGLE_H / 2,
+            POSE_COMBO_SAVE_W, POSE_TOGGLE_H)) {
         removeComboDropdown();
-        state.poseSwitchMode = "select";
-        state.poseEditing = null;
+        state.actionSwitchMode = "select";
+        state.actionEditing = null;
+        state.previewPoseMapping = null;
+        const C = CharacterGetCurrent();
+        if (C) CharacterLoadCanvas(C);
         refreshEditInputs();
         return true;
     }
-
     return false;
 }
 
@@ -863,7 +793,7 @@ export function setupStepperListeners() {
  * 会马上清空 barDrag.fieldId，导致 BAR 只能点击跳变、无法真正按住拖动
  */
 function tryStartBarDrag() {
-    if (state.currentEditTexture < 0 || state.poseSwitchMode === "select" || state.statePageOpen) return;
+    if (state.currentEditTexture < 0 || state.actionSwitchMode === "select") return;
     for (const field of BAR_FIELDS) {
         const barTop = field.y + STEPPER_INPUT_H / 2 - BAR_HANDLE_SIZE / 2;
         if (MouseIn(BAR_TRACK_X - BAR_HANDLE_SIZE / 2, barTop, BAR_TRACK_W + BAR_HANDLE_SIZE, BAR_HANDLE_SIZE)) {
@@ -981,7 +911,7 @@ export function createEditPanelDomInputs() {
  * 在 drawTextureEditPanel 中每帧调用
  */
 export function positionEditPanelInputs() {
-    const showing = state.currentEditTexture >= 0 && state.poseSwitchMode !== "select" && !state.statePageOpen;
+    const showing = state.currentEditTexture >= 0 && state.actionSwitchMode !== "select";
 
     const urlInput = document.getElementById(FIELD_URL);
     if (urlInput) {
@@ -1011,7 +941,7 @@ export function positionEditPanelInputs() {
         }
     }
 
-    // 下拉框：每帧定位，内部根据 poseSwitchMode 自动隐藏
+    // 下拉框：每帧定位，内部根据 actionSwitchMode 自动隐藏
     positionComboDropdown();
 }
 
@@ -1277,7 +1207,7 @@ export function handleScaleDragButtonClick() {
 }
 
 function canDragPreview(target, item) {
-    return state._pointerDown && target && item && state.poseSwitchMode !== "select" && !state.statePageOpen &&
+    return state._pointerDown && target && item && state.actionSwitchMode !== "select" &&
         MouseX >= 0 && MouseX <= 1000 && MouseY >= 0 && MouseY <= 1000 &&
         (!item.Property?.LockedBy || DialogCanUnlock(CharacterGetCurrent(), item));
 }
@@ -1485,15 +1415,11 @@ export function setPreviewPose(poseName) {
 
 export function createEditInputs(texture) {
     state._fieldsDirty = false;
-    resetStateBinding();
-    // 重置姿势编辑状态：进入新图层编辑时默认当前姿势视角
-    state.poseEditing = null;
+    resetActionState();
+    // 重置动作编辑状态：进入新图层编辑时默认当前姿势视角
+    state.actionEditing = null;
     state.poseViewMode = true;
     state.lastPoseKey = null; // 下一帧 drawTextureEditPanel 会检测到变化并自动切换
-    state.poseSwitchMode = false;
-    state.poseSelectedList = [];
-    state.poseComboList = [];
-    state.poseComboIndex = 0;
 
     // 注册 BeforeSortLayers 钩子：在 CharacterLoadCanvas 时覆盖 DrawPoseMapping
     // 实现本地预览姿势（不修改 ActivePoseMapping，不同步服务器）
@@ -1517,14 +1443,9 @@ export function createEditInputs(texture) {
  * 绘制编辑面板
  */
 export function drawTextureEditPanel(item, textureIndex, data) {
-    // 状态绑定页面：只绘制状态选择页面
-    if (state.statePageOpen) {
-        drawStatePage();
-        return;
-    }
-    // 姿势选择页面：只绘制选择页面
-    if (state.poseSwitchMode === "select") {
-        drawPoseSwitchPage();
+    // 动作选择页面：只绘制选择页面
+    if (state.actionSwitchMode === "select") {
+        drawActionSwitchPage();
         return;
     }
 
@@ -1540,8 +1461,8 @@ export function drawTextureEditPanel(item, textureIndex, data) {
 
 
     // 检测姿势变化：角色姿势改变时自动切换编辑目标（仅正常编辑模式）
-    // 用 lastPoseKey 追踪实际姿势变化，而非 poseEditing（poseEditing 为 null 时也需要检测）
-    if (!state.poseSwitchMode) {
+    // 用 lastPoseKey 追踪实际姿势变化，而非 actionEditing（actionEditing 为 null 时也需要检测）
+    if (!state.actionSwitchMode) {
         const C = CharacterGetCurrent();
         const currentPoseKey = getPoseKey(C?.DrawPose);
         if (state.lastPoseKey !== currentPoseKey) {
@@ -1565,13 +1486,12 @@ export function drawTextureEditPanel(item, textureIndex, data) {
             const newUrl = state.tempTextureData.TextureURL || "";
             const urlChanged = previousUrl !== newUrl;
 
-            // 全局视角：临时禁用所有姿势配置，强制使用全局渲染
-            // 当前姿势视角：保留 enabled 原样，渲染跟随生效开关
+            // 全局视角：临时禁用所有动作配置，强制使用全局渲染
+            // 当前姿势视角 / 正在编辑某个动作：保留 ActionSettings，渲染跟随生效开关或强制预览
             const renderData = JSON.parse(JSON.stringify(state.tempTextureData));
-            // 编辑状态绑定时保留姿势设置原样，由状态预览叠加在真实姿势之上
-            if (!state.stateEditing && !state.poseViewMode && renderData.PoseSettings) {
-                for (const key of Object.keys(renderData.PoseSettings)) {
-                    renderData.PoseSettings[key].enabled = false;
+            if (!state.actionEditing && !state.poseViewMode && renderData.ActionSettings) {
+                for (const key of Object.keys(renderData.ActionSettings)) {
+                    renderData.ActionSettings[key].enabled = false;
                 }
             }
             item.Property.Textures[textureIndex] = renderData;
@@ -1598,16 +1518,16 @@ export function drawTextureEditPanel(item, textureIndex, data) {
                 }
             }
 
-            // 特殊配置页面：统一配置同步 -- 将当前组合的配置复制到所有其他组合
-            if (state.poseSwitchMode === "special" && state.poseComboList.length > 1 && state.poseEditing) {
-                const srcConfig = state.tempTextureData?.PoseSettings?.[state.poseEditing];
+            // 批量编辑页面：统一配置同步 -- 将当前动作的配置复制到所有其他动作
+            if (state.actionSwitchMode === "special" && state.actionComboList.length > 1 && state.actionEditing) {
+                const srcConfig = state.tempTextureData?.ActionSettings?.[state.actionEditing];
                 if (srcConfig) {
-                    for (const comboKey of state.poseComboList) {
-                        if (comboKey !== state.poseEditing && state.tempTextureData.PoseSettings?.[comboKey]) {
+                    for (const comboKey of state.actionComboList) {
+                        if (comboKey !== state.actionEditing && state.tempTextureData.ActionSettings?.[comboKey]) {
                             // 复制全部字段，保留各自的 enabled 状态
-                            const destEnabled = state.tempTextureData.PoseSettings[comboKey].enabled;
-                            Object.assign(state.tempTextureData.PoseSettings[comboKey], srcConfig);
-                            state.tempTextureData.PoseSettings[comboKey].enabled = destEnabled;
+                            const destEnabled = state.tempTextureData.ActionSettings[comboKey].enabled;
+                            Object.assign(state.tempTextureData.ActionSettings[comboKey], srcConfig);
+                            state.tempTextureData.ActionSettings[comboKey].enabled = destEnabled;
                         }
                     }
                 }
@@ -1631,18 +1551,15 @@ export function drawTextureEditPanel(item, textureIndex, data) {
         }
     }
 
-    // 底部：特殊配置页面用组合选择器；编辑状态时用状态栏；正常编辑用姿势信息栏 + 状态入口
-    if (state.poseSwitchMode === "special") {
+    // 底部：批量编辑页面用动作选择器；正常编辑用姿势信息栏 + 批量配置入口
+    if (state.actionSwitchMode === "special") {
         drawComboSelector();
-    } else if (state.stateEditing) {
-        drawStateBar();
     } else {
         drawPoseBar();
-        drawStateEntryButton();
     }
 
     // 标题
-    if (state.poseSwitchMode === "special") {
+    if (state.actionSwitchMode === "special") {
         DrawText(t("editPanel.batch_edit"), 1500, 360, "White", "Gray");
     } else {
         DrawText(t("editPanel.edit_layer", [textureIndex + 1]), 1500, 360, "White", "Gray");
@@ -1692,8 +1609,8 @@ export function drawTextureEditPanel(item, textureIndex, data) {
     drawMirrorRow();
     drawRemoveBackgroundButton();
 
-    // 确认保存 / 删除此贴图（仅正常编辑模式，特殊配置页面有自己的"保存并返回"按钮）
-    if (!state.poseSwitchMode) {
+    // 确认保存 / 删除此贴图（仅正常编辑模式，批量编辑页面有自己的"保存并返回"按钮）
+    if (!state.actionSwitchMode) {
         // 确认保存：id13 (1885,135,90,90)
         DrawButton(1885, 135, 90, 90, "", "White", "Icons/Accept.png",
             t("editPanel.save_this_layer_back_to_list"));
@@ -1707,29 +1624,23 @@ export function drawTextureEditPanel(item, textureIndex, data) {
  * 处理编辑点击
  */
 export function handleTextureEditClick(item, textureIndex, data) {
-    // 状态绑定页面：优先处理点击并跳过正常编辑面板
-    if (state.statePageOpen) {
-        handleStatePageClick();
-        return;
-    }
-    // 姿势选择页面：优先处理点击并跳过正常编辑面板
-    if (state.poseSwitchMode === "select") {
-        handlePoseSwitchClick();
+    // 动作选择页面：优先处理点击并跳过正常编辑面板
+    if (state.actionSwitchMode === "select") {
+        handleActionSwitchClick();
         return;
     }
 
-    // 特殊配置页面：先处理组合选择器按钮，未命中则继续处理编辑字段
-    if (state.poseSwitchMode === "special") {
-        if (handlePoseSpecialConfigClick(item, textureIndex, data)) {
+    // 批量编辑页面：先处理动作选择器/启用开关，未命中则继续处理编辑字段
+    if (state.actionSwitchMode === "special") {
+        if (handleActionSpecialConfigClick()) {
             return;
         }
         // Fall through to normal edit field handling
     }
 
-    // 状态绑定 / 姿势信息栏（仅正常编辑模式；编辑状态时隐藏姿势栏）
-    if (!state.poseSwitchMode) {
-        if (handleStateBarClick()) return;
-        if (!state.stateEditing && handlePoseBarClick()) return;
+    // 姿势信息栏（仅正常编辑模式）
+    if (!state.actionSwitchMode) {
+        if (handlePoseBarClick()) return;
     }
 
     // 可信域名按钮（与贴图 URL 同一行，固定位置，不随其他字段变化）
@@ -1743,12 +1654,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
             state.tempTextureData = null;
             state.originalOverridePriority = undefined;
             state._pendingTextureRefresh = false;
-            state.poseEditing = null;
-            state.poseSwitchMode = false;
-            state.poseSelectedList = [];
-            state.poseComboList = [];
-            state.poseComboIndex = 0;
-            resetStateBinding();
+            resetActionState();
             unregisterPoseHook();
             resetDragState();
             return;
@@ -1793,7 +1699,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
     }
 
     // 删除此贴图（仅正常编辑模式）：清空槽位而非移除，保持其他槽位的渲染优先级不变
-    if (!state.poseSwitchMode && MouseIn(1885, 245, 90, 90)) {
+    if (!state.actionSwitchMode && MouseIn(1885, 245, 90, 90)) {
         item.Property.Textures[textureIndex] = null;
         trimTrailingNulls(item.Property.Textures);
         state.currentEditTexture = -1;
@@ -1801,12 +1707,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state.originalOverridePriority = undefined;
         state._pendingTextureRefresh = false;
         state.currentListPage = 0;
-        state.poseEditing = null;
-        state.poseSwitchMode = false;
-        state.poseSelectedList = [];
-        state.poseComboList = [];
-        state.poseComboIndex = 0;
-        resetStateBinding();
+        resetActionState();
         unregisterPoseHook();
         resetDragState();
         syncItemToServer(item);
@@ -1816,8 +1717,8 @@ export function handleTextureEditClick(item, textureIndex, data) {
     }
 
     // 确认保存（仅正常编辑模式）
-    if (!state.poseSwitchMode && MouseIn(1885, 135, 90, 90)) {
-        // 深拷贝 tempTextureData（保留 PoseSettings 结构），再逐字段清理类型。
+    if (!state.actionSwitchMode && MouseIn(1885, 135, 90, 90)) {
+        // 深拷贝 tempTextureData（保留 ActionSettings 结构），再逐字段清理类型。
         // 用 Number.isFinite 判断而非 `|| 后备值`：Scale=0（完全缩小）、Opacity=0（全透明）
         // 都是合法的有效值，用 `||` 会把它们误判成「没填」而强制拉回默认值
         const toIntOr = (val, fallback) => {
@@ -1840,7 +1741,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         // Preserve Visible
         const existing = item.Property.Textures[textureIndex];
         finalTexture.Visible = (existing && existing.Visible !== undefined) ? existing.Visible : true;
-        // PoseSettings is already in finalTexture from the deep copy
+        // ActionSettings is already in finalTexture from the deep copy
 
         // 追踪字段
         const mn = typeof Player?.MemberNumber === "number" ? Player.MemberNumber : 0;
@@ -1873,12 +1774,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state.originalOverridePriority = undefined;
         state._pendingTextureRefresh = false;
         state.currentListPage = Math.floor(textureIndex / TEXTURES_PER_PAGE);
-        state.poseEditing = null;
-        state.poseSwitchMode = false;
-        state.poseSelectedList = [];
-        state.poseComboList = [];
-        state.poseComboIndex = 0;
-        resetStateBinding();
+        resetActionState();
         unregisterPoseHook();
         resetDragState();
         const C = CharacterGetCurrent();

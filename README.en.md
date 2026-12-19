@@ -94,7 +94,7 @@ Detailed documentation:
 | [Usage Overview](./docs/en/usage-overview.md) | Feature list & quick start |
 | [Texture Management Basics](./docs/en/usage-textures.md) | Add / edit / delete layers, show/hide toggle |
 | [Edit Panel Details](./docs/en/usage-edit-panel.md) | URL, offset, scale, rotation, opacity, mirror, drag-move |
-| [Per-Pose Settings](./docs/en/usage-pose-settings.md) | Different texture parameters per pose, expression or blink state |
+| [Per-Action Settings](./docs/en/usage-pose-settings.md) | Unified pose, expression and blink actions with batch config and linked combinations |
 | [Hide Settings](./docs/en/usage-hide-settings.md) | Hide head, body, clothing, restraints (8 categories), with per-group detailed controls and original-outfit fallback |
 | [Custom Cuddle](./docs/en/usage-tietie.md) | Group pose layout: up to 20 players share position, scale and draw order |
 | [Import / Export](./docs/en/usage-import-export.md) | Export, share, and import JSON configs |

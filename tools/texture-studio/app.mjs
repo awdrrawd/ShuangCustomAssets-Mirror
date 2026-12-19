@@ -88,7 +88,7 @@ const state = {
         mirrorH: false,
         mirrorV: false,
         removeBackground: false,
-        stateSettings: {},
+        actionSettings: {},
         layerIndex: 0,
         priority: DEFAULT_LAYER_PRIORITY,
         anchorX: DEFAULT_ANCHOR.x,
@@ -2032,7 +2032,7 @@ function resetScaTransform() {
 // === Export ===
 
 function currentTextureObject(includePoses) {
-    const poses = {};
+    const actions = clonePlain(state.sca.actionSettings || {});
     if (includePoses) {
         for (const [key, pose] of Object.entries(state.poseSettings)) {
             if (!pose || pose.enabled !== true) continue;
@@ -2040,7 +2040,7 @@ function currentTextureObject(includePoses) {
             for (const [lower, upper] of RENDER_FIELDS) {
                 if (pose[lower] !== undefined) clean[upper] = pose[lower];
             }
-            poses[key] = clean;
+            actions[key] = clean;
         }
     }
     return normalizeTexture({
@@ -2057,8 +2057,7 @@ function currentTextureObject(includePoses) {
         MirrorH: state.sca.mirrorH,
         MirrorV: state.sca.mirrorV,
         RemoveBackground: state.sca.removeBackground,
-        PoseSettings: poses,
-        StateSettings: state.sca.stateSettings || {}
+        ActionSettings: actions
     });
 }
 
@@ -2208,8 +2207,14 @@ function loadImportedTexture(index, { stash = true } = {}) {
     state.sca.priority = Number.isFinite(Number(priority))
         ? clamp(Math.trunc(Number(priority)), -99, 99)
         : DEFAULT_LAYER_PRIORITY;
-    state.poseSettings = clonePlain(texture.PoseSettings || {});
-    state.sca.stateSettings = clonePlain(texture.StateSettings || {});
+    const poseEntries = {};
+    const extraActions = {};
+    for (const [key, entry] of Object.entries(texture.ActionSettings || {})) {
+        if (/^[A-Za-z]+(?:\+[A-Za-z]+)*$/.test(key)) poseEntries[key] = entry;
+        else extraActions[key] = entry;
+    }
+    state.poseSettings = clonePlain(poseEntries);
+    state.sca.actionSettings = clonePlain(extraActions);
     const enabledPose = Object.keys(state.poseSettings).find(key => state.poseSettings[key]?.enabled);
     state.currentPose = enabledPose || state.currentPose;
     $("export-config-layer").value = String(index);
@@ -2236,8 +2241,8 @@ function importConfigText(text, name) {
     populateImportedLayerSelect();
     if (first >= 0) loadImportedTexture(first, { stash: false });
     else toast("配置里没有非空图层。", "warn");
-    if (Number(config.version) !== 7) {
-        toast(`配置版本 ${config.version ?? "未知"}；导出时会写成 v7。`, "warn", 6000);
+    if (Number(config.version) !== 8) {
+        toast(`配置版本 ${config.version ?? "未知"}；导出时会写成 v8。`, "warn", 6000);
     }
 }
 

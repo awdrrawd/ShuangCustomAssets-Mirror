@@ -4,8 +4,10 @@
  */
 
 import {
-    BLINK_STATE_KEY, EXPRESSION_STATE_PREFIX, getPoseKey, makeExpressionStateKey, MAX_TEXTURE_COUNT
-} from "./constants.js";
+    BLINK_ACTION_KEY, MAX_ACTION_SETTINGS, compareActionAtoms, compareExpressionGroups,
+    makeExpressionActionKey, parseActionKey
+} from "./actionKeys.js";
+import { getPoseKey, MAX_TEXTURE_COUNT } from "./constants.js";
 import { state } from "./state.js";
 import { MIRRORS } from "@lib/mirrors.js";
 import { resolveFixedAssetUrl } from "./cdnFallback.js";
@@ -15,65 +17,39 @@ import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
 import { getAnimatedImage } from "@lib/gifPlayer.js";
 import { isUrlAllowed, getAnimatedImageEnabled } from "./settings.js";
 
+function applyActionEntry(params, entry, force = false) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return params;
+    if (!force && entry.enabled !== true) return params;
+    return { ...params, ...sanitizeRenderParams(entry, true) };
+}
+
 /**
- * 解析当前姿势下的有效渲染参数
- * 通过 getPoseKey 生成姿势组合键，在 PoseSettings 中查找对应的独立配置
- * - 找到且 enabled=true：用独立配置覆盖全局（未设置的字段回退到全局）
- * - 未找到或未启用：使用全局配置
- * @param {object} texture - 贴图配置（含 PoseSettings）
+ * 解析当前姿势动作下的有效渲染参数（只匹配纯姿势动作，供旧签名/状态判断使用）
+ * @param {object} texture - 贴图配置（含 ActionSettings）
  * @param {string[]} drawPose - C.DrawPose 数组
  * @returns {object} 合并后的渲染参数
  */
 export function resolvePoseParams(texture, drawPose) {
     const base = sanitizeRenderParams(texture);
-
     const poseKey = getPoseKey(drawPose);
     if (!poseKey) return base;
-
-    const ps = texture.PoseSettings?.[poseKey];
-    if (!ps || ps.enabled !== true) return base;
-
-    return { ...base, ...sanitizeRenderParams(ps, true) };
-}
-
-// 表情状态合并顺序：标准组按游戏菜单顺序，自定义模组组按名称排在后面，眨眼最后覆盖
-const STANDARD_EXPRESSION_GROUP_ORDER = ["Eyebrows", "Eyes", "Eyes2", "Mouth", "Blush", "Fluids", "Emoticon", "Pussy"];
-
-function parseStateKey(key) {
-    if (key === BLINK_STATE_KEY) return { isBlink: 1, groupRank: 999, group: "", value: "" };
-    if (typeof key === "string" && key.startsWith(EXPRESSION_STATE_PREFIX)) {
-        const rest = key.slice(EXPRESSION_STATE_PREFIX.length);
-        const sep = rest.indexOf(":");
-        if (sep >= 0) {
-            const group = rest.slice(0, sep), value = rest.slice(sep + 1);
-            const rank = STANDARD_EXPRESSION_GROUP_ORDER.indexOf(group);
-            return { isBlink: 0, groupRank: rank >= 0 ? rank : 100, group, value };
-        }
-    }
-    return { isBlink: 2, groupRank: 999, group: String(key), value: "" };
-}
-
-function compareStateKeys(a, b) {
-    const pa = parseStateKey(a), pb = parseStateKey(b);
-    if (pa.isBlink !== pb.isBlink) return pa.isBlink - pb.isBlink;
-    if (pa.groupRank !== pb.groupRank) return pa.groupRank - pb.groupRank;
-    if (pa.group !== pb.group) return pa.group < pb.group ? -1 : 1;
-    if (pa.value !== pb.value) return pa.value < pb.value ? -1 : 1;
-    return 0;
-}
-
-function sortStateKeys(keys) {
-    return [...new Set(keys.filter(key => typeof key === "string" && key))].sort(compareStateKeys);
+    const settings = texture?.ActionSettings;
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) return base;
+    const entry = settings[poseKey];
+    if (!entry || entry.enabled !== true) return base;
+    const parsed = parseActionKey(poseKey);
+    if (!parsed || parsed.atoms.length !== 1 || parsed.pose === null) return base;
+    return applyActionEntry(base, entry);
 }
 
 /**
  * 收集角色当前外观里所有组级表情组的值（如 "Expression:Eyes:Shy"）。
  * 不硬编码游戏表情表：任何带 AllowExpression 的外观组（含模组自定义组）都会被动态读取。
  * @param {object} character
- * @returns {string[]} 排序后的状态键
+ * @returns {string[]} 排序后的扁平表情动作键
  */
-export function collectExpressionStateKeys(character) {
-    const keys = [];
+export function collectExpressionActionKeys(character) {
+    const keys = new Set();
     const appearance = Array.isArray(character?.Appearance) ? character.Appearance : [];
     for (const item of appearance) {
         const group = item?.Asset?.Group;
@@ -82,46 +58,93 @@ export function collectExpressionStateKeys(character) {
         const value = item?.Property?.Expression;
         if (typeof value !== "string" || value.length === 0) continue;
         if (typeof group.Name !== "string" || !group.Name) continue;
-        keys.push(makeExpressionStateKey(group.Name, value));
+        keys.add(makeExpressionActionKey(group.Name, value));
     }
-    return sortStateKeys(keys);
+    return [...keys].sort((a, b) => {
+        const pa = parseActionKey(a)?.atoms[0];
+        const pb = parseActionKey(b)?.atoms[0];
+        if (!pa || !pb) return a < b ? -1 : a > b ? 1 : 0;
+        if (pa.type === "expression" && pb.type === "expression") {
+            const groupCmp = compareExpressionGroups(pa.group, pb.group);
+            if (groupCmp !== 0) return groupCmp;
+            return pa.value < pb.value ? -1 : pa.value > pb.value ? 1 : 0;
+        }
+        return compareActionAtoms(pa, pb);
+    });
 }
 
-/** 编辑状态绑定时，当前被编辑的状态在本地预览中视为已命中 */
-function getPreviewStateKey(character) {
-    if (!state?.stateEditing || state.currentEditTexture < 0) return null;
+/** 批量编辑动作时，当前被编辑的动作在本地预览中强制命中（普通当前姿势编辑只走正常匹配） */
+function getPreviewActionKey(character) {
+    if (state?.actionSwitchMode !== "special" || !state.actionEditing || state.currentEditTexture < 0) return null;
     if (typeof CharacterGetCurrent !== "function" || CharacterGetCurrent() !== character) return null;
-    return state.stateEditing;
+    return state.actionEditing;
+}
+
+function compareMatchedEntries(a, b) {
+    if (a.parsed.atoms.length !== b.parsed.atoms.length) {
+        return a.parsed.atoms.length - b.parsed.atoms.length;
+    }
+    for (let i = 0; i < a.parsed.atoms.length; i++) {
+        const cmp = compareActionAtoms(a.parsed.atoms[i], b.parsed.atoms[i]);
+        if (cmp !== 0) return cmp;
+    }
+    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+}
+
+function actionMatchesState(parsed, activePose, expressionKeys, blink) {
+    if (parsed.blink && !blink) return false;
+    if (parsed.pose !== null && parsed.pose !== activePose) return false;
+    for (const atom of parsed.atoms) {
+        if (atom.type === "expression" && !expressionKeys.has(atom.token)) return false;
+    }
+    return true;
 }
 
 /**
- * 解析混合了姿势与状态绑定的渲染参数：
- * 全局 → 当前姿势设置 → 命中的表情状态（按固定组顺序）→ 眨眼状态（仅眨眼画布）。
- * 未启用（enabled !== true）的状态条目不会生效。
+ * 解析混合了姿势与表情/眨眼动作的渲染参数：
+ * 全局 → 命中动作（按条件数量、姿势→表情组→眨眼顺序逐层叠加）。
+ * 组合动作（如 "Yoked+Kneel\u001fExpression:Eyes:Closed"）要求全部条件同时满足，
+ * 比单个条件动作更具体，因此在单条件之后覆盖。未启用（enabled !== true）的条目不生效。
  * @param {object} texture
  * @param {string[]} drawPose
- * @param {string[]} [activeStateKeys]
+ * @param {string[]} [activeExpressionKeys]
  * @param {{blink?: boolean, forceKey?: string, forceBlink?: boolean}} [options]
  * @returns {object}
  */
-export function resolveTextureParams(texture, drawPose, activeStateKeys = [], options = {}) {
+export function resolveTextureParams(texture, drawPose, activeExpressionKeys = [], options = {}) {
     let params = resolvePoseParams(texture, drawPose);
-    const settings = texture?.StateSettings;
+    const settings = texture?.ActionSettings;
     if (!settings || typeof settings !== "object" || Array.isArray(settings)) return params;
 
-    const applyEntry = (entry, force = false) => {
-        if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
-        if (!force && entry.enabled !== true) return;
-        params = { ...params, ...sanitizeRenderParams(entry, true) };
-    };
-
-    for (const key of sortStateKeys(activeStateKeys)) {
-        if (key === BLINK_STATE_KEY) continue;
-        applyEntry(settings[key]);
+    const activePose = getPoseKey(drawPose);
+    const expressionSet = new Set(
+        Array.isArray(activeExpressionKeys)
+            ? activeExpressionKeys.filter(key => typeof key === "string" && key.startsWith("Expression:"))
+            : []
+    );
+    const blink = options.blink === true;
+    const matched = [];
+    for (const [key, entry] of Object.entries(settings).slice(0, MAX_ACTION_SETTINGS)) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry) || entry.enabled !== true) continue;
+        const parsed = parseActionKey(key);
+        if (!parsed) continue;
+        if (!actionMatchesState(parsed, activePose, expressionSet, blink)) continue;
+        matched.push({ key, parsed, entry });
     }
-    if (options.blink) applyEntry(settings[BLINK_STATE_KEY], options.forceBlink === true);
-    else if (options.forceBlink === true) applyEntry(settings[BLINK_STATE_KEY], true);
-    if (options.forceKey && options.forceKey !== BLINK_STATE_KEY) applyEntry(settings[options.forceKey], true);
+    matched.sort(compareMatchedEntries);
+    for (const { entry } of matched) {
+        params = applyActionEntry(params, entry);
+    }
+
+    // 编辑动作时的强制预览：即使该动作条件当前未命中/未启用，也显示该动作自己的配置
+    if (options.forceBlink) {
+        const forced = settings[BLINK_ACTION_KEY];
+        if (forced) params = applyActionEntry(params, forced, true);
+    }
+    if (options.forceKey && typeof options.forceKey === "string") {
+        const forced = settings[options.forceKey];
+        if (forced) params = applyActionEntry(params, forced, true);
+    }
     return params;
 }
 
@@ -134,23 +157,17 @@ export function resolveTextureParams(texture, drawPose, activeStateKeys = [], op
  */
 export function resolveCharacterParams(texture, character, options = {}) {
     const blink = options.blink === true;
-    const activeKeys = collectExpressionStateKeys(character);
-    const previewKey = getPreviewStateKey(character);
-    const resolveOptions = { blink };
-    if (previewKey === BLINK_STATE_KEY) resolveOptions.forceBlink = true;
-    else if (previewKey) resolveOptions.forceKey = previewKey;
-    return resolveTextureParams(texture, character?.DrawPose, activeKeys, resolveOptions);
+    const activeKeys = collectExpressionActionKeys(character);
+    return resolveTextureParams(texture, character?.DrawPose, activeKeys, {
+        blink,
+        forceKey: getPreviewActionKey(character)
+    });
 }
 
 /** 比较两份已解析参数是否实际改变画面（用于决定眨眼是否需要独立渲染） */
 export function renderParamsEqual(a, b) {
     const fields = ["TextureURL", "OffsetX", "OffsetY", "ScaleX", "ScaleY", "Rotation", "Opacity", "Visible", "MirrorH", "MirrorV", "RemoveBackground"];
     return fields.every(field => a?.[field] === b?.[field]);
-}
-
-/** 是否配置了启用的眨眼状态绑定 */
-export function hasEnabledBlinkState(texture) {
-    return texture?.StateSettings?.[BLINK_STATE_KEY]?.enabled === true;
 }
 
 /**
@@ -206,8 +223,7 @@ export function isTextureBlocked(texture, character, blockedPlayers = getBlocked
  * - "loading" 仍在下载或解析
  * - "failed"  域名不可信、图片加载失败、GIF 解码失败或内容为空
  * 玩家屏蔽不在这里判断：调用方应先排除被屏蔽的贴图，避免把「主动不看」当成加载异常。
- * @param {object} texture
- * @param {string[]} drawPose
+ * @param {object} params
  * @returns {"none"|"ready"|"loading"|"failed"}
  */
 export function getTextureStatusFromParams(params) {
@@ -241,7 +257,7 @@ export function getTextureStatus(texture, drawPose) {
     return getTextureStatusFromParams(resolvePoseParams(texture, drawPose));
 }
 
-/** 按角色当前表情/眨眼状态判断贴图状态 */
+/** 按角色当前动作状态判断贴图状态 */
 export function getTextureStatusForCharacter(texture, character, options = {}) {
     return getTextureStatusFromParams(resolveCharacterParams(texture, character, options));
 }
@@ -261,9 +277,11 @@ export function allTexturesReadyForHide(item, character) {
     const blockedPlayers = getBlockedPlayers();
     for (const texture of textures.slice(0, MAX_TEXTURE_COUNT)) {
         if (!texture) continue;
-        const parameterVariants = [resolveCharacterParams(texture, character, { blink: false })];
+        const normalParams = resolveCharacterParams(texture, character, { blink: false });
+        const blinkParams = resolveCharacterParams(texture, character, { blink: true });
+        const parameterVariants = [normalParams];
         // 眨眼帧不会触发 CharacterRefresh，必须在正常判断时就确认眨眼变体也已就绪
-        if (hasEnabledBlinkState(texture)) parameterVariants.push(resolveCharacterParams(texture, character, { blink: true }));
+        if (!renderParamsEqual(normalParams, blinkParams)) parameterVariants.push(blinkParams);
         for (const params of parameterVariants) {
             const status = getTextureStatusFromParams(params);
             // 本来就不显示的贴图（未配置 URL、玩家手动隐藏、眨眼时主动隐藏）不参与保护
