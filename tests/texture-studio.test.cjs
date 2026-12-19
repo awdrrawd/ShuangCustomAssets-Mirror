@@ -150,6 +150,15 @@ test("normalizeTexture mirrors SCA sanitization and legacy Scale migration", () 
             "Yoked+Kneel": { enabled: true, OffsetX: 12, Visible: false },
             "bad key": { enabled: true },
             "Hogtied": { enabled: 1 }
+        },
+        StateSettings: {
+            Blink: { enabled: true, TextureURL: "https://example.com/blink.png", FutureField: "keep" },
+            "Expression:Eyes:Shy": { enabled: true, OffsetX: 4 },
+            "Effect:Blind": { enabled: true, OffsetX: 9 }
+        },
+        ActionSettings: {
+            "Yoked+Kneel\u001fExpression:Eyes:Shy": { enabled: true, OffsetX: 8, FutureField: "drop" },
+            "bad action": { enabled: true }
         }
     });
     assert.equal(texture.TextureURL, "https://example.com/a.png");
@@ -162,14 +171,24 @@ test("normalizeTexture mirrors SCA sanitization and legacy Scale migration", () 
     assert.equal(texture.Visible, true);
     assert.equal(texture.MirrorH, true);
     assert.equal(texture.Alias.length, 200);
-    assert.equal(texture.PoseSettings["Yoked+Kneel"].enabled, true);
-    assert.equal(texture.PoseSettings["Yoked+Kneel"].OffsetX, 12);
-    assert.equal(texture.PoseSettings["Yoked+Kneel"].Visible, false);
-    assert.equal(texture.PoseSettings["bad key"], undefined);
-    assert.equal(texture.PoseSettings.Hogtied.enabled, false);
+    assert.equal(texture.PoseSettings, undefined);
+    assert.equal(texture.StateSettings, undefined);
+    assert.equal(texture.ActionSettings["Yoked+Kneel"].enabled, true);
+    assert.equal(texture.ActionSettings["Yoked+Kneel"].OffsetX, 12);
+    assert.equal(texture.ActionSettings["Yoked+Kneel"].Visible, false);
+    assert.equal(texture.ActionSettings["bad key"], undefined);
+    assert.equal(texture.ActionSettings.Hogtied.enabled, false);
+    assert.equal(texture.ActionSettings.Blink.enabled, true);
+    assert.equal(texture.ActionSettings.Blink.TextureURL, "https://example.com/blink.png");
+    assert.equal(texture.ActionSettings.Blink.FutureField, undefined);
+    assert.equal(texture.ActionSettings["Expression:Eyes:Shy"].OffsetX, 4);
+    assert.equal(texture.ActionSettings["Effect:Blind"], undefined);
+    assert.equal(texture.ActionSettings["Yoked+Kneel\u001fExpression:Eyes:Shy"].OffsetX, 8);
+    assert.equal(texture.ActionSettings["Yoked+Kneel\u001fExpression:Eyes:Shy"].FutureField, undefined);
+    assert.equal(texture.ActionSettings["bad action"], undefined);
 });
 
-test("buildConfig creates and updates v7 envelopes", () => {
+test("buildConfig creates and updates v8 envelopes", () => {
     const fresh = core.buildConfig({
         texture: {
             TextureURL: "https://example.com/a.png",
@@ -180,7 +199,7 @@ test("buildConfig creates and updates v7 envelopes", () => {
         priority: 60
     });
     assert.equal(fresh.type, "ShuangCustomAssets");
-    assert.equal(fresh.version, 7);
+    assert.equal(fresh.version, 8);
     assert.equal(fresh.textures.length, 1);
     assert.equal(fresh.textures[0].OffsetX, 5);
     assert.equal(fresh.overridePriority.Layer3, 60);
@@ -189,7 +208,7 @@ test("buildConfig creates and updates v7 envelopes", () => {
 
     const base = {
         type: "ShuangCustomAssets",
-        version: 7,
+        version: 8,
         textures: [{ TextureURL: "a" }, { TextureURL: "b" }, null],
         overridePriority: { Layer1: 10 },
         hideClothing: true,

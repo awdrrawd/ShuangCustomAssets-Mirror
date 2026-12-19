@@ -8,7 +8,7 @@
  */
 
 export const CONFIG_TYPE = "ShuangCustomAssets";
-export const CONFIG_VERSION = 7;
+export const CONFIG_VERSION = 8;
 export const MAX_TEXTURES = 18;
 export const MAX_URL_LENGTH = 1000;
 export const MAX_ALIAS_LENGTH = 200;
@@ -267,6 +267,68 @@ export function normalizeRenderParams(raw, partial = false) {
     return result;
 }
 
+const ACTION_ATOM_SEPARATOR = "\u001f";
+const MAX_ACTION_ATOMS = 16;
+const MAX_ACTION_KEY_LENGTH = 512;
+const MAX_ACTION_SETTINGS = 400;
+const BLINK_ACTION_KEY = "Blink";
+const POSE_KEY_PATTERN = /^[A-Za-z]+(?:\+[A-Za-z]+)*$/;
+const EXPRESSION_KEY_PATTERN = /^Expression:[^:\u0000-\u001f]{1,64}:[^:\u0000-\u001f]{1,64}$/;
+
+function isKnownActionKey(key) {
+    if (typeof key !== "string" || key.length === 0 || key.length > MAX_ACTION_KEY_LENGTH) return false;
+    const tokens = key.split(ACTION_ATOM_SEPARATOR);
+    if (tokens.length === 0 || tokens.length > MAX_ACTION_ATOMS) return false;
+    const seen = new Set();
+    const expressionGroups = new Set();
+    let poseCount = 0;
+    let blinkCount = 0;
+    for (const token of tokens) {
+        if (!token || seen.has(token)) return false;
+        seen.add(token);
+        if (token === BLINK_ACTION_KEY) {
+            blinkCount++;
+        } else if (EXPRESSION_KEY_PATTERN.test(token)) {
+            const rest = token.slice("Expression:".length);
+            const sep = rest.indexOf(":");
+            const group = rest.slice(0, sep);
+            if (!group || !rest.slice(sep + 1) || expressionGroups.has(group)) return false;
+            expressionGroups.add(group);
+        } else if (POSE_KEY_PATTERN.test(token)) {
+            poseCount++;
+        } else {
+            return false;
+        }
+    }
+    return poseCount <= 1 && blinkCount <= 1;
+}
+
+function collectKnownActionEntries(raw) {
+    const result = {};
+    const add = (key, entry) => {
+        if (!isRecord(entry) || Object.keys(result).length >= MAX_ACTION_SETTINGS) return;
+        result[key] = { ...normalizeRenderParams(entry, true), enabled: entry.enabled === true };
+    };
+    if (isRecord(raw.PoseSettings)) {
+        for (const [key, pose] of Object.entries(raw.PoseSettings).slice(0, MAX_ACTION_SETTINGS)) {
+            if (POSE_KEY_PATTERN.test(key)) add(key, pose);
+        }
+    }
+    if (isRecord(raw.StateSettings)) {
+        for (const [key, state] of Object.entries(raw.StateSettings).slice(0, MAX_ACTION_SETTINGS)) {
+            if (key === BLINK_ACTION_KEY || (typeof key === "string" && key.length <= 200 && EXPRESSION_KEY_PATTERN.test(key))) {
+                add(key, state);
+            }
+        }
+    }
+    if (isRecord(raw.ActionSettings)) {
+        for (const [key, state] of Object.entries(raw.ActionSettings).slice(0, MAX_ACTION_SETTINGS)) {
+            if (isKnownActionKey(key)) add(key, state);
+        }
+    }
+    return result;
+}
+
 /** Mirrors sanitizeTexture; throws on non-objects like the importer does. */
 export function normalizeTexture(raw) {
     if (!isRecord(raw)) throw new Error("Invalid texture configuration");
@@ -275,20 +337,11 @@ export function normalizeTexture(raw) {
     for (const key of ["TextureURLSource", "CurrentConfigurator"]) {
         result[key] = Number.isSafeInteger(raw[key]) && raw[key] > 0 ? raw[key] : 0;
     }
-    result.PoseSettings = {};
-    if (isRecord(raw.PoseSettings)) {
-        for (const [key, pose] of Object.entries(raw.PoseSettings).slice(0, 100)) {
-            if (!/^[A-Za-z]+(?:\+[A-Za-z]+)*$/.test(key) || !isRecord(pose)) continue;
-            result.PoseSettings[key] = {
-                ...normalizeRenderParams(pose, true),
-                enabled: pose.enabled === true
-            };
-        }
-    }
+    result.ActionSettings = collectKnownActionEntries(raw);
     return result;
 }
 
-/** Build a valid v7 export, optionally replacing one layer in an imported config. */
+/** Build a valid v8 export, optionally replacing one layer in an imported config. */
 export function buildConfig(input = {}) {
     const texture = normalizeTexture(input.texture);
     const layerIndex = clamp(toIntOr(input.layerIndex, 0), 0, MAX_TEXTURES - 1);

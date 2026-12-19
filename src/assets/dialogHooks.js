@@ -17,6 +17,7 @@ import { ASSET_NAME, ALL_ITEM_GROUPS } from "./constants.js";
 import { shouldExemptTextureBlock } from "./textureBlock.mjs";
 import { state } from "./state.js";
 import { returnToListFromSubview } from "./listView.js";
+import { exitActionSwitchMode } from "./editPanel.js";
 import { AssetManager } from "@sugarch/bc-asset-manager";
 
 // 内部命名空间：给 patchFunction 注入的全局作用域代码提供桥接入口
@@ -62,9 +63,9 @@ export function setupDialogHooks(HookManager) {
             const item = DialogFocusItem;
             const inSubview = state.currentEditTexture >= 0 || state.currentView !== "list";
             if (item?.Asset?.Name === ASSET_NAME && inSubview) {
-                // 姿势切换模式：退出姿势切换页面，返回编辑面板（不退出整个对话框）
-                if (state.poseSwitchMode) {
-                    state.poseSwitchMode = false;
+                // 动作选择 / 批量编辑页面：退出并返回普通编辑面板（不退出整个对话框）
+                if (state.actionSwitchMode) {
+                    exitActionSwitchMode();
                     return;
                 }
                 returnToListFromSubview();

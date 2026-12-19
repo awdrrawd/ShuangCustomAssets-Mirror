@@ -13,7 +13,7 @@ export const ASSET_NAME = "自定义贴图";
 
 /**
  * 单个贴图的默认属性
- * 全局设置作为所有姿势的默认值，PoseSettings 按姿势独立开启覆盖
+ * 全局设置作为所有动作的默认值，ActionSettings 按动作独立开启覆盖
  */
 export const DEFAULT_TEXTURE = {
     // === 全局设置（所有姿势共用）===
@@ -30,15 +30,16 @@ export const DEFAULT_TEXTURE = {
     MirrorH: false,  // 水平镜射
     MirrorV: false,  // 垂直镜射
     RemoveBackground: false, // 自动移除与图片边缘连通的纯色背景（仅静态图）
-    // === 姿势设置 ===
-    // 每个姿势可独立开启，开启后其设置覆盖全局
-    // 未设置的字段自动回退到全局值
-    // 格式: { "Yoked": { enabled: true, OffsetX: 15, TextureURL: "..." }, ... }
-    PoseSettings: {},
+    // === 动作设置（姿势 / 表情 / 眨眼 / 联动组合）===
+    // 键为动作条件键（姿势组合、Expression:<组名>:<表情名>、Blink，或多个条件联动组合），
+    // 启用后按匹配层覆盖全局参数；未设置的字段自动回退到上一层
+    // 格式: { "Yoked+Kneel": { enabled: true, OffsetX: 15, TextureURL: "..." }, ... }
+    ActionSettings: {},
     // === 追踪字段 ===
     TextureURLSource: 0,       // 此贴图 URL 是谁添加的（MemberNumber，0=未追踪）
     CurrentConfigurator: 0,    // 最近一次谁修改了此贴图参数（MemberNumber，0=未追踪）
 };
+
 
 /**
  * 道具的默认属性
@@ -109,7 +110,7 @@ export const POSE_LABELS = {
 };
 
 /**
- * 根据角色当前姿势生成 PoseSettings 的键名
+ * 根据角色当前姿势生成动作键名（统一存入 ActionSettings）
  * - 全身姿势：直接返回姿势名（如 "Hogtied"）
  * - 上身+下身组合：返回 "Upper+Lower"（如 "Yoked+Kneel"、"BaseUpper+BaseLower"）
  * - 基础站姿也返回键名 "BaseUpper+BaseLower"，不区分特殊处理
@@ -130,7 +131,7 @@ export function trimTrailingNulls(textures) {
 
 /**
  * 旧数据兼容：单一 Scale 字段拆分为 ScaleX/ScaleY 两个字段（保留缩放比例的旧行为，默认等比锁定）
- * 就地修改传入对象；同时处理 texture 本身与其 PoseSettings 里每个姿势覆盖对象
+ * 就地修改传入对象；同时处理 texture 本身与其 ActionSettings 里每个动作覆盖对象
  * @param {object} texture - 单个贴图配置对象
  */
 export function migrateScaleField(texture) {
@@ -142,8 +143,8 @@ export function migrateScaleField(texture) {
         texture.ScaleLocked = true;
         delete texture.Scale;
     }
-    if (texture.PoseSettings && typeof texture.PoseSettings === "object") {
-        for (const ps of Object.values(texture.PoseSettings)) {
+    if (texture.ActionSettings && typeof texture.ActionSettings === "object") {
+        for (const ps of Object.values(texture.ActionSettings)) {
             if (ps && ps.Scale !== undefined && ps.ScaleX === undefined) {
                 ps.ScaleX = ps.Scale;
                 ps.ScaleY = ps.Scale;
@@ -190,28 +191,55 @@ export const POSE_ACTIVE_TOGGLE_W = 110;    // "生效设置"开关宽
 export const POSE_SWITCH_X = POSE_ACTIVE_TOGGLE_X + POSE_ACTIVE_TOGGLE_W + 10; // "设定"按钮 X
 export const POSE_SWITCH_W = 100;        // "设定"按钮宽度
 
-// 姿势切换页面 UI 坐标
-// 布局：分类标题在左侧(X1100)，与该分类第一行按钮同一行对齐；按钮从 X1265 开始，每行固定 3 个，超过自动换行
-// 手部姿势 6 个 = 3+3（两行），腿部姿势 4 个 = 3+1（两行），全身姿势 2 个（一行）
-export const POSE_PAGE_BTN_W = 150;      // 单个姿势按钮宽度
-export const POSE_PAGE_BTN_H = 40;       // 单个姿势按钮高度
-export const POSE_PAGE_BTN_GAP = 20;     // 按钮间距（同一行内）
-export const POSE_PAGE_START_X = 1265;   // 按钮起始 X 坐标
-export const POSE_PAGE_COLS = 3;         // 每行固定按钮数
-export const POSE_PAGE_START_Y = 435;    // 第一个分类第一行按钮的 Y 坐标（手部姿势标题 Y455 = 435+20）
-export const POSE_PAGE_ROW_STEP = 50;    // 同一分类内，相邻两行按钮 Y 坐标间距
-export const POSE_PAGE_CATEGORY_GAP = 30;// 换到下一个分类时，在 ROW_STEP 之外额外增加的间距
-export const POSE_PAGE_LABEL_X = 1100;   // 分类标题 X 坐标
-export const POSE_PAGE_LABEL_Y_OFFSET = 20; // 分类标题 Y = 该分类第一行按钮 Y + 此偏移（与按钮垂直居中对齐）
+// === 动作选择页：姿势页（恢复原「切换姿势」页面坐标与分区）===
+export const POSE_PAGE_BTN_W = 150;
+export const POSE_PAGE_BTN_H = 40;
+export const POSE_PAGE_BTN_GAP = 20;
+export const POSE_PAGE_START_X = 1265;
+export const POSE_PAGE_COLS = 3;
+export const POSE_PAGE_START_Y = 435;
+export const POSE_PAGE_ROW_STEP = 50;
+export const POSE_PAGE_CATEGORY_GAP = 30;
+export const POSE_PAGE_LABEL_X = 1100;
+export const POSE_PAGE_LABEL_Y_OFFSET = 20;
+export const POSE_PAGE_BOTTOM_Y = 760;
+export const POSE_SPECIAL_BTN_X = 1265;
+export const POSE_SPECIAL_BTN_W = 200;
+export const POSE_CONFIRM_BTN_X = 1700;
+export const POSE_CONFIRM_BTN_W = 150;
+export const POSE_EXPR_SWITCH_X = 1480;
+export const POSE_EXPR_SWITCH_W = 200;
 
-// 姿势切换页面底部按钮（进入特殊配置 / 确认）
-export const POSE_PAGE_BOTTOM_Y = 760;       // 底部按钮行 Y 坐标
-export const POSE_SPECIAL_BTN_X = 1265;      // "进入特殊配置"按钮 X
-export const POSE_SPECIAL_BTN_W = 200;       // "进入特殊配置"按钮宽
-export const POSE_CONFIRM_BTN_X = 1700;      // "确认"按钮 X
-export const POSE_CONFIRM_BTN_W = 150;       // "确认"按钮宽
+// === 动作选择页：表情配置页（左侧表情分组标签 + 右侧值网格）===
+export const ACTION_PAGE_EXPR_TAB_X = 1000;
+export const ACTION_PAGE_EXPR_TAB_W = 200;
+export const ACTION_PAGE_EXPR_TAB_H = 40;
+export const ACTION_PAGE_EXPR_TAB_START_Y = 435;
+export const ACTION_PAGE_EXPR_TAB_GAP = 4;
+export const ACTION_PAGE_GRID_X = 1260;
+export const ACTION_PAGE_GRID_Y = 470;
+export const ACTION_PAGE_BTN_W = 200;
+export const ACTION_PAGE_BTN_H = 40;
+export const ACTION_PAGE_COLS = 3;
+export const ACTION_PAGE_ROWS = 8;
+export const ACTION_PAGE_COL_GAP = 20;
+export const ACTION_PAGE_ROW_STEP = 50;
+export const ACTION_PAGE_BOTTOM_Y = 900;
+export const ACTION_PAGE_EDIT_X = 900;
+export const ACTION_PAGE_EDIT_W = 200;
+export const ACTION_PAGE_VIEW_SWITCH_X = 1110;
+export const ACTION_PAGE_VIEW_SWITCH_W = 130;
+export const ACTION_PAGE_PREV_X = 1260;
+export const ACTION_PAGE_PREV_W = 100;
+export const ACTION_PAGE_NEXT_X = 1540;
+export const ACTION_PAGE_NEXT_W = 100;
+export const ACTION_PAGE_PAGE_INFO_X = 1450;
+export const ACTION_PAGE_RETURN_X = 1760;
+export const ACTION_PAGE_RETURN_W = 160;
 
-// 特殊配置页面：组合选择器（左/右按钮 + 名称 + 自动轮询开关）
+// 批量编辑页面：组合选择器（左/右按钮 + 下拉框 + 启用开关 + 保存并返回）
+export const POSE_COMBO_ENABLED_X = 1535;     // 当前动作启用/停用开关 X
+export const POSE_COMBO_ENABLED_W = 150;      // 当前动作启用/停用开关宽
 export const POSE_COMBO_LEFT_X = 1265;       // 上一组合按钮 X
 export const POSE_COMBO_RIGHT_X = 1700;      // 下一组合按钮 X
 export const POSE_COMBO_BTN_W = 60;          // 左右按钮宽
@@ -223,6 +251,7 @@ export const POSE_COMBO_DROPDOWN_W = 360;    // 下拉框宽（到右箭头左�
 export const POSE_COMBO_DROPDOWN_H = 40;     // 下拉框高
 export const POSE_COMBO_SAVE_X = 1700;       // "保存并返回"按钮 X
 export const POSE_COMBO_SAVE_Y = 900;        // "保存并返回"按钮 Y
+export const POSE_COMBO_SAVE_W = 150;        // "保存并返回"按钮宽度
 
 // 每页显示的贴图数量
 export const TEXTURES_PER_PAGE = 6;

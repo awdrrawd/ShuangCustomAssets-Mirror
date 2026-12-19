@@ -41,7 +41,7 @@
 ```json
 {
   "type": "ShuangCustomAssets",
-  "version": 7,
+  "version": 8,
   "textures": [
     {
       "TextureURL": "https://example.com/image1.png",
@@ -54,11 +54,15 @@
       "Opacity": 100,
       "MirrorH": false,
       "MirrorV": false,
-      "PoseSettings": {
+      "ActionSettings": {
         "Yoked+Kneel": {
           "enabled": true,
           "TextureURL": "https://example.com/image1_yoked.png",
           "OffsetX": 15
+        },
+        "Expression:Eyes:Shy": {
+          "enabled": true,
+          "OffsetX": 5
         }
       }
     }
@@ -90,7 +94,7 @@
 | `Visible` | 布尔 | 是否可见 |
 | `Opacity` | 数值 | 透明度（0-100） |
 | `MirrorH` / `MirrorV` | 布尔 | 水平/垂直镜射 |
-| `PoseSettings` | 对象 | 姿势独立配置，键为姿势组合名 |
+| `ActionSettings` | 对象 | 动作独立配置，键为姿势组合、`Expression:<组名>:<值>`、`Blink` 或联动组合键 |
 | `overridePriority` | 对象 | 图层优先级，键为 LayerN |
 | `hide*` | 布尔 | 隐藏分类开关（`hideEmoticon` / `hideCosplay` / `hideFacial` / `hideHead` / `hideBodyUpper` / `hideBodyLower` / `hideClothing` / `hideItems`） |
 | `hideOnlyWhenReady` | 布尔 | 贴图异常保护：贴图未就绪/失败/域名不可信时不隐藏部位；缺失时按 `true` 处理 |
@@ -99,5 +103,6 @@
 ## 兼容性
 
 - 导入旧版本配置时，缺失的字段自动使用默认值
-- `PoseSettings` 为可选字段，缺失时该图层无姿势独立配置
+- `ActionSettings` 为可选字段，缺失时该图层无动作独立配置
+- 旧版拆分的 `PoseSettings` 与 `StateSettings` 会在导入/收道具时自动合并迁移到 `ActionSettings`
 - 导入 v5 及更早配置时，旧的 `hideBody=true` 会自动迁移为 `hideHead` / `hideBodyUpper` / `hideBodyLower` 三个开关全部开启（覆盖导入模式下生效；追加导入不修改隐藏开关）

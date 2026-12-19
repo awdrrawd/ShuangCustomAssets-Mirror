@@ -6,8 +6,8 @@ const VIEW_MAX_AGE_MS = 250;
 let svg, target, drag, scopedCharacter, textureDraw;
 
 function active() {
-    return state.freeTransform && state.currentEditTexture >= 0 && !state.poseSwitchMode &&
-        (!state.poseEditing || (state.poseViewMode && state.tempTextureData?.PoseSettings?.[state.poseEditing]?.enabled)) &&
+    return state.freeTransform && state.currentEditTexture >= 0 && !state.actionSwitchMode &&
+        (!state.actionEditing || (state.poseViewMode && state.tempTextureData?.ActionSettings?.[state.actionEditing]?.enabled)) &&
         typeof CharacterGetCurrent === "function" && CharacterGetCurrent() && DialogFocusItem &&
         (!DialogFocusItem.Property?.LockedBy || DialogCanUnlock(CharacterGetCurrent(), DialogFocusItem));
 }
@@ -137,14 +137,14 @@ function startDrag(event) {
     if (!start) return;
     event.preventDefault(); event.stopPropagation();
     const sized = minimumGeometry(g,matrix);
-    drag = { g:sized, matrix, start, handle, target, pointer:event.pointerId, pose:state.poseEditing,
+    drag = { g:sized, matrix, start, handle, target, pointer:event.pointerId, pose:state.actionEditing,
         initial:{ ...g.params, ScaleLocked:target.ScaleLocked } };
     state.transformDragging = true;
     svg.setPointerCapture(event.pointerId);
 }
 function moveDrag(event) {
     if (!drag || drag.pointer !== event.pointerId) return;
-    if (!active() || target !== drag.target || drag.g.item !== DialogFocusItem || drag.pose !== state.poseEditing) { finishDrag(); return; }
+    if (!active() || target !== drag.target || drag.g.item !== DialogFocusItem || drag.pose !== state.actionEditing) { finishDrag(); return; }
     const point = eventPoint(event,drag.matrix);
     if (!point) return;
     Object.assign(target,transformValues(drag.g,drag.initial,drag.start,point,drag.handle));

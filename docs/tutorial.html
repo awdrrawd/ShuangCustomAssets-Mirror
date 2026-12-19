@@ -237,6 +237,8 @@
 
   /* Sections */
   .doc-section { scroll-margin-top: 22px; margin-bottom: 68px; }
+  h2[id], h3[id] { scroll-margin-top: 22px; }
+  h2[id]:target, h3[id]:target { color: var(--accent); }
   .doc-section:last-child { margin-bottom: 0; }
   .sec-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 10px; }
   .sec-num {
@@ -562,7 +564,7 @@
         <li><a href="#ui-map">界面导览</a></li>
         <li><a href="#list">贴图管理列表</a></li>
         <li><a href="#edit">编辑面板</a></li>
-        <li><a href="#pose">姿势独立配置</a></li>
+        <li><a href="#pose">动作独立配置</a></li>
         <li><a href="#hide">隐藏设置</a></li>
         <li><a href="#security">安全与动图</a></li>
         <li><a href="#io">导入导出与备份</a></li>
@@ -578,7 +580,7 @@
 
     <!-- 01 -->
     <section class="doc-section" id="install">
-      <div class="sec-head"><span class="sec-num">01</span><h2>安装与启用</h2></div>
+      <div class="sec-head"><span class="sec-num">01</span><h2 id="install-title">安装与启用</h2></div>
       <p class="lead">SCA 以「油猴脚本」或「书签」的方式加载，不修改游戏文件。安装后先看登录页：出现 SCA 标识即加载成功；进入游戏后，物品栏里会出现专属道具。</p>
 
       <div class="grid-2">
@@ -596,7 +598,7 @@
         </div>
       </div>
 
-      <h3>Beta 测试版</h3>
+      <h3 id="install-beta">Beta 测试版</h3>
       <p>新功能会先发到测试服，想提前体验可以改用 Beta 加载器。它从 <code>test.shuang-custom-assets.pages.dev</code> 加载独立的构建，书签安装只有正式版。</p>
       <p><a href="https://test.shuang-custom-assets.pages.dev/loader.beta.user.js">安装 loader.beta.user.js（Beta 测试服）</a></p>
 
@@ -610,7 +612,7 @@
         <p>Beta 只影响你自己的加载来源，不影响正式服；道具、配置与正式版完全通用，同房间的 SCA 玩家看到的是同一套数据。遇到问题反馈时请注明「Beta」。</p>
       </div>
 
-      <h3>确认安装成功</h3>
+      <h3 id="install-verify">确认安装成功</h3>
       <p>以<strong>登录页能直接看到 SCA 标识</strong>为准，不需要打开控制台。</p>
       <ol class="steps">
         <li>打开或刷新 Bondage Club，停在登录页，先不要进入游戏。</li>
@@ -656,7 +658,7 @@
 
     <!-- 02 -->
     <section class="doc-section" id="quickstart">
-      <div class="sec-head"><span class="sec-num">02</span><h2>三分钟上手</h2></div>
+      <div class="sec-head"><span class="sec-num">02</span><h2 id="quickstart-title">三分钟上手</h2></div>
       <p class="lead">第一次做贴图，先跑通最小流程：一张图、一个图层、保存并让别人看到。</p>
 
       <ol class="steps">
@@ -673,7 +675,7 @@
         <p>先用一张纯色或带透明背景的 PNG 验证位置，再换正式图。图片不显示时，优先检查三件事：<strong>https</strong>、<strong>CORS</strong>、<strong>域名是否被信任</strong>。三项都通过后，再排查图片尺寸与格式。</p>
       </div>
 
-      <h3>最小配置检查表</h3>
+      <h3 id="quickstart-checklist">最小配置检查表</h3>
       <div class="table-wrap">
         <table class="table-compact">
           <thead><tr><th>检查项</th><th>正确状态</th><th>在哪里看</th></tr></thead>
@@ -690,7 +692,7 @@
 
     <!-- 03 -->
     <section class="doc-section" id="ui-map">
-      <div class="sec-head"><span class="sec-num">03</span><h2>界面导览</h2></div>
+      <div class="sec-head"><span class="sec-num">03</span><h2 id="ui-map-title">界面导览</h2></div>
       <p class="lead">SCA 的入口分散在物品栏、扩展设置和聊天室三个位置。先认清「从哪里进、进去能做什么」，后面的章节就不会迷路。</p>
 
       <div class="ui-map">
@@ -728,13 +730,13 @@
 
       <div class="callout info">
         <strong class="label">两套「保存」不要混淆</strong>
-        <p><strong>图层级确认</strong>只把当前图层的参数写回本地道具；<strong>列表页「确认并退出」</strong>才把整份道具属性同步到服务器。姿势独立配置、隐藏详细调整也有各自的「确认」；看到「确认并同步」时，点下去才会广播给别人。</p>
+        <p><strong>图层级确认</strong>只把当前图层的参数写回本地道具；<strong>列表页「确认并退出」</strong>才把整份道具属性同步到服务器。动作独立配置、隐藏详细调整也有各自的「确认」；看到「确认并同步」时，点下去才会广播给别人。</p>
       </div>
     </section>
 
     <!-- 04 -->
     <section class="doc-section" id="list">
-      <div class="sec-head"><span class="sec-num">04</span><h2>贴图管理列表</h2></div>
+      <div class="sec-head"><span class="sec-num">04</span><h2 id="list-title">贴图管理列表</h2></div>
       <p class="lead">一个道具固定 18 个图层槽位，每页 6 个，共 3 页。槽位是固定的，删除中间图层不会让后面的图层前移。</p>
 
       <figure class="shot">
@@ -750,7 +752,7 @@
         <figcaption><strong>图 2</strong> · 贴图管理页：左侧角色预览，中间槽位列表，右侧图标操作，底部导入导出。</figcaption>
       </figure>
 
-      <h3>一行槽位里有什么</h3>
+      <h3 id="list-slot">一行槽位里有什么</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>位置</th><th>内容</th><th>操作</th></tr></thead>
@@ -768,7 +770,7 @@
         <p>槽位决定你编辑和管理的次序；真正覆盖在角色前面的层级由编辑面板里的「图层优先级」决定。两者可以完全不同。</p>
       </div>
 
-      <h3>右侧图标与底部按钮</h3>
+      <h3 id="list-actions">右侧图标与底部按钮</h3>
       <div class="grid-2">
         <div class="card plain">
           <h4>右上角 / 右侧</h4>
@@ -803,7 +805,7 @@
         <figcaption><strong>图 3</strong> · 槽位行的四种典型状态：空槽、正常、未信任、加载失败。</figcaption>
       </figure>
 
-      <h3>别名、删除与锁定</h3>
+      <h3 id="list-alias-delete-lock">别名、删除与锁定</h3>
       <ul>
         <li><strong>别名</strong>只影响列表显示，不改变图片地址；适合把长 URL 改成「外套」「尾巴」这类短名。</li>
         <li><strong>删除</strong>会保留中间空位，后续槽位和优先级不变；该槽位的优先级记录会一并清除。</li>
@@ -814,7 +816,7 @@
 
     <!-- 05 -->
     <section class="doc-section" id="edit">
-      <div class="sec-head"><span class="sec-num">05</span><h2>编辑面板</h2></div>
+      <div class="sec-head"><span class="sec-num">05</span><h2 id="edit-title">编辑面板</h2></div>
       <p class="lead">点击任一图层的「编辑」进入。左侧是角色预览，右侧是参数；所有修改先在本机实时预览，点右上角勾号「确认」才写回列表。</p>
 
       <figure class="shot">
@@ -823,14 +825,14 @@
           <div class="shot-placeholder">
             <span class="shot-kicker">截图待补</span>
             <strong>edit-panel.png</strong>
-            <p>进入一个已有贴图的图层编辑页。要露出：贴图 URL 与「信任」、移动/拖移/任意变形三个按钮、X/Y 偏移、缩放 X/Y、旋转、不透明度、图层优先级、镜射、背景移除、底部「视角 / 生效 / 批量配置」栏，以及右上角确认与删除。左侧角色身上最好能明显看到贴图。</p>
+            <p>进入一个已有贴图的图层编辑页。要露出：贴图 URL 与「信任」、移动/拖移/任意变形三个按钮、X/Y 偏移、缩放 X/Y、旋转、不透明度、图层优先级、镜射、背景移除、底部「视角 / 生效 / 批量配置」栏（批量配置打开统一动作选择页），以及右上角确认与删除。左侧角色身上最好能明显看到贴图。</p>
             <span class="shot-path">放入 docs/tutorial-images/edit-panel.png</span>
           </div>
         </div>
         <figcaption><strong>图 4</strong> · 编辑面板。参数很多，实际常用的只有 URL、位置、缩放、旋转和优先级。</figcaption>
       </figure>
 
-      <h3>参数速查</h3>
+      <h3 id="edit-params">参数速查</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>控件</th><th>作用</th><th>操作要点</th></tr></thead>
@@ -850,7 +852,7 @@
         </table>
       </div>
 
-      <h3>背景移除怎么调</h3>
+      <h3 id="edit-remove-background">背景移除怎么调</h3>
       <p>算法只删除<strong>与图片四边连通</strong>的近似色像素，主体内部封闭的同色区域会保留。因此纯色背景、简单渐变边缘效果最好；复杂背景、阴影、发丝建议用外部图像编辑器手动抠图。</p>
       <div class="grid-2">
         <div class="card plain">
@@ -869,9 +871,9 @@
         <p>GIF / APNG / 动态 WebP 暂不支持背景移除。开启后仍会播放原动画，并弹出一条提示；如果必须去背，请导出静态 PNG，或用外部工具处理首帧后再上传。</p>
       </div>
 
-      <h3>确认、删除与取消</h3>
+      <h3 id="edit-confirm">确认、删除与取消</h3>
       <ul>
-        <li><strong>确认（右上角勾号）</strong>：保存当前图层的全部参数，返回列表。姿势独立配置也会在这一刻一起保存。</li>
+        <li><strong>确认（右上角勾号）</strong>：保存当前图层的全部参数，返回列表。动作独立配置也会在这一刻一起保存。</li>
         <li><strong>删除（右侧垃圾桶）</strong>：删除该图层并返回列表。</li>
         <li><strong>直接关闭对话框</strong>：放弃本次编辑，恢复进入前的配置。</li>
       </ul>
@@ -879,10 +881,10 @@
 
     <!-- 06 -->
     <section class="doc-section" id="pose">
-      <div class="sec-head"><span class="sec-num">06</span><h2>姿势独立配置</h2></div>
-      <p class="lead">同一张贴图在站立、跪姿、举手时往往需要对不同位置。SCA 允许你为每个姿势组合保存一套独立参数，未配置的姿势继续使用全局配置。</p>
+      <div class="sec-head"><span class="sec-num">06</span><h2 id="pose-title">动作独立配置（姿势 / 表情 / 眨眼）</h2></div>
+      <p class="lead">同一张贴图在站立、跪姿、举手或不同表情下往往需要不同位置。SCA 把姿势、表情、眨眼统一视为「动作」：在同一套 <code>ActionSettings</code> 中保存独立参数，也支持把多个条件组合成联动动作，未命中的动作继续使用全局配置。</p>
 
-      <h3>底部三个控件</h3>
+      <h3 id="pose-controls">底部三个控件</h3>
       <div class="grid-3">
         <div class="card plain">
           <span class="card-kicker">视角</span>
@@ -897,7 +899,7 @@
         <div class="card plain">
           <span class="card-kicker">批量</span>
           <h4>批量配置</h4>
-          <p>打开姿势选择页，多选手部 + 腿部组合（或全身姿势），进入统一配置页，一次改完所有选中组合。</p>
+          <p>打开动作选择页：默认仍是原来的姿势选择页（手部 / 腿部 / 全身三组分区），底部新增「表情配置」按钮切到表情页；两页共享选中项，可多选姿势与表情/眨眼并生成独立动作或联动组合，再进入统一配置页一次改完、逐个启用/停用。</p>
         </div>
       </div>
 
@@ -914,7 +916,10 @@
         <figcaption><strong>图 5</strong> · 视角决定「预览什么」，生效决定「改哪套参数」。</figcaption>
       </figure>
 
-      <h3>姿势清单</h3>
+      <h3 id="pose-icons">图标与本地化</h3>
+      <p>姿势页和表情页的每个值按钮都会同时显示游戏原生图标与当前界面语言的文字：姿势图标为 <code>Icons/Poses/&lt;姿势名&gt;.png</code>，表情为 <code>Icons/Expressions/&lt;组&gt;/&lt;值&gt;.png</code>，眨眼为 <code>Icons/WinkBoth.png</code>。图标未加载、缺失，或模组自定义表情没有对应图标时，文字会自动居中兜底；表情名称内置七种界面语言翻译，游戏后续新增但尚未收录的表情会以拆词后的英文 token 显示并仍可选择。</p>
+
+      <h3 id="pose-list">姿势清单</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>类别</th><th>姿势</th><th>规则</th></tr></thead>
@@ -927,7 +932,7 @@
       </div>
       <p class="small">姿势名称以游戏内编辑面板底部显示的中文标签为准；不同客户端语言会本地化。</p>
 
-      <h3>推荐操作顺序</h3>
+      <h3 id="pose-steps">推荐操作顺序</h3>
       <ol class="steps">
         <li>先把角色摆到目标姿势，例如「举手 + 跪姿」。</li>
         <li>把「视角」切到<strong>当前视角</strong>，确认预览里的角色就是该姿势。</li>
@@ -938,8 +943,8 @@
       </ol>
 
       <div class="callout tip">
-        <strong class="label">批量配置适合统一偏移</strong>
-        <p>如果你希望所有「跪姿」组合都往下移 20px，用「批量配置」一次选中全部腿部为跪姿的组合，改一次即可。批量页里的修改会同步到所有选中组合；各组合的「启用」状态保持各自原样。</p>
+        <strong class="label">批量配置适合统一偏移与表情联动</strong>
+        <p>如果你希望所有「跪姿」组合都往下移 20px，用「批量配置」打开原姿势选择页，一次选中全部腿部为跪姿的组合，改一次即可。选好姿势后点底部「表情配置」切到表情页，勾选表情值或眨眼再点「编辑选中动作」：同一表情组多选是互斥备选，不同组、姿势与眨眼会相乘成「举手 + 跪姿且闭眼」这样的联动条件。批量页里的修改会同步到所有选中动作；各动作的「启用」状态保持各自原样。</p>
       </div>
 
       <div class="callout warn">
@@ -950,7 +955,7 @@
 
     <!-- 07 -->
     <section class="doc-section" id="hide">
-      <div class="sec-head"><span class="sec-num">07</span><h2>隐藏设置</h2></div>
+      <div class="sec-head"><span class="sec-num">07</span><h2 id="hide-title">隐藏设置</h2></div>
       <p class="lead">贴图被身体或衣服挡住时，用隐藏设置移除原部位。共 8 个分类，支持逐组覆盖，并且默认开启「贴图异常保护」。</p>
 
       <figure class="shot">
@@ -966,7 +971,7 @@
         <figcaption><strong>图 6</strong> · 隐藏设置：一行一个分类，右侧是分类开关与「详细调整」。</figcaption>
       </figure>
 
-      <h3>8 个分类</h3>
+      <h3 id="hide-categories">8 个分类</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>分类</th><th>包含内容</th><th>典型用途</th></tr></thead>
@@ -983,7 +988,7 @@
         </table>
       </div>
 
-      <h3>贴图异常保护</h3>
+      <h3 id="hide-protect">贴图异常保护</h3>
       <p>默认开启。只要有一张<strong>应当显示</strong>的贴图尚未加载完、加载失败、域名不可信，或来源玩家被屏蔽，就不写入 <code>Property.Hide</code>，游戏原本的身体和服饰照常显示。</p>
       <ul>
         <li>玩家手动隐藏（<code>Visible=false</code>）或没填 URL 的图层不算「异常」，不会触发保护。</li>
@@ -997,7 +1002,7 @@
         <p>用贴图做一套衣服并隐藏游戏原服装。开启保护后，如果图床临时失效，角色会保留原服装，而不是出现「衣服被隐藏、贴图又没显示」的空白状态。</p>
       </div>
 
-      <h3>详细调整：逐组覆盖</h3>
+      <h3 id="hide-details">详细调整：逐组覆盖</h3>
       <p>每个分类右侧都有「详细调整」。进入后按组列出该分类的全部部位，每组可单独设为隐藏或显示，覆盖外层分类开关。</p>
 
       <figure class="shot">
@@ -1026,7 +1031,7 @@
         <p>隐藏设置页上的分类开关和异常保护开关，点一下就会写入并同步、立即刷新角色；详细调整页则是「本机预览 → 确认并同步」。不要把两处的操作手感混为一谈。</p>
       </div>
 
-      <h3>常见组合</h3>
+      <h3 id="hide-combos">常见组合</h3>
       <div class="grid-3">
         <div class="card plain">
           <h4>贴图被衣服挡住</h4>
@@ -1045,7 +1050,7 @@
 
     <!-- 08 -->
     <section class="doc-section" id="security">
-      <div class="sec-head"><span class="sec-num">08</span><h2>安全与动图</h2></div>
+      <div class="sec-head"><span class="sec-num">08</span><h2 id="security-title">安全与动图</h2></div>
       <p class="lead">贴图从外部图床加载，因此插件提供域名白名单、不可信提示、玩家屏蔽，以及动图性能开关。全部入口在「游戏扩展设置 → 自定义道具设置」。</p>
 
       <figure class="shot">
@@ -1061,7 +1066,7 @@
         <figcaption><strong>图 8</strong> · 设置页五个分区：主控制、显示管理、贴贴设置、图片控制、缓存管理。</figcaption>
       </figure>
 
-      <h3>五个分区</h3>
+      <h3 id="security-sections">五个分区</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>分区</th><th>内容</th><th>说明</th></tr></thead>
@@ -1076,7 +1081,7 @@
       </div>
       <p class="small">「贴贴设置」里的悬停光圈、身体点选和样式页效果见 <a href="#tietie">自定义贴贴 → 悬停高亮与身体点选</a>。</p>
 
-      <h3>白名单与不限制模式</h3>
+      <h3 id="security-whitelist">白名单与不限制模式</h3>
       <div class="grid-2">
         <div class="card">
           <span class="card-kicker">推荐</span>
@@ -1101,14 +1106,14 @@
         <p>插件自身的镜像域名（Cloudflare Pages、Netlify、GitHub Pages）与当前加载入口域名始终允许，不受白名单清空影响；否则登录标识、警告图等内置资源会一起挂掉。</p>
       </div>
 
-      <h3>不可信域名提示与屏蔽玩家</h3>
+      <h3 id="security-untrusted">不可信域名提示与屏蔽玩家</h3>
       <ul>
         <li><strong>提示开启</strong>：遇到非白名单域名时显示固定警告图，提醒该图不可信。</li>
         <li><strong>提示关闭</strong>：直接跳过，不加载也不渲染，不占画面。</li>
         <li><strong>屏蔽玩家</strong>：查看他人贴图道具时，列表页会出现公共/私密图标，可快捷封锁该玩家的所有贴图；也可在设置 → 屏蔽玩家管理中统一管理。</li>
       </ul>
 
-      <h3>动图设置</h3>
+      <h3 id="security-animated">动图设置</h3>
       <div class="table-wrap">
         <table class="table-compact">
           <thead><tr><th>选项</th><th>默认</th><th>行为</th></tr></thead>
@@ -1121,7 +1126,7 @@
         </table>
       </div>
 
-      <h3>图片限制</h3>
+      <h3 id="security-limits">图片限制</h3>
       <p>设置页可限制单文件大小、单帧像素、动图总像素与帧数、下载超时（默认 60 秒，排队等待不计入超时），避免一张巨图拖垮帧率。默认值已经比较宽松；低端设备或多人房间可以适当调低。</p>
 
       <div class="callout warn">
@@ -1165,7 +1170,7 @@
 
     <!-- 09 -->
     <section class="doc-section" id="io">
-      <div class="sec-head"><span class="sec-num">09</span><h2>导入导出与备份</h2></div>
+      <div class="sec-head"><span class="sec-num">09</span><h2 id="io-title">导入导出与备份</h2></div>
       <p class="lead">配置可以复制成 JSON，在角色之间分享、备份，或从旧版本迁移。列表页底部三个按钮，分别对应导出、覆盖导入、追加导入。</p>
 
       <figure class="shot">
@@ -1192,21 +1197,21 @@
         </table>
       </div>
 
-      <h3>JSON 里有什么</h3>
-      <p>当前格式版本为 <code>v7</code>。核心字段：<code>TextureURL</code>、<code>OffsetX/Y</code>、<code>ScaleX/Y</code>、<code>Rotation</code>、<code>Opacity</code>、<code>MirrorH/V</code>、<code>Visible</code>、<code>RemoveBackground</code>、<code>PoseSettings</code>、<code>overridePriority</code>、<code>hide*</code>、<code>hideOnlyWhenReady</code>、<code>hideOverrides</code>。</p>
+      <h3 id="io-json">JSON 里有什么</h3>
+      <p>当前格式版本为 <code>v8</code>。核心字段：<code>TextureURL</code>、<code>OffsetX/Y</code>、<code>ScaleX/Y</code>、<code>Rotation</code>、<code>Opacity</code>、<code>MirrorH/V</code>、<code>Visible</code>、<code>RemoveBackground</code>、<code>ActionSettings</code>、<code>overridePriority</code>、<code>hide*</code>、<code>hideOnlyWhenReady</code>、<code>hideOverrides</code>。旧版 <code>PoseSettings</code> / <code>StateSettings</code> 会自动迁入 <code>ActionSettings</code>。</p>
       <div class="callout tip">
         <strong class="label">版本兼容</strong>
         <p>导入旧配置时缺失字段自动用默认值；旧版 <code>hideBody=true</code> 会迁移成「头部 + 上半身 + 下半身」全部开启。追加导入不修改隐藏开关。</p>
       </div>
 
-      <h3>整份备份</h3>
+      <h3 id="io-backup">整份备份</h3>
       <p>设置 → 缓存管理 → 「导出备份 / 导入备份」会保存外观装备与 Craft 备份（不含已经下载的图片文件本身），备份数据保存在本机浏览器 IndexedDB，不再写入 ExtensionSettings。设置页顶部进度条显示当前自定义贴图道具数量；BC 每个账号共 200 个自制道具槽位，所有自制道具共享。</p>
       <p class="small">备份导入遇到冲突槽位时会保留当前资料并提示，不会静默覆盖。</p>
     </section>
 
     <!-- 10 -->
     <section class="doc-section" id="refresh">
-      <div class="sec-head"><span class="sec-num">10</span><h2>贴图刷新悬浮球</h2></div>
+      <div class="sec-head"><span class="sec-num">10</span><h2 id="refresh-title">贴图刷新悬浮球</h2></div>
       <p class="lead">图床临时故障、请求超时或跨域失败时，图片缓存不会自己重试。聊天室右侧的悬浮球提供一个手动入口，能看清每张图卡在哪一步。</p>
 
       <figure class="shot">
@@ -1222,14 +1227,14 @@
         <figcaption><strong>图 10</strong> · 面板按玩家分组，每行右侧可单独重试；角标显示需要关注的贴图数。</figcaption>
       </figure>
 
-      <h3>交互</h3>
+      <h3 id="refresh-interact">交互</h3>
       <ul>
         <li><strong>贴边半隐藏</strong>：平时只露出一半，鼠标移入展开，移开约 1.4 秒收回。</li>
         <li><strong>拖拽</strong>：上下拖动后自动吸附最近的左/右边缘；位置保存在本机浏览器。</li>
         <li><strong>开关</strong>：再次点击悬浮球、点击面板外或按 <kbd>Esc</kbd> 关闭。</li>
       </ul>
 
-      <h3>状态与可重试性</h3>
+      <h3 id="refresh-status">状态与可重试性</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>状态</th><th>含义</th><th>可重试</th></tr></thead>
@@ -1255,7 +1260,7 @@
 
     <!-- 11 -->
     <section class="doc-section" id="tietie">
-      <div class="sec-head"><span class="sec-num">11</span><h2>自定义贴贴</h2></div>
+      <div class="sec-head"><span class="sec-num">11</span><h2 id="tietie-title">自定义贴贴</h2></div>
       <p class="lead">「自定义贴贴」是独立的多人组队道具，不加载图片。它把同一房间最多 20 名玩家排成一组，共享位置、缩放和前后顺序，适合合影和摆造型。</p>
 
       <figure class="shot">
@@ -1271,7 +1276,7 @@
         <figcaption><strong>图 11</strong> · 成员页：序号、昵称、MemberNumber、组长/我标签，右侧是带队按钮。</figcaption>
       </figure>
 
-      <h3>基本规则</h3>
+      <h3 id="tietie-rules">基本规则</h3>
       <ul>
         <li>在<strong>杂项</strong>物品栏装备「自定义贴贴」。装备道具就是组员身份，摘下立即退出并通知在场组员。</li>
         <li>一个道具只属于一个组，组内最多 <strong>20 人</strong>。重新戴上的道具是全新空白道具，不会自动回到旧组。</li>
@@ -1279,7 +1284,7 @@
         <li>任何组员都能编辑任何成员；在场组员还能拉人，并踢出不在房间的成员。「组长」主要是列表标识。</li>
       </ul>
 
-      <h3>面板页面</h3>
+      <h3 id="tietie-panels">面板页面</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>页面</th><th>内容</th></tr></thead>
@@ -1307,7 +1312,7 @@
         <figcaption><strong>图 12</strong> · 位置编辑：拖动框内移动，四角缩放，上方手柄旋转。</figcaption>
       </figure>
 
-      <h3>位置编辑操作</h3>
+      <h3 id="tietie-posing">位置编辑操作</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>操作</th><th>效果</th></tr></thead>
@@ -1327,7 +1332,7 @@
       </div>
       <p class="small">旋转和四角缩放始终围绕贴图框自身中心；旋转后选框会跟着身体倾斜，拖拽与命中按旋转后的四边形计算。</p>
 
-      <h3>房间里的排列</h3>
+      <h3 id="tietie-layout">房间里的排列</h3>
       <ul>
         <li>组内至少 <strong>2 人在场</strong>才生效。组员在房间人物列表里连续成块，从顺序最小的在场成员槽位开始，块内按顺序排列；新成员追加在块尾。</li>
         <li>顺序即绘制层级：<strong>1 号最先绘制（最靠后）</strong>，号码越大越靠前，后面的成员会遮住前面的。</li>
@@ -1337,7 +1342,7 @@
         <li><code>/focus</code>、角色详情、物品详情和对话视图不会做跨页补画。</li>
       </ul>
 
-      <h3>悬停高亮与身体点选</h3>
+      <h3 id="tietie-hover">悬停高亮与身体点选</h3>
       <p>房间里有贴贴组时，鼠标指到组员<strong>实际画出的身体</strong>（不是原生槽位）会沿轮廓亮起光圈，该成员固定在原槽位的名字也会加上同色外描边。点击被移动或旋转过的身体会选中这个玩家；身体透明处会穿透到后面的人，原本的槽位和名字标签仍然可用。</p>
       <ul>
         <li>默认只对本插件的贴贴组生效；打开「高亮显示全局应用」后，其他模组摆离原位的身体也会同样高亮、可以点击（例如 Echo 的贴贴）。</li>
@@ -1368,7 +1373,7 @@
 
       <p class="small">默认样式为青色、边缘粗细 1px、发光模糊 1px、不透明度 50%。名字外描边只使用光圈颜色，宽度固定，不跟随粗细 / 模糊 / 透明度。</p>
 
-      <h3>带队与同步</h3>
+      <h3 id="tietie-leash">带队与同步</h3>
       <div class="grid-2">
         <div class="card plain">
           <h4>带队</h4>
@@ -1395,7 +1400,7 @@
 
     <!-- 12 -->
     <section class="doc-section" id="faq">
-      <div class="sec-head"><span class="sec-num">12</span><h2>常见问题</h2></div>
+      <div class="sec-head"><span class="sec-num">12</span><h2 id="faq-title">常见问题</h2></div>
       <p class="lead">按「症状 → 先查什么 → 怎么修」的顺序排查。</p>
 
       <div class="table-wrap">
@@ -1468,7 +1473,7 @@
 
       <hr class="divider">
 
-      <h3>几条容易忘的规则</h3>
+      <h3 id="faq-rules">几条容易忘的规则</h3>
       <div class="grid-2">
         <div class="card plain">
           <h4>保存链路</h4>

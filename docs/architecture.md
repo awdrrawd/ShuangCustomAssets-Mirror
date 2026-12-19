@@ -14,7 +14,7 @@ To verify late startup, first save a disposable appearance and Craft with the ne
 
 ## Account backup
 
-The `ShuangCustomAssetsBackups` IndexedDB database (version 1, object store `backups`, keyed by account `MemberNumber`) stores versioned appearance and Craft backups. They store only this plugin's equipped appearance bundles and crafted items indexed by their original Craft slots. It preserves item properties, locking/crafting metadata and pose configurations; it does not change the exported texture configuration version (v7). There is no byte budget tied to AccountUpdate packets.
+The `ShuangCustomAssetsBackups` IndexedDB database (version 1, object store `backups`, keyed by account `MemberNumber`) stores versioned appearance and Craft backups. They store only this plugin's equipped appearance bundles and crafted items indexed by their original Craft slots. It preserves item properties, locking/crafting metadata and action configurations; it does not change the exported texture configuration version (v8). There is no byte budget tied to AccountUpdate packets.
 
 - Hook `LoginResponse` before the game validates the incoming appearance/Craft data. Copy raw custom items before BC can clear them.
 - Wait for asset registration and a logged-in player before restoring. Already logged-in players are handled immediately when registration finishes.

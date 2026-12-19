@@ -6,7 +6,10 @@ import { drawCapturedTexture, captureTextureGeometry, clearTextureGeometry } fro
 
 import { LAYER_NAMES, UNTRUSTED_DOMAIN_IMAGE_URL } from "./constants.js";
 import { updateHideArray } from "./hideArray.js";
-import { resolvePoseParams, getBlockedPlayers, isTextureBlocked, resolveTextureImageUrl } from "./textureReadiness.js";
+import {
+    resolvePoseParams, resolveCharacterParams, renderParamsEqual,
+    getBlockedPlayers, isTextureBlocked, resolveTextureImageUrl
+} from "./textureReadiness.js";
 import { getCorsImage } from "@lib/utils.js";
 import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
 import { getAnimatedImage, getGifFrameState, resolveAnimatedFrame, STREAM_RETRY_MS } from "@lib/gifPlayer.js";
@@ -15,10 +18,12 @@ import { queueOneShotRefresh, queueLayerRefresh, queueDelayedRefresh, getTexture
 import { isUrlAllowed, isDomainInWhitelist, getDomainWarningEnabled, getAnimatedImageEnabled, getImageLoadingEnabled, isCharacterTextureLoadAllowed } from "./settings.js";
 
 // 列表预览等既有调用方仍从 render 取用；实际实现已移到 textureReadiness，避免重复逻辑
-export { resolvePoseParams } from "./textureReadiness.js";
+export { resolvePoseParams, resolveCharacterParams } from "./textureReadiness.js";
 
 /**
  * 渲染单个图层的自定义贴图（由 extended.AfterDraw hook 调用）
+ * 同时负责正常画布与眨眼画布：BC 会为每个图层传入两个绘制回调，
+ * 眨眼变体配置存在时分别绘制到 drawCanvas / drawCanvasBlink，由游戏原生眨眼切换。
  * @param {object} data - ScriptHook 的 PersistentData 容器
  * @param {Function} originalFunction - 原始 AfterDraw 函数（未使用，保留签名）
  * @param {object} drawData - 绘制参数 { X, Y, drawCanvas, drawCanvasBlink, C, A, CA, L }
@@ -59,15 +64,48 @@ export function renderTexture(data, originalFunction, drawData) {
     const texture = textures[layerIndex];
     if (!texture) return;
 
-    // 解析当前姿势下的有效参数（可能覆盖 TextureURL、Visible 及所有数值字段）
-    const params = resolvePoseParams(texture, C.DrawPose);
-    if (!params.TextureURL) return;
-    if (params.Visible === false) return;
-
     // 屏蔽玩家检查：贴图来源方或配置者在屏蔽列表中时，跳过渲染
     if (isTextureBlocked(texture, C, getBlockedPlayers())) return;
 
-    // 域名警告处理（检查解析后的 URL，支持姿势级切换不同图片源）
+    const normalParams = resolveCharacterParams(texture, C, { blink: false });
+    const blinkParams = resolveCharacterParams(texture, C, { blink: true });
+    const sameBlink = renderParamsEqual(normalParams, blinkParams);
+    const context = { X, Y, C, A, item, layerIndex, data };
+
+    renderTextureVariant({
+        ...context,
+        params: normalParams,
+        cacheSuffix: "",
+        captureGeometry: true,
+        drawPrimary: drawCanvas,
+        drawBlink: sameBlink ? drawCanvasBlink : null
+    });
+    if (!sameBlink) {
+        renderTextureVariant({
+            ...context,
+            params: blinkParams,
+            cacheSuffix: "_blink",
+            captureGeometry: false,
+            drawPrimary: null,
+            drawBlink: drawCanvasBlink
+        });
+    }
+}
+
+/**
+ * 解析并绘制一个变体（正常状态或眨眼状态）。
+ * @param {object} ctx
+ */
+function renderTextureVariant(ctx) {
+    const {
+        params, C, A, item, layerIndex, data, cacheSuffix,
+        X, Y, captureGeometry, drawPrimary, drawBlink
+    } = ctx;
+
+    if (!params.TextureURL) return;
+    if (params.Visible === false) return;
+
+    // 域名警告处理（检查解析后的 URL，支持姿势/状态级切换不同图片源）
     const warnEnabled = getDomainWarningEnabled();
 
     let imageUrl, offsetX, offsetY, scaleX, scaleY, rotation, displayOpacity, mirrorH, mirrorV;
@@ -103,7 +141,7 @@ export function renderTexture(data, originalFunction, drawData) {
     imageUrl = resolveTextureImageUrl(imageUrl);
 
     // 内容导向的 GIF 检测：不管网址后缀写什么，一律先看档案实际内容是不是 GIF、
-    // 解压后实际帧数是否 > 1，而不是用 .gif 副檔名去猜
+    // 解压后实际帧数是否 > 1，而不是用 .gif 副档名去猜
     const gifEntry = getAnimatedImage(imageUrl, undefined, getAnimatedImageEnabled());
 
     if (gifEntry.error) return;
@@ -123,7 +161,7 @@ export function renderTexture(data, originalFunction, drawData) {
             // 选出目前该显示的帧，不会重复下载或重复解码。
             // 超出预算的 WebP 处于串流模式：这一帧可能还没解码好，此时先用已缓存的帧顶上，
             // 并把下一次重绘提前到 STREAM_RETRY_MS 之后；解码完成后帧索引变化会自然触发重绘。
-            const layerGifStartKey = `_gifStart_${layerIndex}`;
+            const layerGifStartKey = `_gifStart_${layerIndex}${cacheSuffix}`;
             if (!data.PersistentData) data.PersistentData = {};
             if (data.PersistentData[layerGifStartKey] == null) {
                 data.PersistentData[layerGifStartKey] = Date.now();
@@ -198,7 +236,7 @@ export function renderTexture(data, originalFunction, drawData) {
         rotation, params
     } : null;
     if (width <= 0 || height <= 0) {
-        if (geometry) captureTextureGeometry(C, item, layerIndex, geometry);
+        if (captureGeometry && geometry) captureTextureGeometry(C, item, layerIndex, geometry);
         return;
     }
     if (width > 8192 || height > 8192) return;
@@ -215,8 +253,8 @@ export function renderTexture(data, originalFunction, drawData) {
     // 旧策略按 url_width_height_rotation_opacity 做 cacheKey，步进按钮每次调值都产生新 key，
     // 旧 canvas 永远不释放，累积导致 GPU 内存耗尽 -> WebGL Context Lost
     // 动图另外处理：见下方，帧真的换了的时候会换一个新 canvas，理由见下方注释
-    const layerCanvasKey = `_canvas_${layerIndex}`;
-    const layerParamsKey = `_params_${layerIndex}`;
+    const layerCanvasKey = `_canvas_${layerIndex}${cacheSuffix}`;
+    const layerParamsKey = `_params_${layerIndex}${cacheSuffix}`;
     // 把目前该显示的 GIF 帧索引也纳入缓存 key：帧没换就不会跟 rotation/opacity 等其他参数一样触发重绘，
     // 帧真正换了（由该 GIF 自己的每帧延迟决定，而不是固定的轮询间隔）才会重绘一次，
     // 不会有「每隔固定时间就强制刷新」的持续开销
@@ -252,24 +290,30 @@ export function renderTexture(data, originalFunction, drawData) {
             tempCanvas.width = bboxWidth;
             tempCanvas.height = bboxHeight;
         }
-        const ctx = tempCanvas.getContext("2d");
-        ctx.clearRect(0, 0, bboxWidth, bboxHeight);
-        ctx.save();
-        ctx.globalAlpha = displayOpacity;
-        ctx.translate(bboxWidth / 2, bboxHeight / 2);
-        ctx.rotate(rad);
+        const ctx2d = tempCanvas.getContext("2d");
+        ctx2d.clearRect(0, 0, bboxWidth, bboxHeight);
+        ctx2d.save();
+        ctx2d.globalAlpha = displayOpacity;
+        ctx2d.translate(bboxWidth / 2, bboxHeight / 2);
+        ctx2d.rotate(rad);
         // 镜射：以图片中心为轴翻转，翻转后用负偏移绘制，等价于 translate(-width/2,-height/2) 再 drawImage(0,0,...)
-        ctx.scale(mirrorH ? -1 : 1, mirrorV ? -1 : 1);
-        ctx.drawImage(img, -width / 2, -height / 2, width, height);
-        ctx.restore();
+        ctx2d.scale(mirrorH ? -1 : 1, mirrorV ? -1 : 1);
+        ctx2d.drawImage(img, -width / 2, -height / 2, width, height);
+        ctx2d.restore();
         data.PersistentData[layerParamsKey] = currentParams;
     }
 
     // 用包围盒尺寸偏移，保持图像中心对齐到 offsetX/offsetY
     const drawX = X + offsetX - (bboxWidth - width) / 2;
     const drawY = Y + offsetY - (bboxHeight - height) / 2;
-    if (geometry) drawCapturedTexture(C, item, layerIndex, geometry,
-        tempCanvas, drawX, drawY, () => drawCanvas(tempCanvas, drawX, drawY));
-    else drawCanvas(tempCanvas, drawX, drawY);
-    drawCanvasBlink(tempCanvas, drawX, drawY);
+
+    const callPrimary = () => { if (drawPrimary) drawPrimary(tempCanvas, drawX, drawY); };
+    if (captureGeometry && geometry && drawPrimary) {
+        // 自由变形捕获只作用在正常画布的绘制上，避免眨眼画布的偏移污染命中框
+        drawCapturedTexture(C, item, layerIndex, geometry, tempCanvas, drawX, drawY, callPrimary);
+    } else {
+        if (captureGeometry && geometry) captureTextureGeometry(C, item, layerIndex, geometry);
+        callPrimary();
+    }
+    if (drawBlink) drawBlink(tempCanvas, drawX, drawY);
 }

@@ -45,30 +45,48 @@ export const state = {
     // === 字段变更标记 ===
     _fieldsDirty: false,
 
-    // === 姿势独立配置编辑 ===
-    // null = 编辑全局配置；非 null（如 "Yoked" 或 "Yoked+Kneel"）= 编辑该姿势的独立配置
-    poseEditing: null,
+    // === 动作独立配置编辑（姿势 / 表情 / 眨眼 / 联动组合统一）===
+    // null = 编辑全局配置；非 null = 当前编辑的 ActionSettings 键
+    actionEditing: null,
     // 视角模式：false=全局视角（角色不换姿势，渲染全局配置），true=当前姿势视角（角色切到当前姿势预览）
     poseViewMode: false,
     // 上一帧的角色姿势键名，用于检测姿势变化并自动切换编辑目标
     lastPoseKey: null,
-    // 姿势页面状态：false=正常编辑, "select"=姿势选择页, "special"=特殊配置页
-    poseSwitchMode: false,
+    // 动作页面状态：false=正常编辑, "select"=动作选择页, "special"=批量编辑页
+    actionSwitchMode: false,
     // 预览姿势映射（仅修改 DrawPoseMapping，不影响 ActivePoseMapping，不同步服务器）
     previewPoseMapping: null,
 
-    // === 姿势多选 + 特殊配置 ===
-    // 选中的姿势名列表（如 ["Yoked", "OverTheHead", "Kneel", "Hogtied"]）
-    poseSelectedList: [],
-    // 笛卡尔积生成的姿势组合键列表（如 ["Yoked+BaseLower", "Yoked+Kneel", "Hogtied"]）
-    poseComboList: [],
+    // === 动作多选 / 批量编辑 ===
+    // 选中的动作原子列表（姿势名、Expression:<组>:<值>、Blink）
+    actionSelectedList: [],
+    // 生成的待编辑动作键列表（单个或联动组合）
+    actionComboList: [],
     // 当前预览的组合索引
-    poseComboIndex: 0,
+    actionComboIndex: 0,
+    // 动作选择页当前视图：pose=原姿势分区页 / expression=表情配置页
+    actionPageView: null,
+    // 动作选择页表情配置页当前表情分组（eyes / eyebrows / mouth / blush / emoticon / expr:<组>）
+    actionPageCategory: null,
+    // 动作选择页当前值列表页码
+    actionPagePage: 0,
 
     // === 鼠标/触摸按下状态（由 document 事件监听器维护） ===
     _pointerDown: false,
     _stepperListenerReady: false,
 };
+
+/** 重置动作编辑/选择状态（离开编辑/图层时调用，避免预览状态残留） */
+export function resetActionState() {
+    state.actionEditing = null;
+    state.actionSwitchMode = false;
+    state.actionSelectedList = [];
+    state.actionComboList = [];
+    state.actionComboIndex = 0;
+    state.actionPageView = null;
+    state.actionPageCategory = null;
+    state.actionPagePage = 0;
+}
 
 /**
  * 重置"移动"拖拽模式状态（进入/退出编辑图层时调用，避免状态残留到下一次编辑）
