@@ -27,11 +27,17 @@ import {
     POSE_COMBO_ENABLED_X, POSE_COMBO_ENABLED_W,
     POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y, POSE_COMBO_SAVE_W,
     POSE_CATEGORIES, trimTrailingNulls,
-    ACTION_PAGE_CATEGORY_X, ACTION_PAGE_CATEGORY_Y, ACTION_PAGE_CATEGORY_W,
-    ACTION_PAGE_CATEGORY_H, ACTION_PAGE_CATEGORY_GAP, ACTION_PAGE_CATEGORY_AREA_W,
+    POSE_PAGE_BTN_W, POSE_PAGE_BTN_H, POSE_PAGE_BTN_GAP, POSE_PAGE_START_X,
+    POSE_PAGE_COLS, POSE_PAGE_START_Y, POSE_PAGE_ROW_STEP, POSE_PAGE_CATEGORY_GAP,
+    POSE_PAGE_LABEL_X, POSE_PAGE_LABEL_Y_OFFSET, POSE_PAGE_BOTTOM_Y,
+    POSE_SPECIAL_BTN_X, POSE_SPECIAL_BTN_W, POSE_CONFIRM_BTN_X, POSE_CONFIRM_BTN_W,
+    POSE_EXPR_SWITCH_X, POSE_EXPR_SWITCH_W,
+    ACTION_PAGE_EXPR_TAB_X, ACTION_PAGE_EXPR_TAB_W, ACTION_PAGE_EXPR_TAB_H,
+    ACTION_PAGE_EXPR_TAB_START_Y, ACTION_PAGE_EXPR_TAB_GAP,
     ACTION_PAGE_GRID_X, ACTION_PAGE_GRID_Y, ACTION_PAGE_BTN_W, ACTION_PAGE_BTN_H,
     ACTION_PAGE_COLS, ACTION_PAGE_ROWS, ACTION_PAGE_COL_GAP, ACTION_PAGE_ROW_STEP,
     ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_EDIT_X, ACTION_PAGE_EDIT_W,
+    ACTION_PAGE_VIEW_SWITCH_X, ACTION_PAGE_VIEW_SWITCH_W,
     ACTION_PAGE_PREV_X, ACTION_PAGE_PREV_W, ACTION_PAGE_NEXT_X, ACTION_PAGE_NEXT_W,
     ACTION_PAGE_PAGE_INFO_X, ACTION_PAGE_RETURN_X, ACTION_PAGE_RETURN_W
 } from "./constants.js";
@@ -315,7 +321,28 @@ function getExpressionGroups() {
         .map(([name, values]) => ({ name, label: expressionGroupLabel(name), values }));
 }
 
-/** 动作姿势不分子标签，手部 / 腿部 / 全身姿势全部平铺显示 */
+/** 姿势页沿用原「切换姿势」布局：手部 / 腿部 / 全身三组分区显示 */
+function getPosePageLayout() {
+    let rowY = POSE_PAGE_START_Y;
+    const groups = [];
+    const buttons = [];
+    for (const [catKey, cat] of Object.entries(POSE_CATEGORIES)) {
+        const firstRowY = rowY;
+        groups.push({ catKey, cat, firstRowY });
+        for (let i = 0; i < cat.poses.length; i++) {
+            const poseName = cat.poses[i];
+            buttons.push({
+                poseName,
+                x: POSE_PAGE_START_X + (i % POSE_PAGE_COLS) * (POSE_PAGE_BTN_W + POSE_PAGE_BTN_GAP),
+                y: firstRowY + Math.floor(i / POSE_PAGE_COLS) * POSE_PAGE_ROW_STEP
+            });
+        }
+        const rowCount = Math.ceil(cat.poses.length / POSE_PAGE_COLS);
+        rowY = firstRowY + rowCount * POSE_PAGE_ROW_STEP + POSE_PAGE_CATEGORY_GAP;
+    }
+    return { groups, buttons };
+}
+
 function getPoseActionItems() {
     return Object.values(POSE_CATEGORIES)
         .flatMap(cat => cat.poses)
@@ -325,11 +352,11 @@ function getPoseActionItems() {
         }));
 }
 
-/** 主分类标签：动作姿势 + 固定表情分类（眼部/眉毛/嘴/脸红/表情图标）+ 动态自定义组 */
-function getActionCategories() {
+/** 表情配置页分组标签：眼部表情（含眨眼）/ 眉毛 / 嘴 / 脸红 / 表情图标 + 动态自定义组 */
+function getExpressionCategories() {
     const expressionGroups = getExpressionGroups();
     const byName = new Map(expressionGroups.map(group => [group.name, group]));
-    const categories = [{ id: "pose", kind: "pose", label: t("editPanel.action_tab_pose") }];
+    const categories = [];
     for (const def of STANDARD_EXPRESSION_CATEGORIES) {
         const values = [];
         for (const name of def.groupNames) {
@@ -385,16 +412,19 @@ function categoryIdForExpressionGroup(groupName) {
 }
 
 export function getActionPageData() {
-    const categories = getActionCategories();
-    const activeCategory = categories.find(category => category.id === state.actionPageCategory) || categories[0];
-    const items = activeCategory.kind === "pose"
-        ? getPoseActionItems()
-        : getActionCategoryItems(activeCategory);
+    const view = state.actionPageView === "expression" ? "expression" : "pose";
+    const categories = getExpressionCategories();
+    if (view === "pose") {
+        const items = getPoseActionItems();
+        return { view, categories, activeCategory: null, items, page: 0, totalPages: 1, pageItems: items };
+    }
+    const activeCategory = categories.find(category => category.id === state.actionPageCategory) || categories[0] || null;
+    const items = activeCategory ? getActionCategoryItems(activeCategory) : [];
     const pageSize = ACTION_PAGE_COLS * ACTION_PAGE_ROWS;
     const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
     const page = Math.min(Math.max(0, state.actionPagePage | 0), totalPages - 1);
     return {
-        categories, activeCategory, items, page, totalPages,
+        view, categories, activeCategory, items, page, totalPages,
         pageItems: items.slice(page * pageSize, (page + 1) * pageSize)
     };
 }
@@ -406,26 +436,15 @@ function actionGridPosition(index) {
     };
 }
 
-function actionCategoryTabRect(index, total) {
-    const count = Math.max(1, total);
-    const available = ACTION_PAGE_CATEGORY_AREA_W - ACTION_PAGE_CATEGORY_GAP * Math.max(0, count - 1);
-    const width = Math.max(48, Math.min(ACTION_PAGE_CATEGORY_W, Math.floor(available / count)));
+function expressionTabPosition(index) {
     return {
-        x: ACTION_PAGE_CATEGORY_X + index * (width + ACTION_PAGE_CATEGORY_GAP),
-        y: ACTION_PAGE_CATEGORY_Y,
-        width,
-        height: ACTION_PAGE_CATEGORY_H
+        x: ACTION_PAGE_EXPR_TAB_X,
+        y: ACTION_PAGE_EXPR_TAB_START_Y + index * (ACTION_PAGE_EXPR_TAB_H + ACTION_PAGE_EXPR_TAB_GAP)
     };
 }
 
 function actionCategoryHasSelection(category) {
     const selected = new Set(state.actionSelectedList);
-    if (category.kind === "pose") {
-        return [...selected].some(token => {
-            const parsed = parseActionKey(token);
-            return parsed?.atoms.length === 1 && parsed.atoms[0].type === "pose";
-        });
-    }
     return [...selected].some(token => {
         const parsed = parseActionKey(token);
         if (!parsed) return false;
@@ -436,6 +455,13 @@ function actionCategoryHasSelection(category) {
             return atom.type === "blink" && category.includeBlink === true;
         });
     });
+}
+
+function actionItemColor(item, category) {
+    if (state.actionSelectedList.includes(item.atom)) return "#FF9800";
+    const cfg = getActionItemConfigState(item, category);
+    if (!cfg) return "White";
+    return cfg.enabled ? "#4CAF50" : "Gray";
 }
 
 /** 动作值是否已配置：眼睛值同时检查 BC 标准组与 Luzi 覆盖组的旧条目 */
@@ -551,13 +577,18 @@ function openActionSwitchPage() {
     state.actionComboList = [];
     state.actionComboIndex = 0;
     state.actionPagePage = 0;
-    state.actionPageCategory = "pose";
+    state.actionPageView = "pose";
+    state.actionPageCategory = "eyes";
     state.actionEditing = null;
     if (previous?.blink) {
+        state.actionPageView = "expression";
         state.actionPageCategory = "eyes";
     } else if (previous?.expressions?.length) {
         const categoryId = categoryIdForExpressionGroup(previous.expressions[0].group);
-        if (categoryId) state.actionPageCategory = categoryId;
+        if (categoryId) {
+            state.actionPageView = "expression";
+            state.actionPageCategory = categoryId;
+        }
     }
     hideTransformOverlay();
     clearPreviewPose();
@@ -571,6 +602,7 @@ export function exitActionSwitchMode() {
     state.actionSelectedList = [];
     state.actionComboList = [];
     state.actionComboIndex = 0;
+    state.actionPageView = null;
     state.actionPageCategory = null;
     state.actionPagePage = 0;
     state.previewPoseMapping = null;
@@ -582,33 +614,70 @@ export function exitActionSwitchMode() {
     refreshEditInputs();
 }
 
-/**
- * 动作选择页：顶部主分类在「动作姿势 / 眼部表情 / 眉毛 / 嘴 / 脸红 / 表情图标」之间切换；
- * 动作姿势不做子分类标签，全部姿势平铺显示；眼部表情包含眨眼并合并 BC 与 Luzi 眼睛组。
- * 同一表情组多选为互斥动作，不同组/姿势/眨眼会组合成联动条件。
- */
-export function drawActionSwitchPage() {
-    const data = getActionPageData();
+function toggleActionSelection(atom) {
+    const index = state.actionSelectedList.indexOf(atom);
+    if (index >= 0) state.actionSelectedList.splice(index, 1);
+    else state.actionSelectedList.push(atom);
+}
+
+function tryEnterSelectedAction() {
+    const selection = composeSelectedActionKeys();
+    if (selection.valid) {
+        enterActionBatchEdit(selection.keys);
+    } else if (selection.poseInvalid) {
+        showStatus(t("editPanel.need_to_select_both_upper_and_lower_poses"), "#FF6B6B", 3000);
+    } else {
+        showStatus(t("editPanel.select_poses_for_batch_configuration"), "#FF6B6B", 3000);
+    }
+    return true;
+}
+
+/** 姿势页：保留原「切换姿势」页面的三组分区排版，只额外增加「表情配置」切换按钮 */
+function drawActionPosePage() {
     DrawText(t("editPanel.switch_pose"), 1500, 360, "White", "Gray");
+    DrawText(t("editPanel.select_poses_for_batch_configuration"), 1505, 405, "Yellow", "Black");
+
+    const { groups, buttons } = getPosePageLayout();
+    for (const group of groups) {
+        DrawText(L(group.cat.label, group.cat.labelEn), POSE_PAGE_LABEL_X,
+            group.firstRowY + POSE_PAGE_LABEL_Y_OFFSET, "White", "Gray");
+    }
+    for (const button of buttons) {
+        const item = { atom: button.poseName, label: poseLabelForUI(button.poseName) };
+        DrawButton(button.x, button.y, POSE_PAGE_BTN_W, POSE_PAGE_BTN_H,
+            item.label, actionItemColor(item, null), null, null, false);
+    }
+
+    const selection = composeSelectedActionKeys();
+    DrawButton(POSE_SPECIAL_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_SPECIAL_BTN_W, POSE_PAGE_BTN_H,
+        t("editPanel.edit_selected"), selection.valid ? "White" : "Gray", null,
+        t("editPanel.set_unified_config_for_selected_pose_combinations_requires_both_u"), false);
+    DrawButton(POSE_EXPR_SWITCH_X, POSE_PAGE_BOTTOM_Y, POSE_EXPR_SWITCH_W, POSE_PAGE_BTN_H,
+        t("editPanel.action_switch_expressions"), "White", null, null, false);
+    DrawButton(POSE_CONFIRM_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_CONFIRM_BTN_W, POSE_PAGE_BTN_H,
+        t("editPanel.confirm"), "White", null, t("editPanel.back_to_edit_panel"), false);
+}
+
+/** 表情配置页：左侧分组标签 + 右侧值网格，多选后可与姿势一起联动批量配置 */
+function drawActionExpressionPage(data) {
+    DrawText(t("editPanel.action_expr_title"), 1500, 360, "White", "Gray");
+    DrawText(t("editPanel.action_expr_subtitle"), 1505, 405, "Yellow", "Black");
 
     for (let i = 0; i < data.categories.length; i++) {
         const category = data.categories[i];
-        const { x, y, width, height } = actionCategoryTabRect(i, data.categories.length);
-        const color = category.id === data.activeCategory.id
+        const { x, y } = expressionTabPosition(i);
+        const color = category.id === data.activeCategory?.id
             ? "#4CAF50"
             : (actionCategoryHasSelection(category) ? "#FF9800" : "White");
-        DrawButton(x, y, width, height, category.label, color, null, null, false);
+        DrawButton(x, y, ACTION_PAGE_EXPR_TAB_W, ACTION_PAGE_EXPR_TAB_H,
+            category.label, color, null, null, false);
     }
 
     for (let i = 0; i < data.pageItems.length; i++) {
         const item = data.pageItems[i];
         const { x, y } = actionGridPosition(i);
-        const selected = state.actionSelectedList.includes(item.atom);
-        const cfg = getActionItemConfigState(item, data.activeCategory);
-        const color = selected
-            ? "#FF9800"
-            : (cfg ? (cfg.enabled ? "#4CAF50" : "Gray") : "White");
-        DrawButton(x, y, ACTION_PAGE_BTN_W, ACTION_PAGE_BTN_H, item.label, color, null, null, false);
+        DrawButton(x, y, ACTION_PAGE_BTN_W, ACTION_PAGE_BTN_H, item.label,
+            actionItemColor(item, data.activeCategory), null, null, false);
     }
 
     if (data.totalPages > 1) {
@@ -624,18 +693,57 @@ export function drawActionSwitchPage() {
     DrawButton(ACTION_PAGE_EDIT_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_EDIT_W, ACTION_PAGE_BTN_H,
         t("editPanel.edit_selected"), selection.valid ? "White" : "Gray", null,
         t("editPanel.set_unified_config_for_selected_pose_combinations_requires_both_u"), false);
+    DrawButton(ACTION_PAGE_VIEW_SWITCH_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_VIEW_SWITCH_W, ACTION_PAGE_BTN_H,
+        t("editPanel.action_tab_pose"), "White", null, null, false);
     DrawButton(ACTION_PAGE_RETURN_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_RETURN_W, ACTION_PAGE_BTN_H,
-        t("editPanel.state_return"), "White", null, null, false);
-    DrawText(t("editPanel.action_link_hint", [state.actionSelectedList.length]),
-        1505, 878, "White", "Black");
+        t("editPanel.confirm"), "White", null, t("editPanel.back_to_edit_panel"), false);
 }
 
-function handleActionSwitchClick() {
+/**
+ * 动作选择页：默认显示原姿势分区页，底部「表情配置」切到表情页；
+ * 表情页左侧切换表情分组，右侧多选表情/眨眼；两页共享选中集合，可组合成联动动作条件。
+ */
+export function drawActionSwitchPage() {
     const data = getActionPageData();
+    if (data.view === "expression") drawActionExpressionPage(data);
+    else drawActionPosePage();
+}
 
+function handlePosePageClick() {
+    if (MouseIn(POSE_SPECIAL_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_SPECIAL_BTN_W, POSE_PAGE_BTN_H)) {
+        return tryEnterSelectedAction();
+    }
+    if (MouseIn(POSE_EXPR_SWITCH_X, POSE_PAGE_BOTTOM_Y, POSE_EXPR_SWITCH_W, POSE_PAGE_BTN_H)) {
+        state.actionPageView = "expression";
+        state.actionPagePage = 0;
+        return true;
+    }
+    if (MouseIn(POSE_CONFIRM_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_CONFIRM_BTN_W, POSE_PAGE_BTN_H)) {
+        exitActionSwitchMode();
+        return true;
+    }
+    const { buttons } = getPosePageLayout();
+    for (const button of buttons) {
+        if (MouseIn(button.x, button.y, POSE_PAGE_BTN_W, POSE_PAGE_BTN_H)) {
+            toggleActionSelection(button.poseName);
+            return true;
+        }
+    }
+    return false;
+}
+
+function handleExpressionPageClick(data) {
     if (MouseIn(ACTION_PAGE_RETURN_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_RETURN_W, ACTION_PAGE_BTN_H)) {
         exitActionSwitchMode();
         return true;
+    }
+    if (MouseIn(ACTION_PAGE_VIEW_SWITCH_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_VIEW_SWITCH_W, ACTION_PAGE_BTN_H)) {
+        state.actionPageView = "pose";
+        state.actionPagePage = 0;
+        return true;
+    }
+    if (MouseIn(ACTION_PAGE_EDIT_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_EDIT_W, ACTION_PAGE_BTN_H)) {
+        return tryEnterSelectedAction();
     }
     if (data.totalPages > 1) {
         if (MouseIn(ACTION_PAGE_PREV_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_PREV_W, ACTION_PAGE_BTN_H)) {
@@ -647,39 +755,29 @@ function handleActionSwitchClick() {
             return true;
         }
     }
-    if (MouseIn(ACTION_PAGE_EDIT_X, ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_EDIT_W, ACTION_PAGE_BTN_H)) {
-        const selection = composeSelectedActionKeys();
-        if (selection.valid) {
-            enterActionBatchEdit(selection.keys);
-        } else if (selection.poseInvalid) {
-            showStatus(t("editPanel.need_to_select_both_upper_and_lower_poses"), "#FF6B6B", 3000);
-        } else {
-            showStatus(t("editPanel.select_poses_for_batch_configuration"), "#FF6B6B", 3000);
-        }
-        return true;
-    }
-
     for (let i = 0; i < data.categories.length; i++) {
         const category = data.categories[i];
-        const { x, y, width, height } = actionCategoryTabRect(i, data.categories.length);
-        if (MouseIn(x, y, width, height)) {
+        const { x, y } = expressionTabPosition(i);
+        if (MouseIn(x, y, ACTION_PAGE_EXPR_TAB_W, ACTION_PAGE_EXPR_TAB_H)) {
             state.actionPageCategory = category.id;
             state.actionPagePage = 0;
             return true;
         }
     }
-
     for (let i = 0; i < data.pageItems.length; i++) {
         const { x, y } = actionGridPosition(i);
         if (MouseIn(x, y, ACTION_PAGE_BTN_W, ACTION_PAGE_BTN_H)) {
-            const atom = data.pageItems[i].atom;
-            const index = state.actionSelectedList.indexOf(atom);
-            if (index >= 0) state.actionSelectedList.splice(index, 1);
-            else state.actionSelectedList.push(atom);
+            toggleActionSelection(data.pageItems[i].atom);
             return true;
         }
     }
     return false;
+}
+
+function handleActionSwitchClick() {
+    const data = getActionPageData();
+    if (data.view === "expression") return handleExpressionPageClick(data);
+    return handlePosePageClick();
 }
 
 

@@ -2002,22 +2002,36 @@ test('action selection page batches poses, expressions and linked conditions int
         api.constants.ACTION_PAGE_GRID_X + (index % api.constants.ACTION_PAGE_COLS) * (api.constants.ACTION_PAGE_BTN_W + api.constants.ACTION_PAGE_COL_GAP) + 5,
         api.constants.ACTION_PAGE_GRID_Y + Math.floor(index / api.constants.ACTION_PAGE_COLS) * api.constants.ACTION_PAGE_ROW_STEP + 5
     );
-    const clickCategory = index => {
-        const data = api.editor.getActionPageData();
-        const count = data.categories.length;
-        const available = api.constants.ACTION_PAGE_CATEGORY_AREA_W
-            - api.constants.ACTION_PAGE_CATEGORY_GAP * Math.max(0, count - 1);
-        const width = Math.max(48, Math.min(api.constants.ACTION_PAGE_CATEGORY_W, Math.floor(available / count)));
-        click(api.constants.ACTION_PAGE_CATEGORY_X + index * (width + api.constants.ACTION_PAGE_CATEGORY_GAP) + 5,
-            api.constants.ACTION_PAGE_CATEGORY_Y + 5);
+    const clickExprCategory = index => click(
+        api.constants.ACTION_PAGE_EXPR_TAB_X + 5,
+        api.constants.ACTION_PAGE_EXPR_TAB_START_Y
+            + index * (api.constants.ACTION_PAGE_EXPR_TAB_H + api.constants.ACTION_PAGE_EXPR_TAB_GAP) + 5
+    );
+    const clickPose = (catKey, index) => {
+        let rowY = api.constants.POSE_PAGE_START_Y;
+        for (const [key, cat] of Object.entries(api.constants.POSE_CATEGORIES)) {
+            if (key === catKey) {
+                const col = index % api.constants.POSE_PAGE_COLS;
+                const row = Math.floor(index / api.constants.POSE_PAGE_COLS);
+                click(
+                    api.constants.POSE_PAGE_START_X
+                        + col * (api.constants.POSE_PAGE_BTN_W + api.constants.POSE_PAGE_BTN_GAP) + 5,
+                    rowY + row * api.constants.POSE_PAGE_ROW_STEP + 5
+                );
+                return;
+            }
+            rowY += Math.ceil(cat.poses.length / api.constants.POSE_PAGE_COLS)
+                * api.constants.POSE_PAGE_ROW_STEP + api.constants.POSE_PAGE_CATEGORY_GAP;
+        }
+        throw new Error(`unknown pose category ${catKey}`);
     };
 
-    // 正常编辑底栏的「批量配置」打开统一动作选择页
+    // 正常编辑底栏的「批量配置」打开动作选择页：默认保持原姿势分区页
     click(api.constants.POSE_SWITCH_X + 5, api.constants.POSE_BUTTON_Y + 5);
     assert.equal(shared.actionSwitchMode, 'select');
-    assert.equal(shared.actionPageCategory, 'pose');
+    assert.equal(shared.actionPageView, 'pose');
     assert.deepEqual(Array.from(api.editor.getActionPageData().categories, category => category.id), [
-        'pose', 'eyes', 'eyebrows', 'mouth', 'blush', 'emoticon', 'expr:CustomFace'
+        'eyes', 'eyebrows', 'mouth', 'blush', 'emoticon', 'expr:CustomFace'
     ]);
     const poseData = api.editor.getActionPageData();
     assert.deepEqual(Array.from(poseData.items, item => item.atom), [
@@ -2026,14 +2040,17 @@ test('action selection page batches poses, expressions and linked conditions int
         'Hogtied', 'AllFours'
     ]);
 
-    // 选择上身 Yoked、下身 Kneel、眼睛 Shy -> 联动组合（全部姿势平铺显示）
-    clickGrid(1); // Yoked
-    clickGrid(8); // Kneel
-    clickCategory(1); // 眼部表情（合并 BC/Luzi 眼睛 + 眨眼）
+    // 原姿势页布局：选择上身 Yoked、下身 Kneel，再用切换按钮进入表情配置页选 Shy
+    clickPose('BodyUpper', 1); // Yoked
+    clickPose('BodyLower', 2); // Kneel
+    assert.deepEqual(Array.from(shared.actionSelectedList), ['Yoked', 'Kneel']);
+    click(api.constants.POSE_EXPR_SWITCH_X + 5, api.constants.POSE_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionPageView, 'expression');
     assert.equal(shared.actionPageCategory, 'eyes');
     assert.deepEqual(Array.from(api.editor.getActionPageData().items, item => item.atom), [
         'Blink', 'Expression:Eyes:Shy', 'Expression:Eyes:Closed'
     ]);
+    clickExprCategory(0); // 眼部表情（合并 BC/Luzi 眼睛 + 眨眼）
     clickGrid(1); // Shy
     assert.equal(shared.actionSelectedList.includes('Expression:Eyes:Shy'), true);
 
@@ -2075,14 +2092,16 @@ test('action selection page batches poses, expressions and linked conditions int
     assert.equal(invalidPose.poseInvalid, true);
     assert.equal(api.editor.composeSelectedActionKeys(['Blink']).valid, true);
 
-    // 再次打开：眼部表情页可直接选眨眼；Luzi 眼睛值已归并，不再出现单独的右眼页
+    // 再次打开：默认姿势页，切到表情页可选眨眼，再切回姿势页确认退出
     click(api.constants.POSE_SWITCH_X + 5, api.constants.POSE_BUTTON_Y + 5);
-    clickCategory(1);
+    assert.equal(shared.actionPageView, 'pose');
+    click(api.constants.POSE_EXPR_SWITCH_X + 5, api.constants.POSE_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionPageView, 'expression');
     clickGrid(0); // Blink
     assert.equal(shared.actionSelectedList.includes('Blink'), true);
-    clickCategory(0);
-    assert.equal(shared.actionPageCategory, 'pose');
-    click(api.constants.ACTION_PAGE_RETURN_X + 5, api.constants.ACTION_PAGE_BOTTOM_Y + 5);
+    click(api.constants.ACTION_PAGE_VIEW_SWITCH_X + 5, api.constants.ACTION_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionPageView, 'pose');
+    click(api.constants.POSE_CONFIRM_BTN_X + 5, api.constants.POSE_PAGE_BOTTOM_Y + 5);
     assert.equal(shared.actionSwitchMode, false);
 });
 

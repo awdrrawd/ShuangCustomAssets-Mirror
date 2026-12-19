@@ -191,15 +191,31 @@ export const POSE_ACTIVE_TOGGLE_W = 110;    // "生效设置"开关宽
 export const POSE_SWITCH_X = POSE_ACTIVE_TOGGLE_X + POSE_ACTIVE_TOGGLE_W + 10; // "设定"按钮 X
 export const POSE_SWITCH_W = 100;        // "设定"按钮宽度
 
-// === 动作选择页面（统一姿势 / 表情 / 眨眼）UI 坐标 ===
-// 顶部主分类标签横排：动作姿势 / 眼部表情 / 眉毛 / 嘴 / 脸红 / 表情图标
-// 姿势子分类保留原排版（左侧两列 + 右侧动作值网格）
-export const ACTION_PAGE_CATEGORY_X = 900;
-export const ACTION_PAGE_CATEGORY_Y = 382;
-export const ACTION_PAGE_CATEGORY_W = 150;
-export const ACTION_PAGE_CATEGORY_H = 40;
-export const ACTION_PAGE_CATEGORY_GAP = 10;
-export const ACTION_PAGE_CATEGORY_AREA_W = 1000;
+// === 动作选择页：姿势页（恢复原「切换姿势」页面坐标与分区）===
+export const POSE_PAGE_BTN_W = 150;
+export const POSE_PAGE_BTN_H = 40;
+export const POSE_PAGE_BTN_GAP = 20;
+export const POSE_PAGE_START_X = 1265;
+export const POSE_PAGE_COLS = 3;
+export const POSE_PAGE_START_Y = 435;
+export const POSE_PAGE_ROW_STEP = 50;
+export const POSE_PAGE_CATEGORY_GAP = 30;
+export const POSE_PAGE_LABEL_X = 1100;
+export const POSE_PAGE_LABEL_Y_OFFSET = 20;
+export const POSE_PAGE_BOTTOM_Y = 760;
+export const POSE_SPECIAL_BTN_X = 1265;
+export const POSE_SPECIAL_BTN_W = 200;
+export const POSE_CONFIRM_BTN_X = 1700;
+export const POSE_CONFIRM_BTN_W = 150;
+export const POSE_EXPR_SWITCH_X = 1480;
+export const POSE_EXPR_SWITCH_W = 200;
+
+// === 动作选择页：表情配置页（左侧表情分组标签 + 右侧值网格）===
+export const ACTION_PAGE_EXPR_TAB_X = 1000;
+export const ACTION_PAGE_EXPR_TAB_W = 200;
+export const ACTION_PAGE_EXPR_TAB_H = 40;
+export const ACTION_PAGE_EXPR_TAB_START_Y = 435;
+export const ACTION_PAGE_EXPR_TAB_GAP = 4;
 export const ACTION_PAGE_GRID_X = 1260;
 export const ACTION_PAGE_GRID_Y = 470;
 export const ACTION_PAGE_BTN_W = 200;
@@ -210,7 +226,9 @@ export const ACTION_PAGE_COL_GAP = 20;
 export const ACTION_PAGE_ROW_STEP = 50;
 export const ACTION_PAGE_BOTTOM_Y = 900;
 export const ACTION_PAGE_EDIT_X = 900;
-export const ACTION_PAGE_EDIT_W = 230;
+export const ACTION_PAGE_EDIT_W = 200;
+export const ACTION_PAGE_VIEW_SWITCH_X = 1110;
+export const ACTION_PAGE_VIEW_SWITCH_W = 130;
 export const ACTION_PAGE_PREV_X = 1260;
 export const ACTION_PAGE_PREV_W = 100;
 export const ACTION_PAGE_NEXT_X = 1540;
