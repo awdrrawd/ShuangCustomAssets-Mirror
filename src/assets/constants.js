@@ -45,14 +45,29 @@ export const DEFAULT_TEXTURE = {
  */
 export const RESTRAINT_MAX_STATES = 12;
 
+/** 动作限制可使用的 BC 原生效果：失明与语言混淆等级 */
+export const RESTRAINT_EFFECT_NAMES = [
+    "BlindLight", "BlindNormal", "BlindHeavy",
+    "GagLight", "GagNormal", "GagHeavy", "GagTotal",
+];
+const BLIND_EFFECTS = ["", "BlindLight", "BlindNormal", "BlindHeavy"];
+const GAG_EFFECTS = ["", "GagLight", "GagNormal", "GagHeavy", "GagTotal"];
+export const RESTRAINT_BLIND_LEVELS = BLIND_EFFECTS.length - 1;
+export const RESTRAINT_GAG_LEVELS = GAG_EFFECTS.length - 1;
+export const RESTRAINT_EYE_EXPRESSIONS = ["", "Open", "Closed"];
+export const RESTRAINT_MOUTH_EXPRESSIONS = ["", "Open", "Closed", "Tongue"];
+export const RESTRAINT_BLIND_EFFECT_BY_LEVEL = BLIND_EFFECTS;
+export const RESTRAINT_GAG_EFFECT_BY_LEVEL = GAG_EFFECTS;
+
 export const DEFAULT_PROPS = {
     Textures: [],          // 贴图数组
-    // 动作限制（捆法）：玩家自定义的多个状态，每个状态只影响 BC 原生 SetPose / AllowActivePose
+    // 动作限制（捆法）：玩家自定义的多个状态，控制允许姿势、失明/混淆效果与眼口表情
     RestraintStates: [],
     ActiveRestraintState: "",
     // 由当前激活捆法派生并写入 BC 原生属性；保留在默认值里让制作/备份/校验都能识别
     SetPose: [],
     AllowActivePose: [],
+    Effect: [],
     HideEmoticon: false,   // 隐藏表情图标
     HideCosplay: false,    // 隐藏 cosplay 部位
     HideFacial: false,     // 隐藏五官

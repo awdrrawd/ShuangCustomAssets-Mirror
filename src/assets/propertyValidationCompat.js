@@ -158,6 +158,14 @@ function validatePoseList(prop) {
     return { status: "ok", value: sanitizeRestraintPoseNames(prop, false) };
 }
 
+/** Effect 兜底：真实 BC 自带 PropertyData.Effect；只在缺少原生注册时做数组兜底 */
+function validateEffectList(prop) {
+    if (!Array.isArray(prop)) {
+        return { status: "error", value: [], errorDescription: ["Invalid 'Effect': expected an array"] };
+    }
+    return { status: "ok", value: prop.filter(effect => typeof effect === "string") };
+}
+
 /**
  * 注册是按属性名全局生效的：BC 的 ItemPropertiesValidate 只按名字查 PropertyData，
  * 不区分字段属于哪个 asset。其他 mod 若也用了 Textures / HideOverrides 这类通用名，
@@ -248,5 +256,6 @@ export function registerScaPropertyData() {
     register("ActiveRestraintState", ASSET_NAME, validateActiveRestraintState);
     register("SetPose", ASSET_NAME, validatePoseList);
     register("AllowActivePose", ASSET_NAME, validatePoseList);
+    register("Effect", ASSET_NAME, validateEffectList);
     register(TIETIE_PROPERTY_KEY, TIETIE_ASSET_NAME, validateSctGroup);
 }

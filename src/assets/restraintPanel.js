@@ -2,7 +2,8 @@
  * 自定义贴图道具 - 动作限制（捆法）列表与编辑页面
  *
  * 页面只负责编辑 RestraintStates / ActiveRestraintState 并调用
- * normalizeRestraintProperty，把当前捆法同步到 BC 原生 SetPose / AllowActivePose。
+ * normalizeRestraintProperty，把当前捆法同步到 BC 原生 AllowActivePose / Effect，
+ * 并应用眼部、口部的表情控制。
  */
 
 import { t, L } from "../i18n/index.js";
@@ -14,6 +15,7 @@ import {
     sanitizeRestraintState,
     normalizeRestraintProperty,
     applyRestraintActivePose,
+    applyRestraintFacialEffects,
 } from "./restraintRules.js";
 
 const PAGE_SIZE = 6;
@@ -43,27 +45,25 @@ const EDITOR = {
     nameY: 428,
     nameW: 520,
     nameH: 40,
-    startY: 500,
-    blockStep: 82,
+    startY: 488,
+    blockStep: 44,
     btnH: 32,
     categoryX: 1000,
     categoryW: 100,
     allowX: 1110,
     allowW: 134,
     allowGap: 6,
-    forceOffset: 38,
-    forceLabelX: 1050,
-    forceNoneX: 1110,
-    forceNoneW: 64,
-    forceX: 1182,
-    forceW: 120,
-    forceGap: 6,
     bottomY: 815,
     saveX: 1280,
     cancelX: 1480,
     bottomW: 180,
     bottomH: 50,
 };
+const LEVEL_OPTIONS = [0, 1, 2, 3, 4];
+const EYE_BLIND_ROW = { labelX: 1055, labelY: 644, y: 628, x: 1110, w: 110, gap: 6 };
+const EYE_STATE_ROW = { labelX: 1055, labelY: 682, y: 666, x: 1110, w: 120, gap: 6 };
+const MOUTH_GAG_ROW = { labelX: 1055, labelY: 728, y: 712, x: 1110, w: 100, gap: 6 };
+const MOUTH_STATE_ROW = { labelX: 1055, labelY: 766, y: 750, x: 1110, w: 120, gap: 6 };
 
 function touchProperty(item) {
     if (!item.Property || typeof item.Property !== "object") item.Property = {};
@@ -83,24 +83,57 @@ function categoryLabel(category) {
     return L(category.label, category.labelEn);
 }
 
+function levelLabel(level) {
+    switch (level) {
+        case 1: return t("restraint.level_light");
+        case 2: return t("restraint.level_normal");
+        case 3: return t("restraint.level_heavy");
+        case 4: return t("restraint.level_extreme");
+        default: return t("restraint.level_none");
+    }
+}
+
+function eyeExpressionLabel(value) {
+    if (value === "Open") return t("restraint.eye_open");
+    if (value === "Closed") return t("restraint.eye_closed");
+    return t("restraint.no_control");
+}
+
+function mouthExpressionLabel(value) {
+    if (value === "Open") return t("restraint.mouth_open");
+    if (value === "Closed") return t("restraint.mouth_closed");
+    if (value === "Tongue") return t("restraint.mouth_tongue");
+    return t("restraint.no_control");
+}
+
 function buildStateSummary(restraintState) {
     const parts = [];
     if (restraintState.allowPose.length > 0) {
         parts.push(t("restraint.summary_allow", [restraintState.allowPose.map(poseLabel).join(" / ")]));
     }
-    if (restraintState.setPose.length > 0) {
-        parts.push(t("restraint.summary_force", [restraintState.setPose.map(poseLabel).join(" / ")]));
+    if (restraintState.blindLevel > 0) {
+        parts.push(t("restraint.summary_blind", [levelLabel(restraintState.blindLevel)]));
+    }
+    if (restraintState.eyeExpression) {
+        parts.push(t("restraint.summary_eye", [eyeExpressionLabel(restraintState.eyeExpression)]));
+    }
+    if (restraintState.gagLevel > 0) {
+        parts.push(t("restraint.summary_gag", [levelLabel(restraintState.gagLevel)]));
+    }
+    if (restraintState.mouthExpression) {
+        parts.push(t("restraint.summary_mouth", [mouthExpressionLabel(restraintState.mouthExpression)]));
     }
     return parts.length > 0 ? parts.join(" · ") : t("restraint.summary_unrestricted");
 }
 
-function syncAndRefresh(item, activeState = null) {
+function syncAndRefresh(item, activeState = null, applyPose = false) {
     syncItemToServer(item);
     const C = CharacterGetCurrent();
     if (!C) return;
-    // 先刷新 AllowedActivePoseMapping，再立即把当前捆法的姿势应用到角色
+    // 先刷新 AllowedActivePoseMapping，再立即把当前捆法的姿势/眼部/口部效果应用到角色
     CharacterRefresh(C, false, false);
-    if (activeState) applyRestraintActivePose(C, activeState);
+    if (activeState && applyPose) applyRestraintActivePose(C, activeState);
+    applyRestraintFacialEffects(C, activeState);
 }
 
 function clampRestraintPage(states) {
@@ -136,8 +169,11 @@ function createNewState(item) {
     openEditor(-1, {
         id: nextStateId(states),
         name: t("restraint.default_name", [states.length + 1]),
-        setPose: [],
         allowPose: [],
+        blindLevel: 0,
+        eyeExpression: "",
+        gagLevel: 0,
+        mouthExpression: "",
     });
 }
 
@@ -152,8 +188,8 @@ function deleteState(item, index) {
     if (!removed) return;
     states.splice(index, 1);
     property.RestraintStates = states;
-    normalizeRestraintProperty(property);
-    syncAndRefresh(item);
+    const active = normalizeRestraintProperty(property);
+    syncAndRefresh(item, active, false);
     showStatus(t("restraint.deleted"), "#4CAF50");
 }
 
@@ -163,7 +199,7 @@ function activateState(item, id) {
     property.RestraintStates = states;
     property.ActiveRestraintState = id && states.some(single => single.id === id) ? id : "";
     const active = normalizeRestraintProperty(property);
-    syncAndRefresh(item, active);
+    syncAndRefresh(item, active, Boolean(active));
     if (active) showStatus(t("restraint.activated", [active.name]), "#4CAF50");
     else showStatus(t("restraint.deactivated"), "#FFB74D");
 }
@@ -217,7 +253,7 @@ function saveEditor(item) {
     const active = normalizeRestraintProperty(property);
     const editedIsActive = !!active && state.restraintEditIndex >= 0
         && property.RestraintStates[state.restraintEditIndex]?.id === active.id;
-    syncAndRefresh(item, editedIsActive ? active : null);
+    syncAndRefresh(item, active, editedIsActive);
     state.restraintEditIndex = -1;
     state.restraintDraft = null;
     state.currentView = "restraintList";
@@ -228,33 +264,31 @@ function saveEditor(item) {
 function clearCategoryRules(draft, category) {
     const poses = new Set(category.poses);
     draft.allowPose = draft.allowPose.filter(pose => !poses.has(pose));
-    draft.setPose = draft.setPose.filter(pose => !poses.has(pose));
 }
 
 function toggleAllowedPose(draft, pose) {
     const index = draft.allowPose.indexOf(pose);
-    if (index >= 0) {
-        draft.allowPose.splice(index, 1);
-        // 强制姿势必须在允许表中；取消其允许项时一并取消强制，避免保存后语义跳变
-        draft.setPose = draft.setPose.filter(item => item !== pose);
-    } else {
-        draft.allowPose.push(pose);
-    }
+    if (index >= 0) draft.allowPose.splice(index, 1);
+    else draft.allowPose.push(pose);
 }
 
-function toggleForcedPose(draft, category, pose) {
-    const index = draft.setPose.indexOf(pose);
-    if (index >= 0) {
-        draft.setPose.splice(index, 1);
-        return;
-    }
-    draft.setPose = draft.setPose.filter(item => !category.poses.includes(item));
-    draft.setPose.push(pose);
-    if (!draft.allowPose.includes(pose)) draft.allowPose.push(pose);
+function optionRowHit(row, index) {
+    const x = row.x + index * (row.w + row.gap);
+    return MouseIn(x, row.y, row.w, EDITOR.btnH);
 }
 
-function clearForcedPose(draft, category) {
-    draft.setPose = draft.setPose.filter(pose => !category.poses.includes(pose));
+function optionButtonX(row, index) {
+    return row.x + index * (row.w + row.gap);
+}
+
+function applyOptionClick(draft, row, values, field) {
+    for (let i = 0; i < values.length; i++) {
+        if (optionRowHit(row, i)) {
+            draft[field] = values[i];
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -367,10 +401,10 @@ export function handleRestraintListClick(item) {
     }
 }
 
-function drawEditorCategory(draft, catKey, cat, index) {
+function drawEditorCategory(draft, cat, index) {
     const blockY = EDITOR.startY + index * EDITOR.blockStep;
     const poses = cat.poses;
-    const restricted = poses.some(pose => draft.allowPose.includes(pose) || draft.setPose.includes(pose));
+    const restricted = poses.some(pose => draft.allowPose.includes(pose));
     DrawButton(EDITOR.categoryX, blockY, EDITOR.categoryW, EDITOR.btnH,
         categoryLabel(cat), restricted ? "#FF9800" : "#4CAF50", null,
         t("restraint.category_clear_hint"), false);
@@ -382,20 +416,39 @@ function drawEditorCategory(draft, catKey, cat, index) {
             draft.allowPose.includes(pose) ? "#FF9800" : "White", null,
             t("restraint.allow_pose_hint", [poseLabel(pose)]), false);
     }
+}
 
-    const forceY = blockY + EDITOR.forceOffset;
-    const hasForced = poses.some(pose => draft.setPose.includes(pose));
-    DrawText(t("restraint.force"), EDITOR.forceLabelX, forceY + EDITOR.btnH / 2, "White", "Black");
-    DrawButton(EDITOR.forceNoneX, forceY, EDITOR.forceNoneW, EDITOR.btnH,
-        t("restraint.force_none"), hasForced ? "White" : "#4CAF50", null,
-        t("restraint.force_none_hint"), false);
-    for (let i = 0; i < poses.length; i++) {
-        const pose = poses[i];
-        const x = EDITOR.forceX + i * (EDITOR.forceW + EDITOR.forceGap);
-        DrawButton(x, forceY, EDITOR.forceW, EDITOR.btnH, poseLabel(pose),
-            draft.setPose.includes(pose) ? "#E53935" : "White", null,
-            t("restraint.force_pose_hint", [poseLabel(pose)]), false);
-    }
+function drawOptionRow(row, label, options, selectedValue) {
+    DrawText(label, row.labelX, row.labelY, "White", "Black");
+    options.forEach((option, index) => {
+        DrawButton(optionButtonX(row, index), row.y, row.w, EDITOR.btnH,
+            option.label, option.value === selectedValue ? "#FF9800" : "White",
+            null, option.hint, false);
+    });
+}
+
+function drawEyeMouthSections(draft) {
+    const blindOptions = LEVEL_OPTIONS.slice(0, 4).map(value => ({
+        value, label: levelLabel(value), hint: t("restraint.blind_level_hint", [levelLabel(value)]),
+    }));
+    const eyeOptions = [
+        { value: "", label: t("restraint.no_control"), hint: t("restraint.eye_state_hint") },
+        { value: "Open", label: eyeExpressionLabel("Open"), hint: t("restraint.eye_state_hint") },
+        { value: "Closed", label: eyeExpressionLabel("Closed"), hint: t("restraint.eye_state_hint") },
+    ];
+    const gagOptions = LEVEL_OPTIONS.slice(0, 5).map(value => ({
+        value, label: levelLabel(value), hint: t("restraint.gag_level_hint", [levelLabel(value)]),
+    }));
+    const mouthOptions = [
+        { value: "", label: t("restraint.no_control"), hint: t("restraint.mouth_state_hint") },
+        { value: "Open", label: mouthExpressionLabel("Open"), hint: t("restraint.mouth_state_hint") },
+        { value: "Closed", label: mouthExpressionLabel("Closed"), hint: t("restraint.mouth_state_hint") },
+        { value: "Tongue", label: mouthExpressionLabel("Tongue"), hint: t("restraint.mouth_state_hint") },
+    ];
+    drawOptionRow(EYE_BLIND_ROW, t("restraint.eye_blind"), blindOptions, draft.blindLevel);
+    drawOptionRow(EYE_STATE_ROW, t("restraint.eye_state"), eyeOptions, draft.eyeExpression);
+    drawOptionRow(MOUTH_GAG_ROW, t("restraint.mouth_gag"), gagOptions, draft.gagLevel);
+    drawOptionRow(MOUTH_STATE_ROW, t("restraint.mouth_state"), mouthOptions, draft.mouthExpression);
 }
 
 /**
@@ -412,8 +465,9 @@ export function drawRestraintEditor() {
         draft.name || "", "White", null, t("restraint.name_hint"), false);
 
     Object.values(POSE_CATEGORIES).forEach((category, index) => {
-        drawEditorCategory(draft, Object.keys(POSE_CATEGORIES)[index], category, index);
+        drawEditorCategory(draft, category, index);
     });
+    drawEyeMouthSections(draft);
 
     DrawButton(EDITOR.saveX, EDITOR.bottomY, EDITOR.bottomW, EDITOR.bottomH,
         t("restraint.save"), "#4CAF50", null, t("restraint.save_hint"), false);
@@ -463,17 +517,11 @@ export function handleRestraintEditorClick(item) {
                 toggleAllowedPose(draft, pose);
                 return;
             }
-            const forceX = EDITOR.forceX + i * (EDITOR.forceW + EDITOR.forceGap);
-            const forceY = blockY + EDITOR.forceOffset;
-            if (MouseIn(forceX, forceY, EDITOR.forceW, EDITOR.btnH)) {
-                toggleForcedPose(draft, category, pose);
-                return;
-            }
-        }
-        const forceY = blockY + EDITOR.forceOffset;
-        if (MouseIn(EDITOR.forceNoneX, forceY, EDITOR.forceNoneW, EDITOR.btnH)) {
-            clearForcedPose(draft, category);
-            return;
         }
     }
+
+    if (applyOptionClick(draft, EYE_BLIND_ROW, [0, 1, 2, 3], "blindLevel")) return;
+    if (applyOptionClick(draft, EYE_STATE_ROW, ["", "Open", "Closed"], "eyeExpression")) return;
+    if (applyOptionClick(draft, MOUTH_GAG_ROW, [0, 1, 2, 3, 4], "gagLevel")) return;
+    if (applyOptionClick(draft, MOUTH_STATE_ROW, ["", "Open", "Closed", "Tongue"], "mouthExpression")) return;
 }

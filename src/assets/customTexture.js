@@ -13,7 +13,8 @@ import {
     ASSET_NAME, LAYER_NAMES,
     ALL_ITEM_GROUPS, ALL_HIDEABLE_GROUPS,
     DEFAULT_PROPS, HIDE_CATEGORIES,
-    BADGE_ICON_URL, assetStrings, migrateScaleField
+    BADGE_ICON_URL, assetStrings, migrateScaleField,
+    RESTRAINT_EFFECT_NAMES
 } from "./constants.js";
 import { state, resetDragState } from "./state.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
@@ -70,6 +71,7 @@ const asset = {
     Extended: true,
     AllowLock: true,       // 允许上锁
     AllowTighten: true,    // 允许调节松紧度
+    AllowEffect: [...RESTRAINT_EFFECT_NAMES], // 允许通过 Effect 施加失明/语言混淆等级
     DrawLocks: false,      // 不自动添加 Lock 图层（避免干扰多层贴图结构）
     Difficulty: 2,         // 基础松紧度
     Layer: LAYER_NAMES.map(name => ({ Name: name, AllowColorize: false }))
@@ -117,11 +119,12 @@ const extended = {
         HideItems: false,      // 隐藏拘束道具
         HideOnlyWhenReady: true, // 贴图全部就绪时才隐藏部位，异常时保留原服装（默认开启）
         HideOverrides: {}, // 逐组覆盖：{ 组名: true=隐藏, false=显示 }
-        // 动作限制（捆法）及派生给 BC 的原生姿势限制字段
+        // 动作限制（捆法）及派生给 BC 的原生姿势/效果字段
         RestraintStates: [],
         ActiveRestraintState: "",
         SetPose: [],
         AllowActivePose: [],
+        Effect: [],
         // 兼容字段：保留 HideBody 让老自制道具(v5)的 ItemProperty 能通过 CraftingValidate，
         // 避免 Textures 被连带丢弃。详见 DEFAULT_PROPS 中同样位置的注释。
         HideBody: false

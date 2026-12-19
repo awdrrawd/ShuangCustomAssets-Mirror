@@ -8,7 +8,7 @@ import { LAYER_NAMES, MAX_TEXTURE_COUNT, HIDE_CATEGORIES, DEFAULT_PROPS, migrate
 import { state, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
-import { sanitizeRestraintStates, sanitizeActiveRestraintState, normalizeRestraintProperty, applyRestraintActivePose } from "./restraintRules.js";
+import { sanitizeRestraintStates, sanitizeActiveRestraintState, normalizeRestraintProperty, applyRestraintActivePose, applyRestraintFacialEffects } from "./restraintRules.js";
 import { Logger } from "@lib/utils.js";
 
 /**
@@ -217,6 +217,7 @@ export function importConfig(item, mode) {
             if (C) {
                 CharacterRefresh(C, false, false);
                 if (activeRestraint) applyRestraintActivePose(C, activeRestraint);
+                applyRestraintFacialEffects(C, activeRestraint);
             }
         } catch (err) {
             // 导入失败多半是剪贴板里不是本插件的配置 JSON（用户操作问题），不是程序错误，

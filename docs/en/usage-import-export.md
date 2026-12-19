@@ -97,7 +97,7 @@ The list page provides two separate import buttons at the bottom — click eithe
 | `hide*` | boolean | Hide category toggles (`hideEmoticon` / `hideCosplay` / `hideFacial` / `hideHead` / `hideBodyUpper` / `hideBodyLower` / `hideClothing` / `hideItems`) |
 | `hideOnlyWhenReady` | boolean | Texture failure guard: skip hiding while textures load, fail, or come from an untrusted domain; missing means `true` |
 | `hideOverrides` | object | Per-group fine-tuning: `{ "GroupName": true=hide / false=show }`; missing means an empty object |
-| `restraintStates` | array | Tie state list for pose restriction: each entry `{id, name, setPose, allowPose}`, pose names are whitelisted, max 12 entries; missing means an empty array |
+| `restraintStates` | array | Tie state list for pose/effect restriction: each entry `{id, name, allowPose, blindLevel, eyeExpression, gagLevel, mouthExpression}`, pose names are whitelisted, max 12 entries; missing means an empty array |
 | `activeRestraintState` | string | Active tie state id; empty string means no restriction; missing means empty |
 
 ## Compatibility

@@ -1,13 +1,21 @@
 /**
- * 自定义贴图 - 动作限制（捆法）纯逻辑
+ * 自定义贴图 - 动作限制（捆法）逻辑
  *
- * 每个捆法只保存玩家选择的姿势规则；真正交给 BC 的是 item.Property 上的原生
- * SetPose / AllowActivePose。BC 的 PoseRefresh 只处理 AllowActivePose 非空的
- * 道具（并在内部把 SetPose 并入 AllowActivePose），所以 SetPose 必须始终包含在
- * AllowActivePose 里，否则强制姿势不会生效。
+ * 每个捆法只保存玩家选择的允许姿势、失明/混淆等级与眼口表情；真正交给 BC 的是
+ * item.Property 上的原生 AllowActivePose / Effect。BC 的 PoseRefresh 只处理
+ * AllowActivePose 非空的角色道具，所以空数组表示不限制姿势。
  */
 
-import { POSE_CATEGORIES, RESTRAINT_MAX_STATES } from "./constants.js";
+import {
+    POSE_CATEGORIES,
+    RESTRAINT_MAX_STATES,
+    RESTRAINT_BLIND_LEVELS,
+    RESTRAINT_GAG_LEVELS,
+    RESTRAINT_EYE_EXPRESSIONS,
+    RESTRAINT_MOUTH_EXPRESSIONS,
+    RESTRAINT_BLIND_EFFECT_BY_LEVEL,
+    RESTRAINT_GAG_EFFECT_BY_LEVEL,
+} from "./constants.js";
 
 const MAX_NAME_LENGTH = 40;
 const MAX_ID_LENGTH = 64;
@@ -23,6 +31,10 @@ for (const [category, def] of Object.entries(POSE_CATEGORIES)) {
 }
 
 const MAX_POSE_COUNT = POSE_INDEX.size;
+const EYE_GROUPS = ["Eyes", "Eyes2"];
+const MOUTH_GROUP = "Mouth";
+// 记录我们主动改过的眼口表情，去除控制时恢复；平时不碰其他来源的表情
+const facialBackups = new WeakMap();
 
 export function isKnownRestraintPose(pose) {
     return typeof pose === "string" && POSE_CATEGORY_BY_NAME.has(pose);
@@ -36,10 +48,19 @@ function cleanText(value, maxLength) {
     return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
 
+function cleanLevel(value, max) {
+    const number = Number(value);
+    return Number.isInteger(number) && number >= 0 && number <= max ? number : 0;
+}
+
+function cleanEnum(value, allowed) {
+    return typeof value === "string" && allowed.includes(value) ? value : "";
+}
+
 /**
  * 校验并去重姿势名，只保留本插件下列出的 BC 姿势。
  * @param {unknown} raw
- * @param {boolean} [singlePerCategory] 强制姿势：同一姿势类别只保留第一个
+ * @param {boolean} [singlePerCategory] 同一姿势类别只保留第一个
  * @returns {string[]}
  */
 export function sanitizeRestraintPoseNames(raw, singlePerCategory = false) {
@@ -62,29 +83,33 @@ export function sanitizeRestraintPoseNames(raw, singlePerCategory = false) {
 
 /**
  * 校验一个捆法条目。无效非对象返回 null。
+ * 旧数据里的 setPose 会合并进 allowPose（强制姿势等价于只允许一个姿势）。
  * @param {unknown} raw
  * @param {number} [index]
- * @returns {{id:string,name:string,setPose:string[],allowPose:string[]} | null}
+ * @returns {object | null}
  */
 export function sanitizeRestraintState(raw, index = 0) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
 
     const id = cleanText(raw.id, MAX_ID_LENGTH) || `state-${index + 1}`;
     const name = cleanText(raw.name, MAX_NAME_LENGTH) || `Mode ${index + 1}`;
-    const setPose = sanitizeRestraintPoseNames(raw.setPose, true);
-    const allowed = sanitizeRestraintPoseNames(raw.allowPose, false);
+    const legacySetPose = Array.isArray(raw.setPose) ? raw.setPose : [];
+    const allowPose = sanitizeRestraintPoseNames([...(raw.allowPose ?? []), ...legacySetPose]);
 
-    // BC 的 PoseRefresh 只处理 AllowActivePose 非空的道具；SetPose 必须并入允许表，
-    // 否则「强制/默认姿势」在没有勾选允许姿势时不会生效。
-    const allowPose = sanitizeRestraintPoseNames([...setPose, ...allowed], false);
-
-    return { id, name, setPose, allowPose };
+    return {
+        id,
+        name,
+        allowPose,
+        blindLevel: cleanLevel(raw.blindLevel, RESTRAINT_BLIND_LEVELS),
+        eyeExpression: cleanEnum(raw.eyeExpression, RESTRAINT_EYE_EXPRESSIONS),
+        gagLevel: cleanLevel(raw.gagLevel, RESTRAINT_GAG_LEVELS),
+        mouthExpression: cleanEnum(raw.mouthExpression, RESTRAINT_MOUTH_EXPRESSIONS),
+    };
 }
 
 /**
  * 校验捆法列表：最多 RESTRAINT_MAX_STATES 条，重复/缺失 id 自动修正。
  * @param {unknown} raw
- * @returns {{id:string,name:string,setPose:string[],allowPose:string[]}[]}
  */
 export function sanitizeRestraintStates(raw) {
     if (!Array.isArray(raw)) return [];
@@ -111,22 +136,46 @@ export function sanitizeActiveRestraintState(value, states = []) {
 }
 
 /**
- * 由当前激活的捆法计算 BC 原生姿势属性。
+ * 由当前激活的捆法推导 BC 原生效果：失明等级与语言混淆等级。
  * @param {object | null | undefined} state
- * @returns {{ SetPose: string[], AllowActivePose: string[] }}
+ * @returns {string[]}
  */
-export function deriveRestraintPose(state) {
-    if (!state) return { SetPose: [], AllowActivePose: [] };
-    const clean = sanitizeRestraintState(state, 0);
-    if (!clean) return { SetPose: [], AllowActivePose: [] };
-    return { SetPose: [...clean.setPose], AllowActivePose: [...clean.allowPose] };
+export function deriveRestraintEffects(state) {
+    if (!state) return [];
+    const effects = [];
+    const blind = RESTRAINT_BLIND_EFFECT_BY_LEVEL[cleanLevel(state.blindLevel, RESTRAINT_BLIND_LEVELS)];
+    const gag = RESTRAINT_GAG_EFFECT_BY_LEVEL[cleanLevel(state.gagLevel, RESTRAINT_GAG_LEVELS)];
+    if (blind) effects.push(blind);
+    if (gag) effects.push(gag);
+    return effects;
+}
+
+/**
+ * 归一化 item.Property：
+ * - 清洗 RestraintStates / ActiveRestraintState
+ * - 把当前激活捆法写入 BC 原生 AllowActivePose / Effect
+ *
+ * 不再写入 SetPose：强制姿势等价于只允许一个姿势，由 AllowActivePose 和立即应用完成。
+ *
+ * @param {object} property
+ * @returns {object | null} 当前激活的捆法
+ */
+export function normalizeRestraintProperty(property) {
+    if (!property || typeof property !== "object") return null;
+    const states = sanitizeRestraintStates(property.RestraintStates);
+    property.RestraintStates = states;
+    const activeId = sanitizeActiveRestraintState(property.ActiveRestraintState, states);
+    property.ActiveRestraintState = activeId;
+    const active = states.find(state => state.id === activeId) ?? null;
+    property.SetPose = [];
+    property.AllowActivePose = active ? [...active.allowPose] : [];
+    property.Effect = deriveRestraintEffects(active);
+    return active;
 }
 
 /**
  * 计算启用捆法后应立即应用的 ActivePoseMapping。
- * - 强制姿势覆盖当前类别姿势；强制全身姿势时清掉上半身/下半身分类。
- * - 当前姿势不在允许范围时，回退到该类别的第一个允许姿势。
- * - 没有限制的类别保持当前姿势。
+ * 当前姿势不在允许范围时回退到该类别第一个允许姿势；允许全身姿势时优先切换全身姿势。
  *
  * @param {Record<string, string>} currentMapping
  * @param {Record<string, string[]>} allowedMapping BC 的 AllowedActivePoseMapping
@@ -137,36 +186,21 @@ export function computeRestraintActivePose(currentMapping = {}, allowedMapping =
     const current = currentMapping && typeof currentMapping === "object" ? { ...currentMapping } : {};
     const allowed = allowedMapping && typeof allowedMapping === "object" ? allowedMapping : {};
     const next = { ...current };
-    const forced = state?.setPose ?? [];
 
-    // 强制全身姿势优先于其他分类，与 BC PoseRefresh 的 BodyFull 优先级一致
-    const forcedFull = forced.find(pose => poseCategoryOf(pose) === "BodyFull");
-    if (forcedFull) return { BodyFull: forcedFull };
-
-    // 当前全身姿势被限制排除时，先清掉，下面会回退到上半身/下半身
-    if (next.BodyFull && Array.isArray(allowed.BodyFull) && !allowed.BodyFull.includes(next.BodyFull)) {
-        delete next.BodyFull;
+    // 全身姿势被允许时，如果当前不是允许的全身姿势就切到第一个允许的全身姿势
+    if (Array.isArray(allowed.BodyFull) && allowed.BodyFull.length > 0) {
+        if (!next.BodyFull || !allowed.BodyFull.includes(next.BodyFull)) {
+            return { BodyFull: allowed.BodyFull[0] };
+        }
+        return { BodyFull: next.BodyFull };
     }
-
-    for (const pose of forced) {
-        const category = poseCategoryOf(pose);
-        if (!category || category === "BodyFull") continue;
-        delete next.BodyFull;
-        next[category] = pose;
-    }
+    // 全身姿势被限制排除（或不再处于全身状态）时，回退到上半身/下半身
+    if (next.BodyFull) delete next.BodyFull;
 
     for (const [category, list] of Object.entries(allowed)) {
         if (category === "BodyFull" || !Array.isArray(list) || list.length === 0) continue;
         if (!next[category] || !list.includes(next[category])) next[category] = list[0];
     }
-
-    // 若仍处于 BodyFull，移除上半身/下半身，保持 BC 的全身互斥规则
-    if (next.BodyFull) {
-        delete next.BodyUpper;
-        delete next.BodyLower;
-        return next;
-    }
-
     if (!next.BodyUpper) next.BodyUpper = allowed.BodyUpper?.[0] ?? "BaseUpper";
     if (!next.BodyLower) next.BodyLower = allowed.BodyLower?.[0] ?? "BaseLower";
     return next;
@@ -179,7 +213,7 @@ function samePoseMapping(a, b) {
 }
 
 /**
- * 把捆法立即应用到角色：更新 ActivePoseMapping、刷新角色，并在房间内同步姿势。
+ * 把捆法姿势立即应用到角色：更新 ActivePoseMapping、刷新角色，并在房间内同步姿势。
  * @param {object} C
  * @param {object | null | undefined} state
  * @returns {boolean} 是否发生姿势变化
@@ -201,24 +235,77 @@ export function applyRestraintActivePose(C, state) {
     return true;
 }
 
+function appearanceGroupName(entry) {
+    const group = entry?.Asset?.Group;
+    return typeof group === "string" ? group : group?.Name;
+}
+
+function findAppearanceItem(C, groupName) {
+    if (!C || !Array.isArray(C.Appearance)) return null;
+    return C.Appearance.find(entry => appearanceGroupName(entry) === groupName) ?? null;
+}
+
+function currentExpression(item) {
+    return item?.Property?.Expression ?? null;
+}
+
+function setFacialExpression(C, groupName, expression) {
+    const item = findAppearanceItem(C, groupName);
+    if (!item) return;
+    if (currentExpression(item) === expression) return;
+    if (typeof CharacterSetFacialExpression === "function") {
+        // Eyes / Eyes2 单独设置，避免 CharacterSetFacialExpression("Eyes") 同时覆盖左右眼
+        CharacterSetFacialExpression(C, groupName === "Eyes" ? "Eyes1" : groupName, expression);
+        return;
+    }
+    if (!item.Property) item.Property = {};
+    item.Property.Expression = expression;
+}
+
+function facialTargets(state) {
+    const eye = state?.eyeExpression;
+    const targetEyes = eye === "Closed" ? "Closed" : eye === "Open" ? null : undefined;
+    const mouth = state?.mouthExpression;
+    const targetMouth = mouth === "Open" ? "Open"
+        : mouth === "Closed" ? null
+            : mouth === "Tongue" ? "TonguePinch" : undefined;
+    return { Eyes: targetEyes, Eyes2: targetEyes, Mouth: targetMouth };
+}
+
 /**
- * 归一化 item.Property：
- * - 清洗 RestraintStates
- * - 校正 ActiveRestraintState（不存在则清空）
- * - 把当前激活捆法的规则同步到原生 SetPose / AllowActivePose
- *
- * @param {object} property
- * @returns {object | null} 当前激活的捆法
+ * 应用捆法的眼部失明/睁闭眼与口部混淆/张嘴闭嘴伸舌效果。
+ * 眼部/口部表情修改会记录原值，切换或停用捆法时恢复。
+ * @param {object} C
+ * @param {object | null | undefined} state
  */
-export function normalizeRestraintProperty(property) {
-    if (!property || typeof property !== "object") return null;
-    const states = sanitizeRestraintStates(property.RestraintStates);
-    property.RestraintStates = states;
-    const activeId = sanitizeActiveRestraintState(property.ActiveRestraintState, states);
-    property.ActiveRestraintState = activeId;
-    const active = states.find(state => state.id === activeId) ?? null;
-    const pose = deriveRestraintPose(active);
-    property.SetPose = pose.SetPose;
-    property.AllowActivePose = pose.AllowActivePose;
-    return active;
+export function applyRestraintFacialEffects(C, state) {
+    if (!C || typeof C !== "object") return;
+    const targets = facialTargets(state);
+    let backup = facialBackups.get(C);
+
+    for (const groupName of [...EYE_GROUPS, MOUTH_GROUP]) {
+        const item = findAppearanceItem(C, groupName);
+        if (!item) continue;
+        const target = targets[groupName];
+        const current = currentExpression(item);
+
+        if (target === undefined) {
+            const entry = backup?.[groupName];
+            if (entry) {
+                if (current === entry.applied) setFacialExpression(C, groupName, entry.original);
+                delete backup[groupName];
+            }
+            continue;
+        }
+
+        if (!backup) {
+            backup = {};
+            facialBackups.set(C, backup);
+        }
+        if (!backup[groupName]) backup[groupName] = { original: current, applied: current };
+        backup[groupName].applied = target;
+        if (current !== target) setFacialExpression(C, groupName, target);
+    }
+
+    if (backup && Object.keys(backup).length === 0) facialBackups.delete(C);
 }
