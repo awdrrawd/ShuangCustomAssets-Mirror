@@ -29,8 +29,6 @@ import {
     POSE_CATEGORIES, trimTrailingNulls,
     ACTION_PAGE_CATEGORY_X, ACTION_PAGE_CATEGORY_Y, ACTION_PAGE_CATEGORY_W,
     ACTION_PAGE_CATEGORY_H, ACTION_PAGE_CATEGORY_GAP, ACTION_PAGE_CATEGORY_AREA_W,
-    ACTION_PAGE_TAB_X, ACTION_PAGE_TAB_W, ACTION_PAGE_TAB_H, ACTION_PAGE_TAB_START_Y,
-    ACTION_PAGE_TAB_COL_GAP, ACTION_PAGE_TAB_ROW_GAP, ACTION_PAGE_TAB_COLS, ACTION_PAGE_TAB_ROWS,
     ACTION_PAGE_GRID_X, ACTION_PAGE_GRID_Y, ACTION_PAGE_BTN_W, ACTION_PAGE_BTN_H,
     ACTION_PAGE_COLS, ACTION_PAGE_ROWS, ACTION_PAGE_COL_GAP, ACTION_PAGE_ROW_STEP,
     ACTION_PAGE_BOTTOM_Y, ACTION_PAGE_EDIT_X, ACTION_PAGE_EDIT_W,
@@ -317,23 +315,14 @@ function getExpressionGroups() {
         .map(([name, values]) => ({ name, label: expressionGroupLabel(name), values }));
 }
 
-/** 姿势子分类保留原姿势排版：手部 / 腿部 / 全身 */
-function getPoseActionGroups() {
-    return Object.entries(POSE_CATEGORIES).map(([catKey, cat]) => ({
-        id: `pose:${catKey}`,
-        kind: "pose",
-        groupName: catKey,
-        poses: cat.poses,
-        label: L(cat.label, cat.labelEn)
-    }));
-}
-
-function getPoseActionItems(active) {
-    if (active.kind !== "pose") return [];
-    return active.poses.map(poseName => ({
-        atom: poseName,
-        label: poseLabelForUI(poseName)
-    }));
+/** 动作姿势不分子标签，手部 / 腿部 / 全身姿势全部平铺显示 */
+function getPoseActionItems() {
+    return Object.values(POSE_CATEGORIES)
+        .flatMap(cat => cat.poses)
+        .map(poseName => ({
+            atom: poseName,
+            label: poseLabelForUI(poseName)
+        }));
 }
 
 /** 主分类标签：动作姿势 + 固定表情分类（眼部/眉毛/嘴/脸红/表情图标）+ 动态自定义组 */
@@ -398,21 +387,14 @@ function categoryIdForExpressionGroup(groupName) {
 export function getActionPageData() {
     const categories = getActionCategories();
     const activeCategory = categories.find(category => category.id === state.actionPageCategory) || categories[0];
-    let groups = [];
-    let active = activeCategory;
-    let items;
-    if (activeCategory.kind === "pose") {
-        groups = getPoseActionGroups();
-        active = groups.find(group => group.id === state.actionPageGroup) || groups[0];
-        items = getPoseActionItems(active);
-    } else {
-        items = getActionCategoryItems(activeCategory);
-    }
+    const items = activeCategory.kind === "pose"
+        ? getPoseActionItems()
+        : getActionCategoryItems(activeCategory);
     const pageSize = ACTION_PAGE_COLS * ACTION_PAGE_ROWS;
     const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
     const page = Math.min(Math.max(0, state.actionPagePage | 0), totalPages - 1);
     return {
-        categories, activeCategory, groups, active, items, page, totalPages,
+        categories, activeCategory, items, page, totalPages,
         pageItems: items.slice(page * pageSize, (page + 1) * pageSize)
     };
 }
@@ -421,15 +403,6 @@ function actionGridPosition(index) {
     return {
         x: ACTION_PAGE_GRID_X + (index % ACTION_PAGE_COLS) * (ACTION_PAGE_BTN_W + ACTION_PAGE_COL_GAP),
         y: ACTION_PAGE_GRID_Y + Math.floor(index / ACTION_PAGE_COLS) * ACTION_PAGE_ROW_STEP
-    };
-}
-
-function actionTabPosition(index) {
-    const col = index % ACTION_PAGE_TAB_COLS;
-    const row = Math.floor(index / ACTION_PAGE_TAB_COLS);
-    return {
-        x: ACTION_PAGE_TAB_X + col * (ACTION_PAGE_TAB_W + ACTION_PAGE_TAB_COL_GAP),
-        y: ACTION_PAGE_TAB_START_Y + row * (ACTION_PAGE_TAB_H + ACTION_PAGE_TAB_ROW_GAP)
     };
 }
 
@@ -443,12 +416,6 @@ function actionCategoryTabRect(index, total) {
         width,
         height: ACTION_PAGE_CATEGORY_H
     };
-}
-
-function actionGroupHasSelection(group) {
-    const selected = new Set(state.actionSelectedList);
-    if (group.kind !== "pose") return false;
-    return group.poses.some(pose => selected.has(pose));
 }
 
 function actionCategoryHasSelection(category) {
@@ -585,7 +552,6 @@ function openActionSwitchPage() {
     state.actionComboIndex = 0;
     state.actionPagePage = 0;
     state.actionPageCategory = "pose";
-    state.actionPageGroup = "pose:BodyUpper";
     state.actionEditing = null;
     if (previous?.blink) {
         state.actionPageCategory = "eyes";
@@ -606,7 +572,6 @@ export function exitActionSwitchMode() {
     state.actionComboList = [];
     state.actionComboIndex = 0;
     state.actionPageCategory = null;
-    state.actionPageGroup = null;
     state.actionPagePage = 0;
     state.previewPoseMapping = null;
     state.actionEditing = null;
@@ -619,7 +584,7 @@ export function exitActionSwitchMode() {
 
 /**
  * 动作选择页：顶部主分类在「动作姿势 / 眼部表情 / 眉毛 / 嘴 / 脸红 / 表情图标」之间切换；
- * 姿势页保留原来的手部/腿部/全身子分类排版，眼部表情包含眨眼并合并 BC 与 Luzi 眼睛组。
+ * 动作姿势不做子分类标签，全部姿势平铺显示；眼部表情包含眨眼并合并 BC 与 Luzi 眼睛组。
  * 同一表情组多选为互斥动作，不同组/姿势/眨眼会组合成联动条件。
  */
 export function drawActionSwitchPage() {
@@ -633,15 +598,6 @@ export function drawActionSwitchPage() {
             ? "#4CAF50"
             : (actionCategoryHasSelection(category) ? "#FF9800" : "White");
         DrawButton(x, y, width, height, category.label, color, null, null, false);
-    }
-
-    for (let i = 0; i < data.groups.length; i++) {
-        const group = data.groups[i];
-        const { x, y } = actionTabPosition(i);
-        const color = group.id === data.active.id
-            ? "#4CAF50"
-            : (actionGroupHasSelection(group) ? "#FF9800" : "White");
-        DrawButton(x, y, ACTION_PAGE_TAB_W, ACTION_PAGE_TAB_H, group.label, color, null, null, false);
     }
 
     for (let i = 0; i < data.pageItems.length; i++) {
@@ -708,16 +664,6 @@ function handleActionSwitchClick() {
         const { x, y, width, height } = actionCategoryTabRect(i, data.categories.length);
         if (MouseIn(x, y, width, height)) {
             state.actionPageCategory = category.id;
-            state.actionPagePage = 0;
-            return true;
-        }
-    }
-
-    for (let i = 0; i < data.groups.length; i++) {
-        const group = data.groups[i];
-        const { x, y } = actionTabPosition(i);
-        if (MouseIn(x, y, ACTION_PAGE_TAB_W, ACTION_PAGE_TAB_H)) {
-            state.actionPageGroup = group.id;
             state.actionPagePage = 0;
             return true;
         }

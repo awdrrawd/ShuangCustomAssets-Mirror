@@ -2002,10 +2002,6 @@ test('action selection page batches poses, expressions and linked conditions int
         api.constants.ACTION_PAGE_GRID_X + (index % api.constants.ACTION_PAGE_COLS) * (api.constants.ACTION_PAGE_BTN_W + api.constants.ACTION_PAGE_COL_GAP) + 5,
         api.constants.ACTION_PAGE_GRID_Y + Math.floor(index / api.constants.ACTION_PAGE_COLS) * api.constants.ACTION_PAGE_ROW_STEP + 5
     );
-    const clickTab = index => click(
-        api.constants.ACTION_PAGE_TAB_X + (index % api.constants.ACTION_PAGE_TAB_COLS) * (api.constants.ACTION_PAGE_TAB_W + api.constants.ACTION_PAGE_TAB_COL_GAP) + 5,
-        api.constants.ACTION_PAGE_TAB_START_Y + Math.floor(index / api.constants.ACTION_PAGE_TAB_COLS) * (api.constants.ACTION_PAGE_TAB_H + api.constants.ACTION_PAGE_TAB_ROW_GAP) + 5
-    );
     const clickCategory = index => {
         const data = api.editor.getActionPageData();
         const count = data.categories.length;
@@ -2020,16 +2016,19 @@ test('action selection page batches poses, expressions and linked conditions int
     click(api.constants.POSE_SWITCH_X + 5, api.constants.POSE_BUTTON_Y + 5);
     assert.equal(shared.actionSwitchMode, 'select');
     assert.equal(shared.actionPageCategory, 'pose');
-    assert.equal(shared.actionPageGroup, 'pose:BodyUpper');
     assert.deepEqual(Array.from(api.editor.getActionPageData().categories, category => category.id), [
         'pose', 'eyes', 'eyebrows', 'mouth', 'blush', 'emoticon', 'expr:CustomFace'
     ]);
+    const poseData = api.editor.getActionPageData();
+    assert.deepEqual(Array.from(poseData.items, item => item.atom), [
+        'BaseUpper', 'Yoked', 'OverTheHead', 'BackBoxTie', 'BackElbowTouch', 'BackCuffs',
+        'BaseLower', 'LegsClosed', 'Kneel', 'KneelingSpread', 'Spread',
+        'Hogtied', 'AllFours'
+    ]);
 
-    // 选择上身 Yoked、下身 Kneel、眼睛 Shy -> 联动组合
-    clickGrid(1); // BodyUpper: BaseUpper, Yoked...
-    clickTab(1); // BodyLower
-    assert.equal(shared.actionPageGroup, 'pose:BodyLower');
-    clickGrid(2); // BaseLower, LegsClosed, Kneel...
+    // 选择上身 Yoked、下身 Kneel、眼睛 Shy -> 联动组合（全部姿势平铺显示）
+    clickGrid(1); // Yoked
+    clickGrid(8); // Kneel
     clickCategory(1); // 眼部表情（合并 BC/Luzi 眼睛 + 眨眼）
     assert.equal(shared.actionPageCategory, 'eyes');
     assert.deepEqual(Array.from(api.editor.getActionPageData().items, item => item.atom), [
