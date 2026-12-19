@@ -192,7 +192,14 @@ export const POSE_SWITCH_X = POSE_ACTIVE_TOGGLE_X + POSE_ACTIVE_TOGGLE_W + 10; /
 export const POSE_SWITCH_W = 100;        // "设定"按钮宽度
 
 // === 动作选择页面（统一姿势 / 表情 / 眨眼）UI 坐标 ===
-// 左侧分组标签两列排布，右侧为当前分组的动作值网格（每页 24 个，3 列 × 8 行）
+// 顶部主分类标签横排：动作姿势 / 眼部表情 / 眉毛 / 嘴 / 脸红 / 表情图标
+// 姿势子分类保留原排版（左侧两列 + 右侧动作值网格）
+export const ACTION_PAGE_CATEGORY_X = 900;
+export const ACTION_PAGE_CATEGORY_Y = 382;
+export const ACTION_PAGE_CATEGORY_W = 150;
+export const ACTION_PAGE_CATEGORY_H = 40;
+export const ACTION_PAGE_CATEGORY_GAP = 10;
+export const ACTION_PAGE_CATEGORY_AREA_W = 1000;
 export const ACTION_PAGE_TAB_X = 900;
 export const ACTION_PAGE_TAB_W = 150;
 export const ACTION_PAGE_TAB_H = 34;

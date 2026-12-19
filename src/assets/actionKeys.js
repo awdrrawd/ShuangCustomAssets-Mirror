@@ -11,11 +11,24 @@
 
 export const BLINK_ACTION_KEY = "Blink";
 export const EXPRESSION_ACTION_PREFIX = "Expression:";
+/** 游戏标准眼睛组与 Echo 自定义眼睛覆盖组统一视为同一个眼部表情组 */
+export const EYE_EXPRESSION_GROUP = "Eyes";
+export const EYE_EXPRESSION_GROUP_ALIASES = Object.freeze(["Eyes", "Eyes2", "左眼_Luzi", "右眼_Luzi"]);
 /** 原子分隔符：老配置的组名/表情名不允许控制字符，不会与旧键冲突 */
 export const ACTION_ATOM_SEPARATOR = "\u001f";
 export const MAX_ACTION_ATOMS = 16;
 export const MAX_ACTION_KEY_LENGTH = 512;
 export const MAX_ACTION_SETTINGS = 400;
+
+/** 是否属于眼部表情组（BC 的 Eyes / Eyes2 与 Echo 的左右眼覆盖组） */
+export function isEyeExpressionGroup(group) {
+    return EYE_EXPRESSION_GROUP_ALIASES.includes(group);
+}
+
+/** 统一表情组名：所有眼睛组归并到 Eyes，其余组原样返回 */
+export function normalizeExpressionGroup(group) {
+    return isEyeExpressionGroup(group) ? EYE_EXPRESSION_GROUP : group;
+}
 
 /** 表情组合并/展示顺序：标准组按游戏菜单顺序，自定义模组组按名称排在后面 */
 export const STANDARD_EXPRESSION_GROUP_ORDER = [

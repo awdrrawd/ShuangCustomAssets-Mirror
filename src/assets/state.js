@@ -64,7 +64,9 @@ export const state = {
     actionComboList: [],
     // 当前预览的组合索引
     actionComboIndex: 0,
-    // 动作选择页当前分组标签（姿势分类 / Blink / 表情组）
+    // 动作选择页当前主分类标签（pose / eyes / eyebrows / mouth / blush / emoticon / expr:<组>）
+    actionPageCategory: null,
+    // 动作选择页当前姿势子分类标签（pose:BodyUpper / pose:BodyLower / pose:BodyFull）
     actionPageGroup: null,
     // 动作选择页当前值列表页码
     actionPagePage: 0,
@@ -81,6 +83,7 @@ export function resetActionState() {
     state.actionSelectedList = [];
     state.actionComboList = [];
     state.actionComboIndex = 0;
+    state.actionPageCategory = null;
     state.actionPageGroup = null;
     state.actionPagePage = 0;
 }

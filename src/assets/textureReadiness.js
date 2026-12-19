@@ -5,7 +5,7 @@
 
 import {
     BLINK_ACTION_KEY, MAX_ACTION_SETTINGS, compareActionAtoms, compareExpressionGroups,
-    makeExpressionActionKey, parseActionKey
+    makeExpressionActionKey, normalizeExpressionGroup, parseActionKey
 } from "./actionKeys.js";
 import { getPoseKey, MAX_TEXTURE_COUNT } from "./constants.js";
 import { state } from "./state.js";
@@ -58,7 +58,7 @@ export function collectExpressionActionKeys(character) {
         const value = item?.Property?.Expression;
         if (typeof value !== "string" || value.length === 0) continue;
         if (typeof group.Name !== "string" || !group.Name) continue;
-        keys.add(makeExpressionActionKey(group.Name, value));
+        keys.add(makeExpressionActionKey(normalizeExpressionGroup(group.Name), value));
     }
     return [...keys].sort((a, b) => {
         const pa = parseActionKey(a)?.atoms[0];
@@ -95,9 +95,28 @@ function actionMatchesState(parsed, activePose, expressionKeys, blink) {
     if (parsed.blink && !blink) return false;
     if (parsed.pose !== null && parsed.pose !== activePose) return false;
     for (const atom of parsed.atoms) {
-        if (atom.type === "expression" && !expressionKeys.has(atom.token)) return false;
+        if (atom.type !== "expression") continue;
+        const normalizedToken = makeExpressionActionKey(normalizeExpressionGroup(atom.group), atom.value);
+        if (!expressionKeys.has(atom.token) && !expressionKeys.has(normalizedToken)) return false;
     }
     return true;
+}
+
+/** 表情条件按统一组名匹配：BC Eyes/Eyes2 与 Luzi 左右眼覆盖组共用同一套眼部表情动作键 */
+function collectActiveExpressionTokens(activeExpressionKeys) {
+    const tokens = new Set();
+    if (!Array.isArray(activeExpressionKeys)) return tokens;
+    for (const key of activeExpressionKeys) {
+        if (typeof key !== "string" || !key.startsWith("Expression:")) continue;
+        const parsed = parseActionKey(key);
+        if (!parsed) continue;
+        for (const atom of parsed.atoms) {
+            if (atom.type !== "expression") continue;
+            tokens.add(atom.token);
+            tokens.add(makeExpressionActionKey(normalizeExpressionGroup(atom.group), atom.value));
+        }
+    }
+    return tokens;
 }
 
 /**
@@ -117,11 +136,7 @@ export function resolveTextureParams(texture, drawPose, activeExpressionKeys = [
     if (!settings || typeof settings !== "object" || Array.isArray(settings)) return params;
 
     const activePose = getPoseKey(drawPose);
-    const expressionSet = new Set(
-        Array.isArray(activeExpressionKeys)
-            ? activeExpressionKeys.filter(key => typeof key === "string" && key.startsWith("Expression:"))
-            : []
-    );
+    const expressionSet = collectActiveExpressionTokens(activeExpressionKeys);
     const blink = options.blink === true;
     const matched = [];
     for (const [key, entry] of Object.entries(settings).slice(0, MAX_ACTION_SETTINGS)) {

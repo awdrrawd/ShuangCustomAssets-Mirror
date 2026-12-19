@@ -1951,8 +1951,17 @@ test('action key schema validates linked keys, preserves future types and drops 
 test('action selection page batches poses, expressions and linked conditions into ActionSettings', () => {
     const { api, context } = session({
         AssetGroup: [
+            { Name: 'Eyebrows', AllowExpression: ['Raised'] },
             { Name: 'Eyes', AllowExpression: ['Shy', 'Closed'] },
+            { Name: 'Eyes2', AllowExpression: ['Shy', 'Closed'] },
+            { Name: '左眼_Luzi', AllowExpression: ['Shy', 'Closed'] },
+            { Name: '右眼_Luzi', AllowExpression: ['Shy', 'Closed'] },
             { Name: 'Mouth', AllowExpression: ['Happy'] },
+            { Name: 'Blush', AllowExpression: ['High'] },
+            { Name: 'Emoticon', AllowExpression: ['Afk'] },
+            { Name: 'Fluids', AllowExpression: ['DroolLow'] },
+            { Name: 'Pussy', AllowExpression: ['Hard'] },
+            { Name: 'CustomFace', AllowExpression: ['Sparkle'] },
         ],
         PoseRecord: {
             BaseUpper: { Name: 'BaseUpper', Category: 'BodyUpper', AllowMenu: true },
@@ -1997,20 +2006,37 @@ test('action selection page batches poses, expressions and linked conditions int
         api.constants.ACTION_PAGE_TAB_X + (index % api.constants.ACTION_PAGE_TAB_COLS) * (api.constants.ACTION_PAGE_TAB_W + api.constants.ACTION_PAGE_TAB_COL_GAP) + 5,
         api.constants.ACTION_PAGE_TAB_START_Y + Math.floor(index / api.constants.ACTION_PAGE_TAB_COLS) * (api.constants.ACTION_PAGE_TAB_H + api.constants.ACTION_PAGE_TAB_ROW_GAP) + 5
     );
+    const clickCategory = index => {
+        const data = api.editor.getActionPageData();
+        const count = data.categories.length;
+        const available = api.constants.ACTION_PAGE_CATEGORY_AREA_W
+            - api.constants.ACTION_PAGE_CATEGORY_GAP * Math.max(0, count - 1);
+        const width = Math.max(48, Math.min(api.constants.ACTION_PAGE_CATEGORY_W, Math.floor(available / count)));
+        click(api.constants.ACTION_PAGE_CATEGORY_X + index * (width + api.constants.ACTION_PAGE_CATEGORY_GAP) + 5,
+            api.constants.ACTION_PAGE_CATEGORY_Y + 5);
+    };
 
     // 正常编辑底栏的「批量配置」打开统一动作选择页
     click(api.constants.POSE_SWITCH_X + 5, api.constants.POSE_BUTTON_Y + 5);
     assert.equal(shared.actionSwitchMode, 'select');
+    assert.equal(shared.actionPageCategory, 'pose');
     assert.equal(shared.actionPageGroup, 'pose:BodyUpper');
+    assert.deepEqual(Array.from(api.editor.getActionPageData().categories, category => category.id), [
+        'pose', 'eyes', 'eyebrows', 'mouth', 'blush', 'emoticon', 'expr:CustomFace'
+    ]);
 
     // 选择上身 Yoked、下身 Kneel、眼睛 Shy -> 联动组合
     clickGrid(1); // BodyUpper: BaseUpper, Yoked...
     clickTab(1); // BodyLower
     assert.equal(shared.actionPageGroup, 'pose:BodyLower');
     clickGrid(2); // BaseLower, LegsClosed, Kneel...
-    clickTab(4); // Expr: Eyes (groups: upper, lower, full, blink, Eyes...)
-    assert.equal(shared.actionPageGroup, 'expr:Eyes');
-    clickGrid(0); // Shy
+    clickCategory(1); // 眼部表情（合并 BC/Luzi 眼睛 + 眨眼）
+    assert.equal(shared.actionPageCategory, 'eyes');
+    assert.deepEqual(Array.from(api.editor.getActionPageData().items, item => item.atom), [
+        'Blink', 'Expression:Eyes:Shy', 'Expression:Eyes:Closed'
+    ]);
+    clickGrid(1); // Shy
+    assert.equal(shared.actionSelectedList.includes('Expression:Eyes:Shy'), true);
 
     const browserSelection = api.editor.composeSelectedActionKeys(shared.actionSelectedList);
     assert.equal(browserSelection.valid, true);
@@ -2049,4 +2075,39 @@ test('action selection page batches poses, expressions and linked conditions int
     assert.equal(invalidPose.valid, false);
     assert.equal(invalidPose.poseInvalid, true);
     assert.equal(api.editor.composeSelectedActionKeys(['Blink']).valid, true);
+
+    // 再次打开：眼部表情页可直接选眨眼；Luzi 眼睛值已归并，不再出现单独的右眼页
+    click(api.constants.POSE_SWITCH_X + 5, api.constants.POSE_BUTTON_Y + 5);
+    clickCategory(1);
+    clickGrid(0); // Blink
+    assert.equal(shared.actionSelectedList.includes('Blink'), true);
+    clickCategory(0);
+    assert.equal(shared.actionPageCategory, 'pose');
+    click(api.constants.ACTION_PAGE_RETURN_X + 5, api.constants.ACTION_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionSwitchMode, false);
+});
+
+test('BC and Luzi eye expression groups share one action group and match each other', () => {
+    const { api, player } = session();
+    const appearance = (group, value) => ({
+        Asset: { Group: { Name: group, AllowExpression: ['Shy'] } },
+        Property: { Expression: value }
+    });
+    const resolveOffset = (appearanceItem, key) => {
+        player.DrawPose = [];
+        player.Appearance = [appearanceItem];
+        const cfg = api.validation.sanitizeTexture({
+            TextureURL: 'https://example.com/base.png',
+            ActionSettings: { [key]: { enabled: true, OffsetX: 18 } }
+        });
+        return api.renderer.resolveCharacterParams(cfg, player, { blink: false }).OffsetX;
+    };
+
+    // 新 UI 统一生成 Expression:Eyes:<值>，Luzi 左右眼覆盖组与 BC Eyes2 都应命中
+    assert.equal(resolveOffset(appearance('左眼_Luzi', 'Shy'), 'Expression:Eyes:Shy'), 18);
+    assert.equal(resolveOffset(appearance('右眼_Luzi', 'Shy'), 'Expression:Eyes:Shy'), 18);
+    assert.equal(resolveOffset(appearance('Eyes2', 'Shy'), 'Expression:Eyes:Shy'), 18);
+    // 旧配置里分别绑定 Eyes2 / Luzi 组的条目也按同一眼部表情匹配
+    assert.equal(resolveOffset(appearance('Eyes', 'Shy'), 'Expression:Eyes2:Shy'), 18);
+    assert.equal(resolveOffset(appearance('Eyes', 'Shy'), 'Expression:左眼_Luzi:Shy'), 18);
 });
