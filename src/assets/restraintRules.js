@@ -415,9 +415,55 @@ function facialStateFromActive(activeStates) {
     return activeStates.length > 0 ? facial : null;
 }
 
+const blindWrappers = new WeakMap();
+
+function eyesClosedOnCharacter(C) {
+    const eyes = findAppearanceItem(C, "Eyes");
+    const eyes2 = findAppearanceItem(C, "Eyes2");
+    return eyes?.Property?.Expression === "Closed" && eyes2?.Property?.Expression === "Closed";
+}
+
+function restraintBlindLevel(C, eyesOnly = false) {
+    const closedLevel = typeof DialogFacialExpressionsSelectedBlindnessLevel === "number"
+        ? DialogFacialExpressionsSelectedBlindnessLevel : 2;
+    if (eyesOnly) return eyesClosedOnCharacter(C) ? closedLevel : 0;
+    let level = 0;
+    for (const item of C.Appearance) {
+        if (item?.Asset?.Name !== ASSET_NAME) continue;
+        const active = activeStateOfItem(item);
+        if (active && active.blindLevel > level) level = active.blindLevel;
+    }
+    if (eyesClosedOnCharacter(C)) level += closedLevel;
+    const cap = C.IsPlayer?.() && C.GameplaySettings?.SensDepChatLog === "SensDepLight" ? 2 : 3;
+    return Math.min(level, cap);
+}
+
+/**
+ * 个别环境里 GetBlindLevel 会被外部包装成返回 0（但内部缓存却是真实等级），
+ * 或者等级没随自定义贴图更新。用实例级包装保证至少反映本插件当前捆法的失明等级。
+ */
+function ensureBlindLevelOverride(C) {
+    if (!C || typeof C.GetBlindLevel !== "function") return;
+    const existing = blindWrappers.get(C);
+    if (existing && C.GetBlindLevel === existing.wrapper) return;
+    const original = C.GetBlindLevel;
+    const wrapper = function (eyesOnly = false) {
+        let base = 0;
+        try { base = Number(original.call(this, eyesOnly)) || 0; } catch { base = 0; }
+        let own = 0;
+        try { own = restraintBlindLevel(this, eyesOnly); } catch { own = 0; }
+        return Math.max(base, own);
+    };
+    try {
+        C.GetBlindLevel = wrapper;
+        blindWrappers.set(C, { wrapper, original });
+    } catch { /* 无法覆盖时仍有 CharacterLoadEffect 的缓存清理兜底 */ }
+}
+
 export function ensureRestraintOnCharacter(C) {
     if (!C || !Array.isArray(C.Appearance)) return;
     const activeStates = againstActiveStates(C);
+    ensureBlindLevelOverride(C);
     const changedFacial = syncRestraintFacialExpressions(C, facialStateFromActive(activeStates));
     if (changedFacial.length > 0) scheduleExpressionSync(C, changedFacial);
     rememberRestraintDebug(C, activeStates);

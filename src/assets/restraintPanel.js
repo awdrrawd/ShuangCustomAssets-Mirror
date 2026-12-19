@@ -315,7 +315,15 @@ function restraintDiagnosticText() {
         const cachedBlind = C._BlindLevel == null ? "空" : C._BlindLevel;
         const effects = Array.isArray(C.Effect) && C.Effect.length > 0 ? C.Effect.join(",") : "-";
         const pose = Array.isArray(C.ActivePose) ? C.ActivePose.join("+") : "";
-        return `[诊断] L${debug.loadTicks ?? 0} C${debug.canvasTicks ?? 0} A${debug.activityTicks ?? 0} 效果:${effects} 失明:${blind}/缓${cachedBlind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")} 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}`;
+        const screen = typeof CurrentScreen !== "undefined" ? CurrentScreen : "?";
+        const current = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
+        const drawList = typeof ChatRoomCharacterDrawlist !== "undefined" && Array.isArray(ChatRoomCharacterDrawlist)
+            ? ChatRoomCharacterDrawlist : [];
+        const drawSelf = drawList.find(entry => entry?.MemberNumber === C.MemberNumber) ?? null;
+        const selfMark = drawSelf === C ? "同" : (drawSelf ? "异" : "无");
+        const drawSelfEye = drawSelf && typeof InventoryGet === "function"
+            ? (InventoryGet(drawSelf, "Eyes")?.Property?.Expression ?? "无") : "-";
+        return `[诊断] 屏:${screen} 当前:${current === C ? "同" : "异"} 绘:${selfMark}/${drawSelfEye} L${debug.loadTicks ?? 0} C${debug.canvasTicks ?? 0} A${debug.activityTicks ?? 0} 效果:${effects} 失明:${blind}/缓${cachedBlind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")} 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}`;
     } catch {
         return "";
     }

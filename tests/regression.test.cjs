@@ -2139,6 +2139,8 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     context.DialogFocusItem = item;
     player.ActivePoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
     player.PoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+    player.GetBlindLevel = () => 0; // 模拟被外部包装成 0 的环境
+    player.GameplaySettings = { SensDepChatLog: 'Normal' };
 
     let nextCalled = false;
     const loadResult = hooks.CharacterLoadEffect([player], () => {
@@ -2151,6 +2153,10 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(nextCalled, true);
     assert.equal(player._BlindLevel, undefined, 'blind cache is invalidated after load effect');
     player.Effect = [];
+    assert.equal(player.GetBlindLevel(), 3, 'blind level reflects active restraint even if original returns 0');
+    player.GameplaySettings.SensDepChatLog = 'SensDepLight';
+    assert.equal(player.GetBlindLevel(), 2, 'SensDepLight clamps blind level to 2');
+    player.GameplaySettings.SensDepChatLog = 'Normal';
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), ['Kneel', 'KneelingSpread', 'Spread']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindHeavy', 'GagTotal']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
