@@ -293,7 +293,8 @@ function facialTargets(state) {
     const mouth = state?.mouthExpression;
     const targetMouth = mouth === "Open" ? "Open"
         : mouth === "Closed" ? null
-            : mouth === "Tongue" ? "TonguePinch" : undefined;
+            : mouth === "Tongue" ? "TonguePinch"
+                : mouth === "Ahegao" ? "Ahegao" : undefined;
     return { Eyes: targetEyes, Eyes2: targetEyes, Mouth: targetMouth };
 }
 
@@ -385,8 +386,8 @@ function activeStateOfItem(item) {
  * 并把启用的眼口表情写入外观。这样刷新、重登或切换外观后都会自动生效，不依赖点击事件。
  * @param {object} C
  */
-export function ensureRestraintOnCharacter(C) {
-    if (!C || !Array.isArray(C.Appearance)) return;
+function againstActiveStates(C) {
+    if (!C || !Array.isArray(C.Appearance)) return [];
     const activeStates = [];
     for (const item of C.Appearance) {
         if (item?.Asset?.Name !== ASSET_NAME) continue;
@@ -402,14 +403,110 @@ export function ensureRestraintOnCharacter(C) {
         if (!sameStringArray(property.Effect, effects)) property.Effect = effects;
         if (Array.isArray(property.SetPose) && property.SetPose.length > 0) property.SetPose = [];
     }
+    return activeStates;
+}
 
-    if (typeof C.IsPlayer === "function" && !C.IsPlayer()) return;
+function facialStateFromActive(activeStates) {
     const facial = { eyeExpression: "", mouthExpression: "" };
     for (const active of activeStates) {
         if (!facial.eyeExpression && active.eyeExpression) facial.eyeExpression = active.eyeExpression;
         if (!facial.mouthExpression && active.mouthExpression) facial.mouthExpression = active.mouthExpression;
     }
-    syncRestraintFacialExpressions(C, activeStates.length > 0 ? facial : null);
+    return activeStates.length > 0 ? facial : null;
+}
+
+export function ensureRestraintOnCharacter(C) {
+    if (!C || !Array.isArray(C.Appearance)) return;
+    const activeStates = againstActiveStates(C);
+    if (typeof C.IsPlayer === "function" && !C.IsPlayer()) return;
+    const changedFacial = syncRestraintFacialExpressions(C, facialStateFromActive(activeStates));
+    if (changedFacial.length > 0) scheduleExpressionSync(C, changedFacial);
+    rememberRestraintDebug(C, activeStates);
+}
+
+const debugState = {
+    hookTicks: 0,
+    effect: [],
+    blind: null,
+    eyes: null,
+    eyes2: null,
+    mouth: null,
+    pose: "",
+};
+if (typeof globalThis !== "undefined") {
+    globalThis.__scaRestraintDebug = debugState;
+}
+
+function rememberRestraintDebug(C, activeStates) {
+    debugState.hookTicks++;
+    try {
+        const eyes = findAppearanceItem(C, "Eyes");
+        const eyes2 = findAppearanceItem(C, "Eyes2");
+        const mouth = findAppearanceItem(C, "Mouth");
+        debugState.effect = Array.isArray(C.Effect) ? [...C.Effect] : null;
+        debugState.blind = typeof C.GetBlindLevel === "function" ? C.GetBlindLevel() : null;
+        debugState.eyes = eyes?.Property?.Expression ?? null;
+        debugState.eyes2 = eyes2?.Property?.Expression ?? null;
+        debugState.mouth = mouth?.Property?.Expression ?? null;
+        debugState.pose = C.ActivePose ? [...C.ActivePose].join("+") : "";
+        debugState.activeCount = activeStates.length;
+    } catch { /* 诊断信息失败不影响逻辑 */ }
+}
+
+let pendingExpressionSync = null;
+
+function scheduleExpressionSync(C, groups) {
+    if (!Array.isArray(groups) || groups.length === 0) return;
+    if (typeof C.IsPlayer !== "function" || !C.IsPlayer()) return;
+    if (typeof CurrentScreen === "undefined" || CurrentScreen !== "ChatRoom") return;
+    if (typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom()) return;
+    if (typeof ChatRoomCharacterExpressionUpdate !== "function") return;
+    if (!pendingExpressionSync) {
+        pendingExpressionSync = { C, groups: new Set() };
+        setTimeout(() => {
+            const pending = pendingExpressionSync;
+            pendingExpressionSync = null;
+            if (!pending) return;
+            for (const group of pending.groups) {
+                try { ChatRoomCharacterExpressionUpdate(pending.C, group); } catch { /* ignore */ }
+            }
+        }, 0);
+    }
+    for (const group of groups) pendingExpressionSync.groups.add(group);
+}
+
+function effectGagScore(effects, lookup) {
+    if (!Array.isArray(effects)) return 0;
+    let score = 0;
+    for (const effect of effects) score += lookup[effect] ?? 0;
+    return score;
+}
+
+/**
+ * 自定义贴图可能装备在任意部位，而 BC 只统计 ItemMouth/ItemHead/ItemNeck 等分组上的混淆效果。
+ * 这里补齐未计入分组的捆法混淆等级，或原生 Effect 被校验剔除时的差值。
+ */
+export function extraRestraintGagLevel(C, groups) {
+    if (!C || !Array.isArray(C.Appearance)) return 0;
+    const lookup = typeof SpeechGagLevelLookup === "object" && SpeechGagLevelLookup ? SpeechGagLevelLookup : null;
+    if (!lookup) return 0;
+    const groupList = Array.isArray(groups) ? groups : [];
+    let extra = 0;
+    for (const item of C.Appearance) {
+        if (item?.Asset?.Name !== ASSET_NAME) continue;
+        const active = activeStateOfItem(item);
+        const derived = active ? deriveRestraintEffects(active) : [];
+        const derivedScore = effectGagScore(derived, lookup);
+        if (derivedScore === 0) continue;
+        const groupName = item.Asset?.Group?.Name;
+        if (!groupList.includes(groupName)) {
+            extra += derivedScore;
+        } else {
+            const propertyScore = effectGagScore(item.Property?.Effect, lookup);
+            if (derivedScore > propertyScore) extra += derivedScore - propertyScore;
+        }
+    }
+    return extra;
 }
 
 let pendingPoseSync = null;
@@ -470,5 +567,42 @@ export function setupRestraintHooks(HookManager) {
         const result = next(args);
         try { applyRestraintPoseAfterRefresh(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制姿势应用失败", error); }
         return result;
+    });
+    // 画布重建前再同步一次眼口表情，避免画布和效果列表不同步
+    safeWrap("CharacterLoadCanvas", 0, (args, next) => {
+        try { ensureRestraintOnCharacter(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制画布同步失败", error); }
+        return next(args);
+    });
+    // 兴奋度表情会定期把眼睛重置为 null，覆盖捆法的闭眼；执行后恢复捆法指定的表情
+    safeWrap("ActivityExpression", 0, (args, next) => {
+        const C = args[0];
+        const result = next(args);
+        try {
+            if (C && Array.isArray(C.Appearance) && (typeof C.IsPlayer !== "function" || C.IsPlayer())) {
+                const activeStates = againstActiveStates(C);
+                const facial = facialStateFromActive(activeStates);
+                if (facial) {
+                    const changed = syncRestraintFacialExpressions(C, facial);
+                    if (changed.length > 0) {
+                        if (typeof CharacterRefresh === "function") CharacterRefresh(C, false, false);
+                        scheduleExpressionSync(C, changed);
+                    }
+                }
+            }
+        } catch (error) {
+            console.warn("[ShuangAssets] 动作限制表情保护失败", error);
+        }
+        return result;
+    });
+    // BC 的语音混淆只统计嘴/头/颈/设备分组；自定义贴图可能穿在任意部位，需要补上
+    safeWrap("SpeechGetGagLevel", 0, (args, next) => {
+        const result = next(args);
+        try {
+            const base = typeof result === "number" ? result : 0;
+            return base + extraRestraintGagLevel(args[0], args[1]);
+        } catch (error) {
+            console.warn("[ShuangAssets] 动作限制混淆效果计算失败", error);
+            return result;
+        }
     });
 }

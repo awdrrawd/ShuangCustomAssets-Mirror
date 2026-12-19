@@ -55,7 +55,7 @@ const GAG_EFFECTS = ["", "GagLight", "GagNormal", "GagHeavy", "GagTotal"];
 export const RESTRAINT_BLIND_LEVELS = BLIND_EFFECTS.length - 1;
 export const RESTRAINT_GAG_LEVELS = GAG_EFFECTS.length - 1;
 export const RESTRAINT_EYE_EXPRESSIONS = ["", "Open", "Closed"];
-export const RESTRAINT_MOUTH_EXPRESSIONS = ["", "Open", "Closed", "Tongue"];
+export const RESTRAINT_MOUTH_EXPRESSIONS = ["", "Open", "Closed", "Tongue", "Ahegao"];
 export const RESTRAINT_BLIND_EFFECT_BY_LEVEL = BLIND_EFFECTS;
 export const RESTRAINT_GAG_EFFECT_BY_LEVEL = GAG_EFFECTS;
 

@@ -105,6 +105,7 @@ function mouthExpressionLabel(value) {
     if (value === "Open") return t("restraint.mouth_open");
     if (value === "Closed") return t("restraint.mouth_closed");
     if (value === "Tongue") return t("restraint.mouth_tongue");
+    if (value === "Ahegao") return t("restraint.mouth_ahegao");
     return t("restraint.no_control");
 }
 
@@ -297,6 +298,24 @@ function applyOptionClick(draft, row, values, field) {
     return false;
 }
 
+function restraintDiagnosticText() {
+    try {
+        const C = typeof Player !== "undefined" ? Player : null;
+        if (!C) return "";
+        const debug = globalThis.__scaRestraintDebug || {};
+        const getExpression = group => {
+            const entry = typeof InventoryGet === "function" ? InventoryGet(C, group) : null;
+            return entry?.Property?.Expression ?? "无";
+        };
+        const blind = typeof C.GetBlindLevel === "function" ? C.GetBlindLevel() : "?";
+        const effects = Array.isArray(C.Effect) && C.Effect.length > 0 ? C.Effect.join(",") : "-";
+        const pose = Array.isArray(C.ActivePose) ? C.ActivePose.join("+") : "";
+        return `[诊断] 钩子:${debug.hookTicks ?? 0} 效果:${effects} 失明:${blind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")} 口:${getExpression("Mouth")} 姿:${pose}`;
+    } catch {
+        return "";
+    }
+}
+
 /**
  * 绘制捆法列表页
  */
@@ -353,6 +372,11 @@ export function drawRestraintList(item) {
         t("restraint.back"), "White", null, t("restraint.back_hint"), false);
     DrawButton(TOP_ACCEPT.x, TOP_ACCEPT.y, TOP_ACCEPT.w, TOP_ACCEPT.h,
         "", "White", "Icons/Accept.png", t("restraint.back_hint"));
+
+    const diagnostic = restraintDiagnosticText();
+    if (diagnostic) {
+        DrawTextFit(diagnostic, 1500, 900, 1700, "#80D8FF");
+    }
 }
 
 /**
@@ -450,6 +474,7 @@ function drawEyeMouthSections(draft) {
         { value: "Open", label: mouthExpressionLabel("Open"), hint: t("restraint.mouth_state_hint") },
         { value: "Closed", label: mouthExpressionLabel("Closed"), hint: t("restraint.mouth_state_hint") },
         { value: "Tongue", label: mouthExpressionLabel("Tongue"), hint: t("restraint.mouth_state_hint") },
+        { value: "Ahegao", label: mouthExpressionLabel("Ahegao"), hint: t("restraint.mouth_state_hint") },
     ];
     drawOptionRow(EYE_BLIND_ROW, t("restraint.eye_blind"), blindOptions, draft.blindLevel);
     drawOptionRow(EYE_STATE_ROW, t("restraint.eye_state"), eyeOptions, draft.eyeExpression);
@@ -529,5 +554,5 @@ export function handleRestraintEditorClick(item) {
     if (applyOptionClick(draft, EYE_BLIND_ROW, [0, 1, 2, 3], "blindLevel")) return;
     if (applyOptionClick(draft, EYE_STATE_ROW, ["", "Open", "Closed"], "eyeExpression")) return;
     if (applyOptionClick(draft, MOUTH_GAG_ROW, [0, 1, 2, 3, 4], "gagLevel")) return;
-    if (applyOptionClick(draft, MOUTH_STATE_ROW, ["", "Open", "Closed", "Tongue"], "mouthExpression")) return;
+    if (applyOptionClick(draft, MOUTH_STATE_ROW, ["", "Open", "Closed", "Tongue", "Ahegao"], "mouthExpression")) return;
 }

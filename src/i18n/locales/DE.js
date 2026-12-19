@@ -521,6 +521,7 @@ export default {
     "restraint.mouth_open": "Mund öffnen",
     "restraint.mouth_closed": "Mund schließen",
     "restraint.mouth_tongue": "Zunge raus",
+    "restraint.mouth_ahegao": "Ahegao",
     "restraint.eye_blind": "Blind",
     "restraint.eye_state": "Augen",
     "restraint.mouth_gag": "Knebel",

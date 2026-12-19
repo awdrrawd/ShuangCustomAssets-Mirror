@@ -2108,10 +2108,14 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
         ServerSend: () => {},
         ServerPlayerIsInChatRoom: () => true,
         ChatRoomCharacterExpressionUpdate: () => {},
+        SpeechGagLevelLookup: { GagTotal: 8, GagNormal: 4 },
     });
     api.restraintRules.setupRestraintHooks({ hookFunction: (name, _priority, fn) => { hooks[name] = fn; } });
     assert.equal(typeof hooks.CharacterLoadEffect, 'function');
     assert.equal(typeof hooks.PoseRefresh, 'function');
+    assert.equal(typeof hooks.CharacterLoadCanvas, 'function');
+    assert.equal(typeof hooks.SpeechGetGagLevel, 'function');
+    assert.equal(typeof hooks.ActivityExpression, 'function');
 
     const item = {
         Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } },
@@ -2147,6 +2151,17 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(player.Appearance[2].Property.Expression, 'Closed');
     assert.equal(player.Appearance[3].Property.Expression, 'TonguePinch');
 
+    // 自定义贴图不在 BC 语音混淆统计的分组内时也要计入
+    const mouthGroups = ['ItemMouth', 'ItemMouth2', 'ItemMouth3', 'ItemHead', 'ItemHood', 'ItemNeck', 'ItemDevices'];
+    assert.equal(api.restraintRules.extraRestraintGagLevel(player, mouthGroups), 8);
+    assert.equal(hooks.SpeechGetGagLevel([player, mouthGroups], () => 0), 8);
+    // 若贴图就穿在统计分组内，原本已计入的部分不重复加
+    item.Asset.Group.Name = 'ItemMouth';
+    assert.equal(api.restraintRules.extraRestraintGagLevel(player, mouthGroups), 0);
+    item.Property.Effect = [];
+    assert.equal(api.restraintRules.extraRestraintGagLevel(player, mouthGroups), 8);
+    item.Asset.Group.Name = 'ItemTorso';
+
     const poseResult = hooks.PoseRefresh([player], () => {
         player.AllowedActivePoseMapping = {
             BodyLower: ['Kneel', 'KneelingSpread', 'Spread'],
@@ -2160,6 +2175,15 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(player.PoseMapping.BodyLower, 'Kneel');
 
     // 停用后下一次刷新会清除原生字段并恢复原表情
+    // 兴奋度表情把闭眼清成 null 后，捆法表情会被恢复
+    hooks.ActivityExpression([player, 50], () => {
+        player.Appearance[1].Property.Expression = null;
+        player.Appearance[2].Property.Expression = null;
+        return 'activity';
+    });
+    assert.equal(player.Appearance[1].Property.Expression, 'Closed');
+    assert.equal(player.Appearance[2].Property.Expression, 'Closed');
+
     item.Property.ActiveRestraintState = '';
     hooks.CharacterLoadEffect([player], () => {});
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), []);

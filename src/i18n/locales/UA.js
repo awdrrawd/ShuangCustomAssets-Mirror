@@ -521,6 +521,7 @@ export default {
     "restraint.mouth_open": "Відкрити рот",
     "restraint.mouth_closed": "Закрити рот",
     "restraint.mouth_tongue": "Висунути язик",
+    "restraint.mouth_ahegao": "Ахегао",
     "restraint.eye_blind": "Сліпота",
     "restraint.eye_state": "Очі",
     "restraint.mouth_gag": "Кляп",
