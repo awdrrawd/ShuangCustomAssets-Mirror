@@ -34,7 +34,7 @@ import {
     drawRestraintList, handleRestraintListClick,
     drawRestraintEditor, handleRestraintEditorClick
 } from "./restraintPanel.js";
-import { normalizeRestraintProperty } from "./restraintRules.js";
+import { normalizeRestraintProperty, resolveRestraintItem } from "./restraintRules.js";
 import { renderTexture } from "./render.js";
 
 
@@ -132,8 +132,9 @@ const extended = {
     ScriptHooks: {
         Load: (data, originalFunction) => {
             originalFunction();
-            const item = DialogFocusItem;
-            if (!item) return;
+            const focusItem = DialogFocusItem;
+            if (!focusItem) return;
+            const { item } = resolveRestraintItem(focusItem);
 
             if (!item.Property) item.Property = { ...DEFAULT_PROPS };
             if (!item.Property.Textures) item.Property.Textures = [];
