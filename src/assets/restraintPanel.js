@@ -307,10 +307,15 @@ function restraintDiagnosticText() {
             const entry = typeof InventoryGet === "function" ? InventoryGet(C, group) : null;
             return entry?.Property?.Expression ?? "无";
         };
+        const drawEntry = Array.isArray(C.DrawAppearance)
+            ? C.DrawAppearance.find(entry => entry?.Asset?.Group?.Name === "Eyes")
+            : null;
+        const drawEye = drawEntry?.Property?.Expression ?? "无";
         const blind = typeof C.GetBlindLevel === "function" ? C.GetBlindLevel() : "?";
+        const cachedBlind = C._BlindLevel == null ? "空" : C._BlindLevel;
         const effects = Array.isArray(C.Effect) && C.Effect.length > 0 ? C.Effect.join(",") : "-";
         const pose = Array.isArray(C.ActivePose) ? C.ActivePose.join("+") : "";
-        return `[诊断] 钩子:${debug.hookTicks ?? 0} 效果:${effects} 失明:${blind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")} 口:${getExpression("Mouth")} 姿:${pose}`;
+        return `[诊断] L${debug.loadTicks ?? 0} C${debug.canvasTicks ?? 0} A${debug.activityTicks ?? 0} 效果:${effects} 失明:${blind}/缓${cachedBlind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")} 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}`;
     } catch {
         return "";
     }

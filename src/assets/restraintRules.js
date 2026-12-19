@@ -418,7 +418,6 @@ function facialStateFromActive(activeStates) {
 export function ensureRestraintOnCharacter(C) {
     if (!C || !Array.isArray(C.Appearance)) return;
     const activeStates = againstActiveStates(C);
-    if (typeof C.IsPlayer === "function" && !C.IsPlayer()) return;
     const changedFacial = syncRestraintFacialExpressions(C, facialStateFromActive(activeStates));
     if (changedFacial.length > 0) scheduleExpressionSync(C, changedFacial);
     rememberRestraintDebug(C, activeStates);
@@ -426,6 +425,9 @@ export function ensureRestraintOnCharacter(C) {
 
 const debugState = {
     hookTicks: 0,
+    loadTicks: 0,
+    canvasTicks: 0,
+    activityTicks: 0,
     effect: [],
     blind: null,
     eyes: null,
@@ -516,8 +518,7 @@ let pendingPoseSync = null;
  * 并让本次绘制使用的 C.PoseMapping 与之一致。
  */
 function applyRestraintPoseAfterRefresh(C) {
-    if (!C || typeof C.IsPlayer !== "function" || !C.IsPlayer()) return;
-    if (!Array.isArray(C.Appearance)) return;
+    if (!C || !Array.isArray(C.Appearance)) return;
     let active = null;
     for (const item of C.Appearance) {
         if (item?.Asset?.Name !== ASSET_NAME) continue;
@@ -534,6 +535,7 @@ function applyRestraintPoseAfterRefresh(C) {
     C.PoseMapping = { ...next };
     if (typeof CurrentScreen !== "undefined" && CurrentScreen === "ChatRoom"
         && !(typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom())
+        && typeof C.IsPlayer === "function" && C.IsPlayer()
         && typeof ServerSend === "function" && typeof C.ActivePose !== "undefined") {
         if (!pendingPoseSync) {
             pendingPoseSync = setTimeout(() => {
@@ -560,8 +562,18 @@ export function setupRestraintHooks(HookManager) {
         }
     };
     safeWrap("CharacterLoadEffect", 0, (args, next) => {
+        debugState.loadTicks++;
         try { ensureRestraintOnCharacter(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制效果应用失败", error); }
-        return next(args);
+        const result = next(args);
+        try {
+            // 若有捆绑失明效果，清掉盲度缓存，避免旧缓存让失明一直为 0
+            const C = args[0];
+            if (C && C.IsPlayer?.() && Array.isArray(C.Effect)
+                && C.Effect.some(effect => effect === "BlindLight" || effect === "BlindNormal" || effect === "BlindHeavy")) {
+                C._BlindLevel = undefined;
+            }
+        } catch { /* ignore */ }
+        return result;
     });
     safeWrap("PoseRefresh", 0, (args, next) => {
         const result = next(args);
@@ -570,15 +582,17 @@ export function setupRestraintHooks(HookManager) {
     });
     // 画布重建前再同步一次眼口表情，避免画布和效果列表不同步
     safeWrap("CharacterLoadCanvas", 0, (args, next) => {
+        debugState.canvasTicks++;
         try { ensureRestraintOnCharacter(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制画布同步失败", error); }
         return next(args);
     });
     // 兴奋度表情会定期把眼睛重置为 null，覆盖捆法的闭眼；执行后恢复捆法指定的表情
     safeWrap("ActivityExpression", 0, (args, next) => {
+        debugState.activityTicks++;
         const C = args[0];
         const result = next(args);
         try {
-            if (C && Array.isArray(C.Appearance) && (typeof C.IsPlayer !== "function" || C.IsPlayer())) {
+            if (C && Array.isArray(C.Appearance)) {
                 const activeStates = againstActiveStates(C);
                 const facial = facialStateFromActive(activeStates);
                 if (facial) {

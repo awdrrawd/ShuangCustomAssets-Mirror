@@ -2141,9 +2141,16 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     player.PoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
 
     let nextCalled = false;
-    const loadResult = hooks.CharacterLoadEffect([player], () => { nextCalled = true; return 'loaded'; });
+    const loadResult = hooks.CharacterLoadEffect([player], () => {
+        nextCalled = true;
+        player.Effect = ['BlindHeavy'];
+        player._BlindLevel = 0;
+        return 'loaded';
+    });
     assert.equal(loadResult, 'loaded');
     assert.equal(nextCalled, true);
+    assert.equal(player._BlindLevel, undefined, 'blind cache is invalidated after load effect');
+    player.Effect = [];
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), ['Kneel', 'KneelingSpread', 'Spread']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindHeavy', 'GagTotal']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
