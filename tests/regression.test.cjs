@@ -2110,12 +2110,15 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
         ChatRoomCharacterExpressionUpdate: () => {},
         SpeechGagLevelLookup: { GagTotal: 8, GagNormal: 4 },
     });
+    player.GetBlindLevel = () => 0; // 模拟被外部包装成 0 的环境
+    player.GameplaySettings = { SensDepChatLog: 'Normal' };
     api.restraintRules.setupRestraintHooks({ hookFunction: (name, _priority, fn) => { hooks[name] = fn; } });
     assert.equal(typeof hooks.CharacterLoadEffect, 'function');
     assert.equal(typeof hooks.PoseRefresh, 'function');
     assert.equal(typeof hooks.CharacterLoadCanvas, 'function');
     assert.equal(typeof hooks.SpeechGetGagLevel, 'function');
     assert.equal(typeof hooks.ActivityExpression, 'function');
+    assert.equal(typeof hooks['Player.GetBlindLevel'], 'function');
 
     const item = {
         Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } },
@@ -2139,8 +2142,6 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     context.DialogFocusItem = item;
     player.ActivePoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
     player.PoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
-    player.GetBlindLevel = () => 0; // 模拟被外部包装成 0 的环境
-    player.GameplaySettings = { SensDepChatLog: 'Normal' };
 
     let nextCalled = false;
     const loadResult = hooks.CharacterLoadEffect([player], () => {
@@ -2153,10 +2154,14 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(nextCalled, true);
     assert.equal(player._BlindLevel, undefined, 'blind cache is invalidated after load effect');
     player.Effect = [];
-    assert.equal(player.GetBlindLevel(), 3, 'blind level reflects active restraint even if original returns 0');
+    const blindHook = hooks['Player.GetBlindLevel'];
+    assert.equal(blindHook.call(player, [false], () => 0), 3, 'blind hook reflects active blindLevel even if original returns 0');
     player.GameplaySettings.SensDepChatLog = 'SensDepLight';
-    assert.equal(player.GetBlindLevel(), 2, 'SensDepLight clamps blind level to 2');
+    assert.equal(blindHook.call(player, [false], () => 0), 2, 'SensDepLight clamps blind level to 2');
     player.GameplaySettings.SensDepChatLog = 'Normal';
+    item.Property.RestraintStates[0].blindLevel = 0;
+    assert.equal(blindHook.call(player, [false], () => 0), 0, 'blindLevel 0 adds no blindness even with closed eyes');
+    item.Property.RestraintStates[0].blindLevel = 3;
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), ['Kneel', 'KneelingSpread', 'Spread']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindHeavy', 'GagTotal']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
