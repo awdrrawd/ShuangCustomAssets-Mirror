@@ -14,7 +14,7 @@ To verify late startup, first save a disposable appearance and Craft with the ne
 
 ## Account backup
 
-The `ShuangCustomAssetsBackups` IndexedDB database (version 1, object store `backups`, keyed by account `MemberNumber`) stores versioned appearance and Craft backups. They store only this plugin's equipped appearance bundles and crafted items indexed by their original Craft slots. It preserves item properties, locking/crafting metadata and pose configurations; it does not change the exported texture configuration version (v7). There is no byte budget tied to AccountUpdate packets.
+The `ShuangCustomAssetsBackups` IndexedDB database (version 1, object store `backups`, keyed by account `MemberNumber`) stores versioned appearance and Craft backups. They store only this plugin's equipped appearance bundles and crafted items indexed by their original Craft slots. It preserves item properties, locking/crafting metadata and pose configurations; the exported texture configuration is v8 (older v7 configs remain importable). There is no byte budget tied to AccountUpdate packets.
 
 - Hook `LoginResponse` before the game validates the incoming appearance/Craft data. Copy raw custom items before BC can clear them.
 - Wait for asset registration and a logged-in player before restoring. Already logged-in players are handled immediately when registration finishes.
@@ -66,6 +66,12 @@ Rendering never mutates `C.X`: `ChatRoomUpdateDisplay` passes a reordered copy o
 Escort mode reuses BC's native leash beep instead of a custom cross-room message: the item carries `Effect: ["Leash"]`; the escort's `ChatRoomLeashList` holds present group members, followers point `ChatRoomLeashPlayer` at the escort, and `ChatRoomPingLeashedPlayers` sends the room beep on every join. `ChatRoomCanBeLeashedBy` is restricted to the current escort (source 0 stays allowed so `ChatRoomCanLeave` keeps the link valid), and `leash.js` deliberately does not clear either global on `ChatRoomLeave`; otherwise the beep cannot fire. A follower only attaches while the escort is in the same room, with a 15-second grace after the escort leaves so the beep can arrive.
 
 Dialog edits use `writeOwnSnapshotLocal`; drag, corner scale, wheel and row buttons touch only the local property, and `pendingEdit` commits once on Confirm, back or exit. Any member can edit any member; the leader tag carries no extra permission. Tests: `tests/custom-tietie-snapshot.test.cjs` and `tests/custom-tietie-layout.test.cjs`.
+
+## Custom texture restraint rules
+
+`自定义贴图` carries an optional restraint feature on the same item: `Property.RestraintStates` is a player-defined list (max 12) of `{id, name, setPose, allowPose}` tie states, and `ActiveRestraintState` selects one or is empty. Pose names are filtered against `POSE_CATEGORIES`; each category allows at most one forced pose, and forced poses are always included in `allowPose` because BC's `PoseRefresh` skips items whose `AllowActivePose` is empty. Pure sanitization and derivation live in `src/assets/restraintRules.js`; list/editor pages and click hit-testing live in `src/assets/restraintPanel.js` (entry button on the main list).
+
+On load, state selection, edits and config import, `normalizeRestraintProperty` writes the active tie state into BC's native `SetPose` and `AllowActivePose`. BC's own `PoseRefresh`, `PoseAvailable`, pose menu and multiplayer appearance sync enforce the limits; no virtual item rendering, pose hooks, effects or block lists are added. Visual differences per pose continue to use each layer's existing `PoseSettings` (`TextureURL`, visibility, offsets, scale). Item lock checks already gate all editor clicks; config export/import v8 includes `restraintStates` and `activeRestraintState` (append mode merges states, replace mode replaces them). The fields are registered in `propertyValidationCompat.js` and listed in `BaselineProperty` so R134+ validation and crafting keep them.
 
 ## Hide guard
 

@@ -19,7 +19,9 @@ before(async () => {
         tietieConstants: 'assets/customTietie/constants',
         utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
         downloadQueue: 'lib/downloadQueue',
-        serverSync: 'assets/serverSync'
+        serverSync: 'assets/serverSync',
+        restraintRules: 'assets/restraintRules',
+        restraintPanel: 'assets/restraintPanel'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -359,6 +361,10 @@ test('crafting page writes plugin properties back into the craft slot', () => {
             Textures: [{ TextureURL: 'https://example.com/a.png' }],
             HideHead: true,
             HideOverrides: { Clothes: true },
+            RestraintStates: [{ id: 's1', name: 'Hands', setPose: ['BackBoxTie'], allowPose: ['BackBoxTie'] }],
+            ActiveRestraintState: 's1',
+            SetPose: ['BackBoxTie'],
+            AllowActivePose: ['BackBoxTie'],
         },
     };
     context.CraftingPreview.Appearance.push(item);
@@ -369,6 +375,10 @@ test('crafting page writes plugin properties back into the craft slot', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.Textures)), item.Property.Textures);
     assert.equal(slot.ItemProperty.HideHead, true);
     assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.HideOverrides)), { Clothes: true });
+    assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.RestraintStates)), item.Property.RestraintStates);
+    assert.equal(slot.ItemProperty.ActiveRestraintState, 's1');
+    assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.SetPose)), ['BackBoxTie']);
+    assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.AllowActivePose)), ['BackBoxTie']);
     assert.equal(slot.ItemProperty.TypeRecord, undefined, 'TypeRecord 不留在 ItemProperty');
     assert.equal(calls.includes('item'), false, '制作页不走房间同步');
 });
@@ -392,6 +402,11 @@ test('crafting bundle whitelist keeps plugin properties and respects omit', () =
         () => ({ properties: new Set(), extendedOptions: [] }),
     );
     assert.equal(omitted.properties.has('Textures'), false, '调用方 omit 的键不补');
+
+    assert.equal(own.properties.has('RestraintStates'), true);
+    assert.equal(own.properties.has('ActiveRestraintState'), true);
+    assert.equal(own.properties.has('SetPose'), true);
+    assert.equal(own.properties.has('AllowActivePose'), true);
 
     const other = hook([{ Asset: { Name: 'OtherAsset' } }, {}], () => ({ properties: new Set(), extendedOptions: [] }));
     assert.equal(other.properties.has('Textures'), false, '其他道具不受影响');
@@ -605,6 +620,38 @@ test('append maps priorities to holes and preserves occupied slots', async () =>
     await api.importer.importConfig(target, 'append');
     assert.equal(target.Property.Textures.length, 3);
     assert.equal(target.Property.OverridePriority.Layer2, 12);
+});
+
+test('config export v8 includes restraint states and overwrite import restores derived poses', async () => {
+    let exported = '';
+    const { context, api } = session({
+        navigator: { clipboard: {
+            writeText: async text => { exported = text; },
+            readText: async () => exported,
+        } },
+    });
+    const target = context.DialogFocusItem = item([]);
+    target.Property.RestraintStates = [{
+        id: 'r1', name: 'Back hands', setPose: ['BackBoxTie'], allowPose: ['BackBoxTie', 'BaseLower'],
+    }];
+    target.Property.ActiveRestraintState = 'r1';
+    target.Property.SetPose = ['BackBoxTie'];
+    target.Property.AllowActivePose = ['BackBoxTie', 'BaseLower'];
+
+    api.importer.exportConfig(target);
+    await new Promise(resolve => setImmediate(resolve));
+    const config = JSON.parse(exported);
+    assert.equal(config.version, 8);
+    assert.equal(config.restraintStates.length, 1);
+    assert.equal(config.activeRestraintState, 'r1');
+
+    const other = item([]);
+    context.DialogFocusItem = other;
+    await api.importer.importConfig(other, 'overwrite');
+    assert.equal(other.Property.RestraintStates.length, 1);
+    assert.equal(other.Property.ActiveRestraintState, 'r1');
+    assert.deepEqual(JSON.parse(JSON.stringify(other.Property.SetPose)), ['BackBoxTie']);
+    assert.deepEqual(JSON.parse(JSON.stringify(other.Property.AllowActivePose)), ['BackBoxTie', 'BaseLower']);
 });
 
 test('clipboard completion cannot modify a dialog that has already closed', async () => {
@@ -2044,6 +2091,102 @@ test('locale aliases, Traditional Chinese and localized legacy labels follow lan
     assert.equal(api.i18n.t('settings.backup_export'), '导出备份');
 });
 
+test('restraint rules sanitize tie states and derive BC native pose fields', () => {
+    const { api } = session();
+    const rules = api.restraintRules;
+    const states = rules.sanitizeRestraintStates([
+        { id: 's1', name: ' 背手 ', setPose: ['BackBoxTie', 'Nope', 'BackCuffs'], allowPose: ['BaseLower', 'Kneel', 'Kneel', 'Bogus'] },
+        { id: 's1', name: '跪', setPose: ['Kneel', 'KneelingSpread'], allowPose: [] },
+        { name: '', setPose: [], allowPose: [] },
+        null,
+    ]);
+    assert.equal(states.length, 3);
+    assert.equal(states[0].name, '背手');
+    assert.deepEqual(JSON.parse(JSON.stringify(states[0].setPose)), ['BackBoxTie']);
+    assert.equal(states[0].allowPose.includes('BackBoxTie'), true, 'forced pose must be allowed');
+    assert.equal(states[0].allowPose.includes('Bogus'), false);
+    assert.equal(states[1].id, 's1-2');
+    assert.deepEqual(JSON.parse(JSON.stringify(states[1].setPose)), ['Kneel']);
+    assert.deepEqual(JSON.parse(JSON.stringify(states[1].allowPose)), ['Kneel']);
+    assert.equal(states[2].id, 'state-3');
+    assert.equal(states[2].name, 'Mode 3');
+
+    const tooMany = Array.from({ length: 20 }, (_, i) => ({ id: `s${i}`, name: `t${i}`, setPose: [], allowPose: [] }));
+    assert.equal(rules.sanitizeRestraintStates(tooMany).length, api.constants.RESTRAINT_MAX_STATES);
+
+    const property = {
+        RestraintStates: states,
+        ActiveRestraintState: 's1',
+        SetPose: ['Stale'],
+        AllowActivePose: ['Stale'],
+    };
+    const active = rules.normalizeRestraintProperty(property);
+    assert.equal(active.id, 's1');
+    assert.deepEqual(JSON.parse(JSON.stringify(property.SetPose)), ['BackBoxTie']);
+    assert.equal(property.AllowActivePose.includes('BackBoxTie'), true);
+    assert.equal(property.AllowActivePose.includes('BaseLower'), true);
+    assert.equal(property.AllowActivePose.includes('Kneel'), true);
+    assert.equal(property.AllowActivePose.includes('Stale'), false);
+
+    property.ActiveRestraintState = 'missing';
+    assert.equal(rules.normalizeRestraintProperty(property), null);
+    assert.equal(property.ActiveRestraintState, '');
+    assert.deepEqual(JSON.parse(JSON.stringify(property.SetPose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(property.AllowActivePose)), []);
+});
+
+test('restraint panel creates, names, configures, activates and deactivates a tie state', () => {
+    let mouse = { x: 0, y: 0 };
+    const { api, context } = session({
+        MouseIn: (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h,
+        prompt: () => 'Back hands',
+        confirm: () => true,
+    });
+    const item = {
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Property: { Textures: [], RestraintStates: [], ActiveRestraintState: '', SetPose: [], AllowActivePose: [] },
+    };
+    context.DialogFocusItem = item;
+    const click = (x, y) => {
+        mouse = { x, y };
+        if (api.shared.state.currentView === 'restraintEdit') api.restraintPanel.handleRestraintEditorClick(item);
+        else if (api.shared.state.currentView === 'restraintList') api.restraintPanel.handleRestraintListClick(item);
+        else assert.fail(`unexpected view ${api.shared.state.currentView}`);
+    };
+
+    api.shared.state.currentView = 'restraintList';
+    click(1180, 860); // 新建捆法
+    assert.equal(api.shared.state.currentView, 'restraintEdit');
+    assert.equal(api.shared.state.restraintDraft.name, 'Tie 1');
+
+    click(1410, 448); // 点击名称
+    assert.equal(api.shared.state.restraintDraft.name, 'Back hands');
+
+    click(1177, 598); // 腿部第 1 个姿势（BaseLower）允许
+    click(1620, 554); // 手臂第 4 个姿势（BackBoxTie）强制
+
+    click(1370, 840); // 保存
+    assert.equal(api.shared.state.currentView, 'restraintList');
+    assert.equal(item.Property.RestraintStates.length, 1);
+    const saved = item.Property.RestraintStates[0];
+    assert.equal(saved.name, 'Back hands');
+    assert.deepEqual(JSON.parse(JSON.stringify(saved.setPose)), ['BackBoxTie']);
+    assert.equal(saved.allowPose.includes('BaseLower'), true);
+    assert.equal(saved.allowPose.includes('BackBoxTie'), true);
+    assert.equal(item.Property.ActiveRestraintState, '');
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
+
+    click(1087, 472); // 启用第一行
+    assert.equal(item.Property.ActiveRestraintState, saved.id);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), ['BackBoxTie']);
+    assert.equal(item.Property.AllowActivePose.includes('BaseLower'), true);
+
+    click(1087, 472); // 再次点击停用
+    assert.equal(item.Property.ActiveRestraintState, '');
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), []);
+});
+
 test('all tutorial pages render the current locale, including after a language switch', () => {
     const drawn = [];
     const { api, context } = session({DrawText: text => drawn.push(text), DrawButton() {}});
@@ -2077,13 +2220,21 @@ test('R134 property validation keeps SCA custom fields but leaves registered fie
     });
 
     const textures = [{ TextureURL: 'https://example.com/image.png', ScaleX: 100, ScaleY: 100 }];
-    const input = { Textures: textures, HideOverrides: { Clothes: true }, Hide: ['Clothes'], LockedBy: 'MetalPadlock' };
+    const restraintStates = [{ id: 's1', name: 'Hands', setPose: ['BackBoxTie'], allowPose: ['BackBoxTie'] }];
+    const input = {
+        Textures: textures, HideOverrides: { Clothes: true }, Hide: ['Clothes'], LockedBy: 'MetalPadlock',
+        RestraintStates: restraintStates, ActiveRestraintState: 's1', SetPose: ['BackBoxTie'], AllowActivePose: ['BackBoxTie'],
+    };
     const nextOutput = { value: { Hide: ['Clothes'], LockedBy: 'MetalPadlock' }, status: 'ok', errorDescriptions: {} };
     const result = hook([input, { Name: api.constants.ASSET_NAME }, undefined], () => nextOutput);
 
     assert.equal(result, nextOutput);
     assert.equal(result.value.Textures, textures);
     assert.deepEqual(result.value.HideOverrides, { Clothes: true });
+    assert.equal(result.value.RestraintStates, restraintStates);
+    assert.equal(result.value.ActiveRestraintState, 's1');
+    assert.deepEqual(result.value.SetPose, ['BackBoxTie']);
+    assert.deepEqual(result.value.AllowActivePose, ['BackBoxTie']);
 
     const other = hook([input, { Name: 'OtherMod' }, undefined], () => ({ value: {} }));
     assert.deepEqual(other.value, {}, 'other assets keep BC validation output');
@@ -2160,6 +2311,24 @@ test('R1: registered property validators are scoped to SCA assets', () => {
     const ownSctGroup = data.SCTGroup.validate(42, tietie, '');
     assert.equal(ownSctGroup.status, 'error');
     assert.equal(ownSctGroup.value, '');
+
+    // 动作限制字段按 SCA 资产收口，并清洗非法数据和姿势名
+    assert.equal(data.RestraintStates.validate(['foreign'], foreign).value[0], 'foreign');
+    const ownStates = data.RestraintStates.validate([
+        { id: 's1', name: 'Tie', setPose: ['BackBoxTie', 'UnknownPose'], allowPose: ['BaseLower', 'Kneel'] },
+        null,
+    ], own);
+    assert.equal(ownStates.status, 'ok');
+    assert.equal(ownStates.value.length, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(ownStates.value[0].setPose)), ['BackBoxTie']);
+    assert.ok(ownStates.value[0].allowPose.includes('BackBoxTie'));
+    assert.ok(ownStates.value[0].allowPose.includes('Kneel'));
+    assert.equal(ownStates.value[0].allowPose.includes('UnknownPose'), false);
+    assert.equal(data.RestraintStates.validate('bad', own).status, 'error');
+    assert.equal(data.ActiveRestraintState.validate(7, own).status, 'error');
+    assert.equal(data.ActiveRestraintState.validate(' s1 ', own).value, 's1');
+    assert.deepEqual(JSON.parse(JSON.stringify(data.SetPose.validate(['Nope', 'Kneel'], own).value)), ['Kneel']);
+    assert.deepEqual(JSON.parse(JSON.stringify(data.AllowActivePose.validate(['Nope', 'BaseLower'], own).value)), ['BaseLower']);
 
     // DEFAULT_PROPS 的每个键都必须有校验器，避免布尔清单漏登记
     for (const name of Object.keys(api.constants.DEFAULT_PROPS)) {

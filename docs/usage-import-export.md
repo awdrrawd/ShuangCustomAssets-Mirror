@@ -41,7 +41,7 @@
 ```json
 {
   "type": "ShuangCustomAssets",
-  "version": 7,
+  "version": 8,
   "textures": [
     {
       "TextureURL": "https://example.com/image1.png",
@@ -74,7 +74,9 @@
   "hideBodyUpper": false,
   "hideBodyLower": false,
   "hideClothing": false,
-  "hideItems": false
+  "hideItems": false,
+  "restraintStates": [],
+  "activeRestraintState": ""
 }
 ```
 
@@ -95,6 +97,8 @@
 | `hide*` | 布尔 | 隐藏分类开关（`hideEmoticon` / `hideCosplay` / `hideFacial` / `hideHead` / `hideBodyUpper` / `hideBodyLower` / `hideClothing` / `hideItems`） |
 | `hideOnlyWhenReady` | 布尔 | 贴图异常保护：贴图未就绪/失败/域名不可信时不隐藏部位；缺失时按 `true` 处理 |
 | `hideOverrides` | 对象 | 精细隐藏的逐组覆盖：`{ "组名": true=隐藏 / false=显示 }`；缺失时按空对象处理 |
+| `restraintStates` | 数组 | 动作限制捆法列表：每项 `{id, name, setPose, allowPose}`，姿势名受白名单限制，最多 12 项；缺失时为空数组 |
+| `activeRestraintState` | 字符串 | 当前启用的捆法 id；空字符串表示不限制；缺失时为空 |
 
 ## 兼容性
 

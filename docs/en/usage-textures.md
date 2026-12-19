@@ -11,6 +11,7 @@ Each item has 18 fixed slots, six per page across three pages.
 - The trash icon toggles delete mode. All normal slot actions are replaced by a single Delete button on occupied slots. Click individual slots to delete them quickly; click the trash icon again to leave this mode.
 - Deleting a slot clears its priority while preserving the positions of later slots.
 - Locked items cannot be changed without unlock permission.
+- The Restraint Rules button at the top-left of the main list configures up to 12 tie states. Each state selects allowed poses by body category plus an optional forced pose; enabling a state applies BC's native pose restriction, while per-pose artwork still comes from each layer's per-pose settings.
 
 Confirm saves edits; cancelling restores both texture properties and layer priority. Export, Replace and Append are at the bottom. Append fills holes first and rejects an oversized import without partially changing the item.
 

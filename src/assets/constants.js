@@ -43,8 +43,16 @@ export const DEFAULT_TEXTURE = {
 /**
  * 道具的默认属性
  */
+export const RESTRAINT_MAX_STATES = 12;
+
 export const DEFAULT_PROPS = {
     Textures: [],          // 贴图数组
+    // 动作限制（捆法）：玩家自定义的多个状态，每个状态只影响 BC 原生 SetPose / AllowActivePose
+    RestraintStates: [],
+    ActiveRestraintState: "",
+    // 由当前激活捆法派生并写入 BC 原生属性；保留在默认值里让制作/备份/校验都能识别
+    SetPose: [],
+    AllowActivePose: [],
     HideEmoticon: false,   // 隐藏表情图标
     HideCosplay: false,    // 隐藏 cosplay 部位
     HideFacial: false,     // 隐藏五官

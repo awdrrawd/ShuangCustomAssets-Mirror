@@ -29,6 +29,11 @@ import {
 } from "./listView.js";
 import { drawTutorial, handleTutorialClick } from "./tutorial.js";
 import { drawHideDetail, handleHideDetailClick } from "./hideDetail.js";
+import {
+    drawRestraintList, handleRestraintListClick,
+    drawRestraintEditor, handleRestraintEditorClick
+} from "./restraintPanel.js";
+import { normalizeRestraintProperty } from "./restraintRules.js";
 import { renderTexture } from "./render.js";
 
 
@@ -112,6 +117,11 @@ const extended = {
         HideItems: false,      // 隐藏拘束道具
         HideOnlyWhenReady: true, // 贴图全部就绪时才隐藏部位，异常时保留原服装（默认开启）
         HideOverrides: {}, // 逐组覆盖：{ 组名: true=隐藏, false=显示 }
+        // 动作限制（捆法）及派生给 BC 的原生姿势限制字段
+        RestraintStates: [],
+        ActiveRestraintState: "",
+        SetPose: [],
+        AllowActivePose: [],
         // 兼容字段：保留 HideBody 让老自制道具(v5)的 ItemProperty 能通过 CraftingValidate，
         // 避免 Textures 被连带丢弃。详见 DEFAULT_PROPS 中同样位置的注释。
         HideBody: false
@@ -141,6 +151,8 @@ const extended = {
             item.Property.HideOverrides = sanitizeHideOverrides(item.Property.HideOverrides);
             // 根据开关刷新 Hide 数组，确保生效
             updateHideArray(item);
+            // 动作限制：清洗捆法列表并把当前捆法同步到原生 SetPose / AllowActivePose
+            normalizeRestraintProperty(item.Property);
 
             // 兼容旧数据：v6 及以前贴图用单一 Scale 字段，v7 拆分为 ScaleX/ScaleY（默认等比锁定，行为不变）
             item.Property.Textures = item.Property.Textures.map(texture => {
@@ -154,6 +166,9 @@ const extended = {
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";
+            state.restraintPage = 0;
+            state.restraintEditIndex = -1;
+            state.restraintDraft = null;
             state.hideDetailCategory = 0;
             state.hideDetailPage = 0;
             state.originalHideOverrides = null;
@@ -183,6 +198,10 @@ const extended = {
                 drawHideSettings(item);
             } else if (state.currentView === "hideDetail") {
                 drawHideDetail(item);
+            } else if (state.currentView === "restraintList") {
+                drawRestraintList(item);
+            } else if (state.currentView === "restraintEdit") {
+                drawRestraintEditor();
             } else {
                 drawTextureListMain(item, data, isItemLockedForPlayer(item));
             }
@@ -243,6 +262,10 @@ const extended = {
                 handleHideSettingsClick(item);
             } else if (state.currentView === "hideDetail") {
                 handleHideDetailClick(item);
+            } else if (state.currentView === "restraintList") {
+                handleRestraintListClick(item);
+            } else if (state.currentView === "restraintEdit") {
+                handleRestraintEditorClick(item);
             } else {
                 handleTextureListClick(item, data);
             }
@@ -257,6 +280,9 @@ const extended = {
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";
+            state.restraintPage = 0;
+            state.restraintEditIndex = -1;
+            state.restraintDraft = null;
             state.hideDetailCategory = 0;
             state.hideDetailPage = 0;
             state.originalHideOverrides = null;
