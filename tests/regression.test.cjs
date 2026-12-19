@@ -2133,16 +2133,58 @@ test('restraint rules sanitize tie states and derive BC native pose fields', () 
     assert.equal(property.ActiveRestraintState, '');
     assert.deepEqual(JSON.parse(JSON.stringify(property.SetPose)), []);
     assert.deepEqual(JSON.parse(JSON.stringify(property.AllowActivePose)), []);
+
+    const forced = rules.computeRestraintActivePose(
+        { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' },
+        { BodyUpper: ['BackBoxTie', 'BackElbowTouch'], BodyLower: ['Kneel'], BodyFull: [] },
+        { setPose: ['BackBoxTie'], allowPose: ['BackBoxTie'] },
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(forced)), { BodyUpper: 'BackBoxTie', BodyLower: 'Kneel' });
+
+    const fallback = rules.computeRestraintActivePose(
+        { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' },
+        { BodyUpper: ['BackBoxTie'], BodyLower: ['Kneel', 'KneelingSpread'], BodyFull: [] },
+        { setPose: [], allowPose: ['BackBoxTie', 'Kneel', 'KneelingSpread'] },
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(fallback)), { BodyUpper: 'BackBoxTie', BodyLower: 'Kneel' });
+
+    const full = rules.computeRestraintActivePose(
+        { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' },
+        { BodyFull: ['Hogtied'] },
+        { setPose: ['Hogtied'], allowPose: ['Hogtied'] },
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(full)), { BodyFull: 'Hogtied' });
+
+    const leaveFull = rules.computeRestraintActivePose(
+        { BodyFull: 'Hogtied' },
+        { BodyUpper: ['BackBoxTie'], BodyLower: ['Kneel'], BodyFull: [] },
+        { setPose: [], allowPose: ['BackBoxTie', 'Kneel'] },
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(leaveFull)), { BodyUpper: 'BackBoxTie', BodyLower: 'Kneel' });
 });
 
 test('restraint panel creates, names, configures, activates and deactivates a tie state', () => {
     let mouse = { x: 0, y: 0 };
-    const { api, context } = session({
+    let item;
+    const sentPose = [];
+    const { api, context, player } = session({
         MouseIn: (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h,
         prompt: () => 'Back hands',
         confirm: () => true,
+        ServerSend: (type, payload) => sentPose.push({ type, payload }),
+        CharacterRefresh: C => {
+            if (!item || C !== player) return;
+            const allow = new Set(item.Property.AllowActivePose || []);
+            C.AllowedActivePoseMapping = allow.size ? {
+                BodyUpper: ['BackBoxTie', 'BackElbowTouch'].filter(pose => allow.has(pose)),
+                BodyLower: ['BaseLower', 'LegsClosed', 'Spread', 'Kneel', 'KneelingSpread'].filter(pose => allow.has(pose)),
+                BodyFull: [],
+            } : {};
+        },
     });
-    const item = {
+    Object.defineProperty(player, 'ActivePose', { get() { return Object.values(this.ActivePoseMapping || {}); } });
+    player.ActivePoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+    item = {
         Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
         Property: { Textures: [], RestraintStates: [], ActiveRestraintState: '', SetPose: [], AllowActivePose: [] },
     };
@@ -2180,6 +2222,12 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.equal(item.Property.ActiveRestraintState, saved.id);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), ['BackBoxTie']);
     assert.equal(item.Property.AllowActivePose.includes('BaseLower'), true);
+    assert.deepEqual(JSON.parse(JSON.stringify(player.ActivePoseMapping)), { BodyUpper: 'BackBoxTie', BodyLower: 'BaseLower' });
+    const poseUpdates = sentPose.filter(entry => entry.type === 'ChatRoomCharacterPoseUpdate');
+    assert.deepEqual(JSON.parse(JSON.stringify(poseUpdates)), [{
+        type: 'ChatRoomCharacterPoseUpdate',
+        payload: { Pose: ['BackBoxTie', 'BaseLower'] },
+    }]);
 
     click(1087, 472); // 再次点击停用
     assert.equal(item.Property.ActiveRestraintState, '');

@@ -123,6 +123,85 @@ export function deriveRestraintPose(state) {
 }
 
 /**
+ * 计算启用捆法后应立即应用的 ActivePoseMapping。
+ * - 强制姿势覆盖当前类别姿势；强制全身姿势时清掉上半身/下半身分类。
+ * - 当前姿势不在允许范围时，回退到该类别的第一个允许姿势。
+ * - 没有限制的类别保持当前姿势。
+ *
+ * @param {Record<string, string>} currentMapping
+ * @param {Record<string, string[]>} allowedMapping BC 的 AllowedActivePoseMapping
+ * @param {object | null | undefined} state
+ * @returns {Record<string, string>}
+ */
+export function computeRestraintActivePose(currentMapping = {}, allowedMapping = {}, state = null) {
+    const current = currentMapping && typeof currentMapping === "object" ? { ...currentMapping } : {};
+    const allowed = allowedMapping && typeof allowedMapping === "object" ? allowedMapping : {};
+    const next = { ...current };
+    const forced = state?.setPose ?? [];
+
+    // 强制全身姿势优先于其他分类，与 BC PoseRefresh 的 BodyFull 优先级一致
+    const forcedFull = forced.find(pose => poseCategoryOf(pose) === "BodyFull");
+    if (forcedFull) return { BodyFull: forcedFull };
+
+    // 当前全身姿势被限制排除时，先清掉，下面会回退到上半身/下半身
+    if (next.BodyFull && Array.isArray(allowed.BodyFull) && !allowed.BodyFull.includes(next.BodyFull)) {
+        delete next.BodyFull;
+    }
+
+    for (const pose of forced) {
+        const category = poseCategoryOf(pose);
+        if (!category || category === "BodyFull") continue;
+        delete next.BodyFull;
+        next[category] = pose;
+    }
+
+    for (const [category, list] of Object.entries(allowed)) {
+        if (category === "BodyFull" || !Array.isArray(list) || list.length === 0) continue;
+        if (!next[category] || !list.includes(next[category])) next[category] = list[0];
+    }
+
+    // 若仍处于 BodyFull，移除上半身/下半身，保持 BC 的全身互斥规则
+    if (next.BodyFull) {
+        delete next.BodyUpper;
+        delete next.BodyLower;
+        return next;
+    }
+
+    if (!next.BodyUpper) next.BodyUpper = allowed.BodyUpper?.[0] ?? "BaseUpper";
+    if (!next.BodyLower) next.BodyLower = allowed.BodyLower?.[0] ?? "BaseLower";
+    return next;
+}
+
+function samePoseMapping(a, b) {
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    return keysA.length === keysB.length && keysA.every(key => a[key] === b[key]);
+}
+
+/**
+ * 把捆法立即应用到角色：更新 ActivePoseMapping、刷新角色，并在房间内同步姿势。
+ * @param {object} C
+ * @param {object | null | undefined} state
+ * @returns {boolean} 是否发生姿势变化
+ */
+export function applyRestraintActivePose(C, state) {
+    if (!C || typeof C !== "object") return false;
+    const before = C.ActivePoseMapping && typeof C.ActivePoseMapping === "object" ? { ...C.ActivePoseMapping } : {};
+    const next = computeRestraintActivePose(before, C.AllowedActivePoseMapping || {}, state);
+    if (samePoseMapping(before, next)) return false;
+
+    C.ActivePoseMapping = next;
+    if (typeof CharacterRefresh === "function") CharacterRefresh(C, false, false);
+    if (typeof CurrentScreen !== "undefined" && CurrentScreen === "ChatRoom"
+        && typeof ServerSend === "function" && typeof C.IsPlayer === "function" && C.IsPlayer()) {
+        try {
+            ServerSend("ChatRoomCharacterPoseUpdate", { Pose: C.ActivePose });
+        } catch { /* 姿势同步失败不阻断本地应用 */ }
+    }
+    return true;
+}
+
+/**
  * 归一化 item.Property：
  * - 清洗 RestraintStates
  * - 校正 ActiveRestraintState（不存在则清空）

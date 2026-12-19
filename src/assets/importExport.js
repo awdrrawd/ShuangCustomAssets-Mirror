@@ -8,7 +8,7 @@ import { LAYER_NAMES, MAX_TEXTURE_COUNT, HIDE_CATEGORIES, DEFAULT_PROPS, migrate
 import { state, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
-import { sanitizeRestraintStates, sanitizeActiveRestraintState, normalizeRestraintProperty } from "./restraintRules.js";
+import { sanitizeRestraintStates, sanitizeActiveRestraintState, normalizeRestraintProperty, applyRestraintActivePose } from "./restraintRules.js";
 import { Logger } from "@lib/utils.js";
 
 /**
@@ -203,7 +203,7 @@ export function importConfig(item, mode) {
             }
 
             updateHideArray(item, CharacterGetCurrent());
-            normalizeRestraintProperty(item.Property);
+            const activeRestraint = normalizeRestraintProperty(item.Property);
 
             const count = item.Property.Textures.filter(t => t != null).length;
             const modeText = mode === "append" ? "追加" : "覆盖";
@@ -214,7 +214,10 @@ export function importConfig(item, mode) {
             // 同步到服务器并刷新角色
             syncItemToServer(item);
             const C = CharacterGetCurrent();
-            if (C) CharacterRefresh(C, false, false);
+            if (C) {
+                CharacterRefresh(C, false, false);
+                if (activeRestraint) applyRestraintActivePose(C, activeRestraint);
+            }
         } catch (err) {
             // 导入失败多半是剪贴板里不是本插件的配置 JSON（用户操作问题），不是程序错误，
             // 用 warn 而非 error，避免控制台弹红色报错吓到玩家；真正的提示走下方 showStatus

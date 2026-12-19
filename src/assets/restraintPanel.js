@@ -13,6 +13,7 @@ import {
     sanitizeRestraintStates,
     sanitizeRestraintState,
     normalizeRestraintProperty,
+    applyRestraintActivePose,
 } from "./restraintRules.js";
 
 const PAGE_SIZE = 6;
@@ -93,10 +94,13 @@ function buildStateSummary(restraintState) {
     return parts.length > 0 ? parts.join(" · ") : t("restraint.summary_unrestricted");
 }
 
-function syncAndRefresh(item) {
+function syncAndRefresh(item, activeState = null) {
     syncItemToServer(item);
     const C = CharacterGetCurrent();
-    if (C) CharacterRefresh(C, false, false);
+    if (!C) return;
+    // 先刷新 AllowedActivePoseMapping，再立即把当前捆法的姿势应用到角色
+    CharacterRefresh(C, false, false);
+    if (activeState) applyRestraintActivePose(C, activeState);
 }
 
 function clampRestraintPage(states) {
@@ -159,7 +163,7 @@ function activateState(item, id) {
     property.RestraintStates = states;
     property.ActiveRestraintState = id && states.some(single => single.id === id) ? id : "";
     const active = normalizeRestraintProperty(property);
-    syncAndRefresh(item);
+    syncAndRefresh(item, active);
     if (active) showStatus(t("restraint.activated", [active.name]), "#4CAF50");
     else showStatus(t("restraint.deactivated"), "#FFB74D");
 }
@@ -210,8 +214,10 @@ function saveEditor(item) {
         states.push(cleaned);
     }
     property.RestraintStates = states;
-    normalizeRestraintProperty(property);
-    syncAndRefresh(item);
+    const active = normalizeRestraintProperty(property);
+    const editedIsActive = !!active && state.restraintEditIndex >= 0
+        && property.RestraintStates[state.restraintEditIndex]?.id === active.id;
+    syncAndRefresh(item, editedIsActive ? active : null);
     state.restraintEditIndex = -1;
     state.restraintDraft = null;
     state.currentView = "restraintList";
