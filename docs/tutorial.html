@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="ShuangCustomAssets（SCA）霜自定义道具中文使用手册：安装、贴图管理、编辑面板、姿势配置、隐藏设置、安全白名单、导入导出、贴图刷新与自定义贴贴。">
+<meta name="description" content="ShuangCustomAssets（SCA）霜自定义道具中文使用手册：安装、贴图管理、编辑面板、动作独立配置、动作限制、隐藏设置、安全白名单、导入导出、贴图刷新与自定义贴贴。">
 <title>SCA 使用手册 · 霜自定义道具</title>
 <style>
   :root {
@@ -527,7 +527,7 @@
     <div>
       <span class="eyebrow">SCA · SHUANGCUSTOMASSETS</span>
       <h1>霜自定义道具<span>使用手册</span></h1>
-      <p>用图床链接给 Bondage Club 角色加上任意贴图：最多 18 个图层、逐姿势独立参数、隐藏原身体与服饰，还有最多 20 人的「自定义贴贴」合影站位。本页按实际操作顺序，把道具界面、按钮和常见问题一次讲清。</p>
+      <p>用图床链接给 Bondage Club 角色加上任意贴图：最多 18 个图层、逐姿势独立参数、多套动作限制拘束方案、隐藏原身体与服饰，还有最多 20 人的「自定义贴贴」合影站位。本页按实际操作顺序，把道具界面、按钮和常见问题一次讲清。</p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="#install">开始安装</a>
         <a class="btn btn-ghost" href="#quickstart">三分钟上手</a>
@@ -537,6 +537,7 @@
         <span class="chip">18 个贴图图层</span>
         <span class="chip">8 个隐藏分类</span>
         <span class="chip">32 种姿势组合</span>
+        <span class="chip">12 个动作限制方案</span>
         <span class="chip">20 人贴贴</span>
         <span class="chip">GIF / APNG / WebP</span>
         <span class="chip">中 · EN · DE · FR · RU · UA · TW</span>
@@ -565,6 +566,7 @@
         <li><a href="#list">贴图管理列表</a></li>
         <li><a href="#edit">编辑面板</a></li>
         <li><a href="#pose">动作独立配置</a></li>
+        <li><a href="#restraint">动作限制</a></li>
         <li><a href="#hide">隐藏设置</a></li>
         <li><a href="#security">安全与动图</a></li>
         <li><a href="#io">导入导出与备份</a></li>
@@ -705,6 +707,11 @@
           <span class="ui-entry">贴图管理 → 点击图层</span>
           <span class="ui-what">进入「编辑图层」：URL、偏移、缩放、旋转、透明度、优先级、镜射、背景移除、姿势栏。</span>
           <a href="#edit">看编辑面板</a>
+        </div>
+        <div class="ui-row">
+          <span class="ui-entry">贴图管理 → 左上角「动作限制」</span>
+          <span class="ui-what">配置多套拘束方案：允许姿势、失明等级、眼口表情、混淆等级，一键启用或切换。</span>
+          <a href="#restraint">看动作限制</a>
         </div>
         <div class="ui-row">
           <span class="ui-entry">贴图管理 → 右上角「隐藏设置」</span>
@@ -883,6 +890,7 @@
     <section class="doc-section" id="pose">
       <div class="sec-head"><span class="sec-num">06</span><h2 id="pose-title">动作独立配置（姿势 / 表情 / 眨眼）</h2></div>
       <p class="lead">同一张贴图在站立、跪姿、举手或不同表情下往往需要不同位置。SCA 把姿势、表情、眨眼统一视为「动作」：在同一套 <code>ActionSettings</code> 中保存独立参数，也支持把多个条件组合成联动动作，未命中的动作继续使用全局配置。</p>
+      <p class="small">本节只决定「同一个道具在不同动作下怎么画」。如果想规定角色能摆什么姿势、是否失明或说话混淆，请看下一节<a href="#restraint">动作限制</a>；两套配置写在同一件自定义贴图上，可以配合使用。</p>
 
       <h3 id="pose-controls">底部三个控件</h3>
       <div class="grid-3">
@@ -954,8 +962,104 @@
     </section>
 
     <!-- 07 -->
+    <section class="doc-section" id="restraint">
+      <div class="sec-head"><span class="sec-num">07</span><h2 id="restraint-title">动作限制（拘束方案）</h2></div>
+      <p class="lead">动作限制是「自定义贴图」道具自带的可选子功能，不会额外占用道具栏。一件贴图最多保存 12 套「拘束方案」；每套方案规定允许哪些姿势、眼部失明与睁闭眼、口部混淆与张嘴/闭嘴/伸舌。启用某套方案后，姿势限制和效果立即生效，画面仍由这张贴图的图层和<a href="#pose">动作独立配置</a>提供。</p>
+
+      <div class="grid-2">
+        <div class="card">
+          <span class="card-kicker">入口</span>
+          <h4>贴图管理 → 左上角「动作限制」</h4>
+          <p>点紫色按钮进入方案列表。列表每页 6 套、最多 12 套；可启用、切换、编辑、删除或新建方案，点右上角勾号或「返回列表」回到贴图管理。</p>
+        </div>
+        <div class="card">
+          <span class="card-kicker">与贴图的关系</span>
+          <h4>限制归限制，画面归画面</h4>
+          <p>方案只负责姿势和眼口效果；背手、跪下或不同表情时显示哪张贴图、放在哪里，仍由各图层的「动作独立配置」控制，不需要为每套方案另配素材。</p>
+        </div>
+      </div>
+
+      <h3 id="restraint-list">方案列表：启用、切换与停用</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>操作</th><th>结果</th><th>房间播报</th></tr></thead>
+          <tbody>
+            <tr><td>点某行左侧「启用」</td><td>立即设为当前方案。当前姿势不在允许范围时自动切到允许姿势；失明、混淆与眼口表情立即应用。</td><td><code>玩家 启用了动作限制「方案名」</code></td></tr>
+            <tr><td>点另一行的「启用」</td><td>直接切换到新方案，不需要先停用旧方案。</td><td><code>玩家 将动作限制切换为「方案名」</code></td></tr>
+            <tr><td>点当前行绿色「已启用」</td><td>停用限制：清除姿势允许限制与失明/混淆效果，恢复此前被方案改写的眼口表情；不会强制改变当前姿势。</td><td><code>玩家 解除了动作限制</code></td></tr>
+            <tr><td>点方案名称或「编辑」</td><td>进入编辑页。修改并保存当前正在启用的方案会立刻重新应用。</td><td>仅保存不播报</td></tr>
+            <tr><td>删除当前启用方案</td><td>先确认，再移除该方案并解除动作限制。</td><td><code>玩家 解除了动作限制</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">房间播报使用游戏 <code>Emote</code>，只在聊天室且处于房间时发送。每行名称下方的摘要会列出允许姿势、失明、眼睛、混淆、口部设置；顶部显示「当前启用」或「未启用」。方案与当前启用项都保存在道具属性中，随外观同步给同样安装 SCA 的玩家；重新登录或刷新后会自动按当前方案应用。</p>
+
+      <h3 id="restraint-editor">编辑一套方案</h3>
+      <ol class="steps">
+        <li><strong>名称（可留空）</strong>：点名称可手动填写，最多 40 字。留空时按内容自动生成，例如「轻松背手 · 站立/跪姿」「失明 · 中」「闭眼」；重名自动追加 <code>2</code>、<code>3</code>。未手动改名时，改姿势或效果并保存会按新内容重算名称；手动改名后保持不变；把名称清空再保存可恢复自动命名。</li>
+        <li><strong>允许姿势</strong>：分「手部姿势」「腿部姿势」「全身姿势」三组。按钮白色为未选，橙色为允许；类别按钮绿色表示本类不限制，橙色表示本类已设限，点类别按钮可一次清空本类。某类一个都不选 = 不限制；只选一个 = 等价于强制该姿势。全身姿势一般单独使用。</li>
+        <li><strong>眼部</strong>：「失明」有无 / 轻 / 中 / 重；「眼睛」有不控制 / 睁眼 / 闭眼。</li>
+        <li><strong>口部</strong>：「混淆」有无 / 轻 / 中 / 重 / 极重；「口部」有不控制 / 张嘴 / 闭嘴 / 伸舌（Ahegao）。</li>
+        <li><strong>保存</strong>：点底部「保存」或右上角勾号；点「取消」放弃本次修改并返回列表。</li>
+      </ol>
+
+      <div class="callout tip">
+        <strong class="label">按钮图标与语言</strong>
+        <p>姿势按钮显示 BC 原生姿势图标（<code>Icons/Poses/&lt;姿势名&gt;.png</code>），睁眼/闭眼、张嘴/闭嘴与伸舌显示原生表情图标；图标缺失时自动回退为居中文字。按钮上的图标与游戏内动作设置使用的图标一致，名称按当前客户端界面语言显示。</p>
+      </div>
+
+      <h3 id="restraint-effects">眼部、口部效果速查</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>设置</th><th>选项</th><th>作用</th><th>对应 BC 原生项</th></tr></thead>
+          <tbody>
+            <tr><td>失明</td><td>无 / 轻 / 中 / 重</td><td>按 BC 原版失明等级影响画面背景、角色可见性与感知/检查限制；等级越高越严重。选「无」不施加失明。</td><td><code>BlindLight</code> / <code>BlindNormal</code> / <code>BlindHeavy</code></td></tr>
+            <tr><td>眼睛</td><td>不控制 / 睁眼 / 闭眼</td><td>控制角色眼睛表情。闭眼使用 BC 自然的眨眼画布，不会额外叠加失明；选「不控制」恢复原表情。</td><td><code>Eyes</code> / <code>Eyes2</code> 表情与闭眼画布</td></tr>
+            <tr><td>混淆</td><td>无 / 轻 / 中 / 重 / 极重</td><td>按等级混淆聊天文字；自定义贴图穿在任意部位都能计入等级。高等级还会影响语音/文字可读性。</td><td><code>GagLight</code> / <code>GagNormal</code> / <code>GagHeavy</code> / <code>GagTotal</code></td></tr>
+            <tr><td>口部</td><td>不控制 / 张嘴 / 闭嘴 / 伸舌（Ahegao）</td><td>控制嘴部表情；「伸舌」写入 BC 原生的 <code>Ahegao</code> 表情。</td><td><code>Mouth</code> 表情</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <strong class="label">闭眼不等于失明</strong>
+        <p>失明只由「失明」等级决定。即使只选「闭眼」，BC 原版也会把角色当作闭着眼；SCA 的闭眼只改绘制画布，不会让等级凭空增加。因此「失明：无 + 眼睛：闭眼」只闭眼、不变暗，也不会触发失明的隐藏/限制效果；需要失明时请选择轻、中或重。</p>
+      </div>
+
+      <h3 id="restraint-examples">常用方案示例</h3>
+      <div class="grid-3">
+        <div class="card plain">
+          <h4>轻松背手 · 站立/跪姿</h4>
+          <p>手部：<strong>轻松背手</strong>。腿部：<strong>站立 + 跪姿</strong>。其余留空，效果全部无。启用后双手只能背在后面，可以站或跪。</p>
+        </div>
+        <div class="card plain">
+          <h4>轻松背手 · 跪姿 + 闭眼</h4>
+          <p>手部：<strong>轻松背手</strong>；腿部：<strong>跪姿</strong>；眼睛：<strong>闭眼</strong>；混淆：<strong>中</strong>。只保留一个允许姿势等价于强制跪下。</p>
+        </div>
+        <div class="card plain">
+          <h4>四肢背缚 + 强效果</h4>
+          <p>全身：<strong>四肢背缚</strong>；失明：<strong>重</strong>；混淆：<strong>极重</strong>；眼睛：<strong>闭眼</strong>。效果全开时建议先在单人房间测试。</p>
+        </div>
+      </div>
+
+      <h3 id="restraint-limits">生效方式与边界</h3>
+      <ul>
+        <li>启用、保存当前方案、切换方案或导入带启用项的配置后，会立即应用：先按允许范围调整当前姿势，再同步眼口表情并刷新角色；房间内同时同步姿势更新。</li>
+        <li>姿势限制写入 BC 原生 <code>AllowActivePose</code>，失明/混淆写入原生 <code>Effect</code>；BC 的姿势菜单、角色刷新、失明显示与语音混淆按原版规则工作，SCA 只补齐自定义贴图在任意装备分组下的混淆统计与眼口绘制。</li>
+        <li>方案和效果是客户端道具属性，不是真实的锁：不提供挣扎/解锁小游戏、强制锁或专属对话按钮。需要真实拘束时请继续使用原版拘束道具；只隐藏身体或服装请用<a href="#hide">隐藏设置</a>。</li>
+        <li>上锁且没有解锁权限时，不能通过列表按钮启用、编辑或删除方案；需要先解锁。</li>
+        <li>画面与动作的对应关系由图层「动作独立配置」决定。如果启用后角色姿势变了但贴图位置或表情不对，请到<a href="#pose">动作独立配置</a>为对应姿势补参数，而不是改方案姿势。</li>
+      </ul>
+
+      <div class="callout info">
+        <strong class="label">与网络同步的关系</strong>
+        <p>方案和启用状态保存在自己佩戴的道具里，会随外观同步。其他安装了 SCA 的玩家能读到同一方案，你被限制后的姿势、眼口表情与说话混淆会在房间里体现；失明是角色自己的视觉与感知效果，不会让旁观者变黑。没有安装 SCA 的客户端无法识别这个道具，也无法显示它。切换方案后如果别人没立即看到，点一次贴图管理右上角「确认并退出」或重新打开道具即可。</p>
+      </div>
+    </section>
+
+    <!-- 08 -->
     <section class="doc-section" id="hide">
-      <div class="sec-head"><span class="sec-num">07</span><h2 id="hide-title">隐藏设置</h2></div>
+      <div class="sec-head"><span class="sec-num">08</span><h2 id="hide-title">隐藏设置</h2></div>
       <p class="lead">贴图被身体或衣服挡住时，用隐藏设置移除原部位。共 8 个分类，支持逐组覆盖，并且默认开启「贴图异常保护」。</p>
 
       <figure class="shot">
@@ -1048,9 +1152,9 @@
       </div>
     </section>
 
-    <!-- 08 -->
+    <!-- 09 -->
     <section class="doc-section" id="security">
-      <div class="sec-head"><span class="sec-num">08</span><h2 id="security-title">安全与动图</h2></div>
+      <div class="sec-head"><span class="sec-num">09</span><h2 id="security-title">安全与动图</h2></div>
       <p class="lead">贴图从外部图床加载，因此插件提供域名白名单、不可信提示、玩家屏蔽，以及动图性能开关。全部入口在「游戏扩展设置 → 自定义道具设置」。</p>
 
       <figure class="shot">
@@ -1072,7 +1176,7 @@
           <thead><tr><th>分区</th><th>内容</th><th>说明</th></tr></thead>
           <tbody>
             <tr><td>主控制</td><td>总开关</td><td>关闭后插件停止工作，也会拒绝他人新增/修改你的贴图。</td></tr>
-            <tr><td>显示管理</td><td>加载贴图、贴图刷新悬浮球、加载模式设置、域名白名单管理、屏蔽玩家管理</td><td>控制「加不加载、信任谁、屏蔽谁、悬浮球显不显示」。</td></tr>
+            <tr><td>显示管理</td><td>加载贴图、贴图刷新悬浮球、贴图加载范围、加载模式设置、域名白名单管理、屏蔽玩家管理</td><td>控制「加载哪些人的贴图、信任谁、屏蔽谁、悬浮球显不显示」。</td></tr>
             <tr><td>贴贴设置</td><td>贴贴悬停光圈、光圈样式、点击贴贴角色身体、高亮显示全局应用</td><td>控制房间贴贴的高亮与点选。</td></tr>
             <tr><td>图片控制</td><td>不可信域名提示、启用动态图片、动图帧率、同步游戏帧率、贴图并发下载数、背景移除容差/羽化、图片限制、贴图加载代理</td><td>控制显示行为与性能上限。</td></tr>
             <tr><td>缓存管理</td><td>导出备份、导入备份</td><td>备份保存在浏览器 IndexedDB；顶部进度条显示当前自定义贴图道具数量。冲突槽位保留当前资料。</td></tr>
@@ -1105,6 +1209,23 @@
         <strong class="label">始终允许的域名</strong>
         <p>插件自身的镜像域名（Cloudflare Pages、Netlify、GitHub Pages）与当前加载入口域名始终允许，不受白名单清空影响；否则登录标识、警告图等内置资源会一起挂掉。</p>
       </div>
+
+      <h3 id="security-load-scope">贴图加载范围（按关系层级）</h3>
+      <p>设置 → 显示管理 →「贴图加载范围」决定哪些玩家的自定义贴图会进入本机下载队列，默认是「全部」。共七档，每一档都包含前面所有关系：</p>
+      <div class="pill-row">
+        <span class="pill">无</span>
+        <span class="pill">自己</span>
+        <span class="pill">主人</span>
+        <span class="pill">恋人</span>
+        <span class="pill">白名单</span>
+        <span class="pill">好友</span>
+        <span class="pill">全部</span>
+      </div>
+      <ul>
+        <li><strong>无</strong>不加载任何玩家贴图；<strong>自己</strong>只加载自己；<strong>主人</strong>再包含双向拥有关系；<strong>恋人</strong>再包含双向恋人关系。</li>
+        <li><strong>白名单</strong>在以上基础上额外包含白名单玩家；<strong>好友</strong>再包含游戏好友；<strong>全部</strong>不按关系过滤。</li>
+        <li>范围外玩家的贴图不会进入下载队列；悬浮球中会标记为「范围外未加载」，无法单张或批量重试。该设置只控制加载哪些玩家，不替代域名白名单与信任设置。</li>
+      </ul>
 
       <h3 id="security-untrusted">不可信域名提示与屏蔽玩家</h3>
       <ul>
@@ -1168,9 +1289,9 @@
       </div>
     </section>
 
-    <!-- 09 -->
+    <!-- 10 -->
     <section class="doc-section" id="io">
-      <div class="sec-head"><span class="sec-num">09</span><h2 id="io-title">导入导出与备份</h2></div>
+      <div class="sec-head"><span class="sec-num">10</span><h2 id="io-title">导入导出与备份</h2></div>
       <p class="lead">配置可以复制成 JSON，在角色之间分享、备份，或从旧版本迁移。列表页底部三个按钮，分别对应导出、覆盖导入、追加导入。</p>
 
       <figure class="shot">
@@ -1190,15 +1311,15 @@
         <table>
           <thead><tr><th>按钮</th><th>行为</th><th>注意</th></tr></thead>
           <tbody>
-            <tr><td>导出配置</td><td>把当前图层、优先级、隐藏分类、异常保护、逐组覆盖复制为 JSON</td><td>剪贴板不可用时自动下载文件，界面会提示。</td></tr>
-            <tr><td>覆盖导入</td><td>用剪贴板 JSON 替换全部图层与隐藏开关</td><td>适合完整恢复或换一套外观。</td></tr>
-            <tr><td>追加导入</td><td>先填空槽，再追加到末尾；优先级按实际槽位重映射</td><td>超过 18 层会整体中止，不会只写一部分；已达上限时直接报错。</td></tr>
+            <tr><td>导出配置</td><td>把当前图层、优先级、动作限制方案、隐藏分类、异常保护、逐组覆盖复制为 JSON</td><td>剪贴板不可用时自动下载文件，界面会提示。</td></tr>
+            <tr><td>覆盖导入</td><td>用剪贴板 JSON 替换全部图层、动作限制方案与隐藏开关</td><td>适合完整恢复或换一套外观。</td></tr>
+            <tr><td>追加导入</td><td>先填空槽，再追加到末尾；优先级按实际槽位重映射，动作限制方案合并在当前方案之后</td><td>超过 18 层会整体中止，不会只写一部分；动作限制方案合并后最多保留 12 套。</td></tr>
           </tbody>
         </table>
       </div>
 
       <h3 id="io-json">JSON 里有什么</h3>
-      <p>当前格式版本为 <code>v8</code>。核心字段：<code>TextureURL</code>、<code>OffsetX/Y</code>、<code>ScaleX/Y</code>、<code>Rotation</code>、<code>Opacity</code>、<code>MirrorH/V</code>、<code>Visible</code>、<code>RemoveBackground</code>、<code>ActionSettings</code>、<code>overridePriority</code>、<code>hide*</code>、<code>hideOnlyWhenReady</code>、<code>hideOverrides</code>。旧版 <code>PoseSettings</code> / <code>StateSettings</code> 会自动迁入 <code>ActionSettings</code>。</p>
+      <p>当前格式版本为 <code>v8</code>。核心字段：<code>TextureURL</code>、<code>OffsetX/Y</code>、<code>ScaleX/Y</code>、<code>Rotation</code>、<code>Opacity</code>、<code>MirrorH/V</code>、<code>Visible</code>、<code>RemoveBackground</code>、<code>ActionSettings</code>、<code>overridePriority</code>、<code>restraintStates</code>、<code>activeRestraintState</code>、<code>hide*</code>、<code>hideOnlyWhenReady</code>、<code>hideOverrides</code>。其中 <code>restraintStates</code> 是动作限制方案数组，每项包含 <code>{ id, name, allowPose, blindLevel, eyeExpression, gagLevel, mouthExpression }</code>（姿势白名单裁剪、最多 12 项）；<code>activeRestraintState</code> 为空字符串表示未启用。旧版 <code>PoseSettings</code> / <code>StateSettings</code> 会自动迁入 <code>ActionSettings</code>。</p>
       <div class="callout tip">
         <strong class="label">版本兼容</strong>
         <p>导入旧配置时缺失字段自动用默认值；旧版 <code>hideBody=true</code> 会迁移成「头部 + 上半身 + 下半身」全部开启。追加导入不修改隐藏开关。</p>
@@ -1209,9 +1330,9 @@
       <p class="small">备份导入遇到冲突槽位时会保留当前资料并提示，不会静默覆盖。</p>
     </section>
 
-    <!-- 10 -->
+    <!-- 11 -->
     <section class="doc-section" id="refresh">
-      <div class="sec-head"><span class="sec-num">10</span><h2 id="refresh-title">贴图刷新悬浮球</h2></div>
+      <div class="sec-head"><span class="sec-num">11</span><h2 id="refresh-title">贴图刷新悬浮球</h2></div>
       <p class="lead">图床临时故障、请求超时或跨域失败时，图片缓存不会自己重试。聊天室右侧的悬浮球提供一个手动入口，能看清每张图卡在哪一步。</p>
 
       <figure class="shot">
@@ -1246,6 +1367,7 @@
             <tr><td>已屏蔽</td><td>玩家在屏蔽名单里</td><td>不可以</td></tr>
             <tr><td>域名未信任</td><td>网址不在白名单内</td><td>不可以，先信任域名</td></tr>
             <tr><td>加载已关闭</td><td>插件总开关或贴图加载关闭</td><td>不可以</td></tr>
+            <tr><td>范围外未加载</td><td>玩家不在「贴图加载范围」内</td><td>不可以，先放宽加载范围</td></tr>
           </tbody>
         </table>
       </div>
@@ -1258,9 +1380,9 @@
       </div>
     </section>
 
-    <!-- 11 -->
+    <!-- 12 -->
     <section class="doc-section" id="tietie">
-      <div class="sec-head"><span class="sec-num">11</span><h2 id="tietie-title">自定义贴贴</h2></div>
+      <div class="sec-head"><span class="sec-num">12</span><h2 id="tietie-title">自定义贴贴</h2></div>
       <p class="lead">「自定义贴贴」是独立的多人组队道具，不加载图片。它把同一房间最多 20 名玩家排成一组，共享位置、缩放和前后顺序，适合合影和摆造型。</p>
 
       <figure class="shot">
@@ -1398,9 +1520,9 @@
       </div>
     </section>
 
-    <!-- 12 -->
+    <!-- 13 -->
     <section class="doc-section" id="faq">
-      <div class="sec-head"><span class="sec-num">12</span><h2 id="faq-title">常见问题</h2></div>
+      <div class="sec-head"><span class="sec-num">13</span><h2 id="faq-title">常见问题</h2></div>
       <p class="lead">按「症状 → 先查什么 → 怎么修」的顺序排查。</p>
 
       <div class="table-wrap">
@@ -1467,6 +1589,21 @@
               <td>容差过高，或背景与主体颜色接近</td>
               <td>降低容差/羽化；复杂图改用外部抠图工具处理，上传透明 PNG。</td>
             </tr>
+            <tr>
+              <td>启用动作限制后姿势或效果没反应</td>
+              <td>只保存了方案但没有点「启用」；上锁且无解锁权限；方案里没勾相应姿势或眼口选项；对方客户端没装 SCA</td>
+              <td>保存 ≠ 启用，回方案列表点左侧「启用」；解锁后再改；重新打开道具让当前启用方案应用；让对方装 SCA 并同步外观。</td>
+            </tr>
+            <tr>
+              <td>选了闭眼但角色还睁着 / 选失明没变暗</td>
+              <td>方案没有启用；方案里对应选项实际是「不控制」或「失明：无」；在 Appearance 等不显示失明效果的界面查看；闭眼更容易受自定义眼部素材影响</td>
+              <td>回到方案列表确认「当前启用」，进编辑页确认选项后保存；失明请到聊天室验证；闭眼使用游戏眨眼画布，必要时换回默认眼部素材对比。</td>
+            </tr>
+            <tr>
+              <td>动作限制方案里的自动名字没更新</td>
+              <td>曾经手动改过名字；或编辑后只点了取消</td>
+              <td>自动命名只在未手动改名时跟随姿势/效果重算。清空名称后再保存即可恢复自动命名。</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -1477,7 +1614,7 @@
       <div class="grid-2">
         <div class="card plain">
           <h4>保存链路</h4>
-          <p>编辑图层 → 右上勾号（写本地）→ 列表页右上勾号（同步服务器）。隐藏详细调整和贴贴编辑则用自己的「确认并同步 / 确认并返回」。</p>
+          <p>编辑图层 → 右上勾号（写本地）→ 列表页右上勾号（同步服务器）。隐藏详细调整和贴贴编辑则用自己的「确认并同步 / 确认并返回」；动作限制的启用、切换和保存方案会立即写回并同步。</p>
         </div>
         <div class="card plain">
           <h4>优先级与槽位</h4>
