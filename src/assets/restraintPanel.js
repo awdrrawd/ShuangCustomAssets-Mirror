@@ -7,6 +7,7 @@
  */
 
 import { t, L } from "../i18n/index.js";
+import { Logger } from "@lib/utils.js";
 import { POSE_CATEGORIES, POSE_LABELS, RESTRAINT_MAX_STATES } from "./constants.js";
 import { state, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
@@ -73,7 +74,7 @@ function touchProperty(item) {
 
 function getStates(item) {
     const { item: target } = resolveRestraintItem(item);
-    return sanitizeRestraintStates(target?.Property?.RestraintStates);
+    return withDisplayNames(sanitizeRestraintStates(target?.Property?.RestraintStates));
 }
 
 function poseLabel(poseName) {
@@ -92,6 +93,96 @@ function levelLabel(level) {
         case 3: return t("restraint.level_heavy");
         case 4: return t("restraint.level_extreme");
         default: return t("restraint.level_none");
+    }
+}
+
+// 旧版本的默认名（「捆法 1」「Tie 1」等）太生硬；读取时视为未命名，按内容自动起名
+const LEGACY_DEFAULT_NAME_RE = /^(?:捆法|Tie|Mode|Bindung|Lien|Связывание|Зв'язування)\s*\d+$/i;
+
+function isLegacyDefaultName(name) {
+    return LEGACY_DEFAULT_NAME_RE.test(String(name || "").trim());
+}
+
+/**
+ * 根据允许姿势 / 效果生成一个可读的默认名称，例如「轻松背手 · 站立/跪姿」。
+ * 重名时追加序号；玩家自己填写名称时不会调用。
+ */
+function autoStateName(restraintState, takenNames = []) {
+    const allowed = Array.isArray(restraintState?.allowPose) ? restraintState.allowPose : [];
+    let base = "";
+    const full = allowed.filter(pose => POSE_CATEGORIES.BodyFull.poses.includes(pose));
+    if (full.length > 0) {
+        base = poseLabel(full[0]);
+    } else {
+        const parts = [];
+        const upper = allowed.filter(pose => POSE_CATEGORIES.BodyUpper.poses.includes(pose));
+        if (upper.length > 0) {
+            parts.push(upper.length === 1 ? poseLabel(upper[0]) : categoryLabel(POSE_CATEGORIES.BodyUpper));
+        }
+        const lower = allowed.filter(pose => POSE_CATEGORIES.BodyLower.poses.includes(pose));
+        if (lower.length > 0) {
+            const hasStand = lower.some(pose => pose === "BaseLower" || pose === "LegsClosed" || pose === "Spread");
+            const hasKneel = lower.some(pose => pose === "Kneel" || pose === "KneelingSpread");
+            if (hasStand && hasKneel) parts.push(`${poseLabel("BaseLower")}/${poseLabel("Kneel")}`);
+            else if (hasKneel) parts.push(poseLabel("Kneel"));
+            else parts.push(poseLabel("BaseLower"));
+        }
+        base = parts.join(" · ");
+    }
+    if (!base) {
+        const effectParts = [];
+        if (restraintState?.blindLevel > 0) effectParts.push(`${t("restraint.eye_blind")} · ${levelLabel(restraintState.blindLevel)}`);
+        else if (restraintState?.eyeExpression === "Closed") effectParts.push(eyeExpressionLabel("Closed"));
+        if (restraintState?.gagLevel > 0) effectParts.push(`${t("restraint.mouth_gag")} · ${levelLabel(restraintState.gagLevel)}`);
+        else if (restraintState?.mouthExpression) effectParts.push(mouthExpressionLabel(restraintState.mouthExpression));
+        base = effectParts.join(" · ");
+    }
+    if (!base) base = t("restraint.default_name");
+    const taken = new Set(takenNames.filter(Boolean));
+    let name = base;
+    let suffix = 2;
+    while (taken.has(name) && suffix < 100) name = `${base} ${suffix++}`;
+    return name.slice(0, 40);
+}
+
+/** 未命名或旧默认名的状态按内容补上显示名；列表与保存操作会写回道具 */
+function withDisplayNames(states) {
+    const names = [];
+    return states.map(single => {
+        let name = single.name;
+        if (!name || isLegacyDefaultName(name)) {
+            name = autoStateName(single, names);
+        }
+        names.push(name);
+        return name === single.name ? single : { ...single, name };
+    });
+}
+
+function playerDisplayName() {
+    try {
+        const C = typeof Player !== "undefined" ? Player : null;
+        if (!C) return "?";
+        if (typeof CharacterNickname === "function") {
+            const nickname = CharacterNickname(C);
+            if (nickname) return nickname;
+        }
+        return C.Nickname || C.Name || `#${C.MemberNumber ?? "?"}`;
+    } catch {
+        return "?";
+    }
+}
+
+/** 房间内公开动作播报（与《自定义贴贴》的 announce 一致：Emote + MsgId） */
+function announceRestraint(message) {
+    try {
+        if (typeof CurrentScreen !== "undefined" && CurrentScreen !== "ChatRoom") return;
+        if (typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom()) return;
+        if (typeof ServerSend !== "function") return;
+        const dict = typeof CommonGenerateUniqueID === "function"
+            ? [{ Tag: "MsgId", MsgId: CommonGenerateUniqueID() }] : [];
+        ServerSend("ChatRoomChat", { Type: "Emote", Content: message, Dictionary: dict });
+    } catch (error) {
+        Logger.warn("[ShuangAssets] 动作限制播报失败", error);
     }
 }
 
@@ -171,7 +262,8 @@ function createNewState(item) {
     }
     openEditor(-1, {
         id: nextStateId(states),
-        name: t("restraint.default_name", [states.length + 1]),
+        // 留空：保存时按姿势/效果自动起名，玩家也可以点名称手动改名
+        name: "",
         allowPose: [],
         blindLevel: 0,
         eyeExpression: "",
@@ -190,39 +282,51 @@ function deleteState(item, index) {
     const states = getStates(target);
     const removed = states[index];
     if (!removed) return;
+    const wasActive = property.ActiveRestraintState === removed.id;
     states.splice(index, 1);
     property.RestraintStates = states;
     const active = normalizeRestraintProperty(property);
     syncAndRefresh(target, active, false);
     showStatus(t("restraint.deleted"), "#4CAF50");
+    if (wasActive) announceRestraint(t("restraint.announce_disabled", [playerDisplayName()]));
 }
 
 function activateState(item, id) {
     const { item: target } = resolveRestraintItem(item);
     const property = touchProperty(target);
     const states = getStates(target);
+    const previousActive = states.find(single => single.id === property.ActiveRestraintState) ?? null;
     property.RestraintStates = states;
     property.ActiveRestraintState = id && states.some(single => single.id === id) ? id : "";
     const active = normalizeRestraintProperty(property);
     syncAndRefresh(target, active, Boolean(active));
-    if (active) showStatus(t("restraint.activated", [active.name]), "#4CAF50");
-    else showStatus(t("restraint.deactivated"), "#FFB74D");
+    if (active) {
+        showStatus(t("restraint.activated", [active.name]), "#4CAF50");
+        const who = playerDisplayName();
+        if (previousActive && previousActive.id !== active.id) {
+            announceRestraint(t("restraint.announce_switched", [who, active.name]));
+        } else {
+            announceRestraint(t("restraint.announce_enabled", [who, active.name]));
+        }
+    } else {
+        showStatus(t("restraint.deactivated"), "#FFB74D");
+        if (previousActive) announceRestraint(t("restraint.announce_disabled", [playerDisplayName()]));
+    }
 }
 
 function changeDraftName(item) {
     const draft = state.restraintDraft;
     if (!draft) return;
+    const states = getStates(item);
+    const index = state.restraintEditIndex >= 0 ? state.restraintEditIndex : states.length;
+    const placeholder = autoStateName(draft, states.filter((_, i) => i !== index).map(single => single.name));
     const input = typeof prompt === "function"
-        ? prompt(t("restraint.name_prompt"), draft.name || "")
+        ? prompt(t("restraint.name_prompt"), draft.name || placeholder)
         : null;
     if (input === null) return;
     const trimmed = String(input).trim().slice(0, 40);
-    if (trimmed) {
-        draft.name = trimmed;
-        return;
-    }
-    const index = state.restraintEditIndex >= 0 ? state.restraintEditIndex : getStates(item).length;
-    draft.name = t("restraint.default_name", [index + 1]);
+    // 留空 = 使用「保存时按姿势/效果自动起名」
+    draft.name = trimmed;
 }
 
 function saveEditor(item) {
@@ -233,16 +337,19 @@ function saveEditor(item) {
     }
     const { item: target } = resolveRestraintItem(item);
     const property = touchProperty(target);
-    let states = sanitizeRestraintStates(property.RestraintStates);
+    const states = getStates(target);
     const index = state.restraintEditIndex;
-    const fallbackName = t("restraint.default_name", [(index >= 0 ? index : states.length) + 1]);
-    const source = { ...draft, name: (draft.name || "").trim() || fallbackName };
+    const source = { ...draft, name: (draft.name || "").trim() };
     const cleaned = sanitizeRestraintState(source, index >= 0 ? index : states.length);
     if (!cleaned) {
         state.restraintEditIndex = -1;
         state.restraintDraft = null;
         state.currentView = "restraintList";
         return;
+    }
+    if (!cleaned.name) {
+        const others = states.filter((_, i) => i !== index).map(single => single.name);
+        cleaned.name = autoStateName(cleaned, others);
     }
     if (index >= 0 && index < states.length) {
         cleaned.id = states[index].id;
@@ -508,7 +615,7 @@ export function drawRestraintEditor() {
     DrawText(t("restraint.editor_hint"), 1505, 405, "#fff942", "Black");
     DrawText(t("restraint.name"), EDITOR.nameLabelX, EDITOR.nameLabelY, "White", "Black");
     DrawButton(EDITOR.nameX, EDITOR.nameY, EDITOR.nameW, EDITOR.nameH,
-        draft.name || "", "White", null, t("restraint.name_hint"), false);
+        draft.name || t("restraint.default_name"), "White", null, t("restraint.name_hint"), false);
 
     Object.values(POSE_CATEGORIES).forEach((category, index) => {
         drawEditorCategory(draft, category, index);
@@ -569,5 +676,5 @@ export function handleRestraintEditorClick(item) {
     if (applyOptionClick(draft, EYE_BLIND_ROW, [0, 1, 2, 3], "blindLevel")) return;
     if (applyOptionClick(draft, EYE_STATE_ROW, ["", "Open", "Closed"], "eyeExpression")) return;
     if (applyOptionClick(draft, MOUTH_GAG_ROW, [0, 1, 2, 3, 4], "gagLevel")) return;
-    if (applyOptionClick(draft, MOUTH_STATE_ROW, ["", "Open", "Closed", "Tongue", "Ahegao"], "mouthExpression")) return;
+    if (applyOptionClick(draft, MOUTH_STATE_ROW, ["", "Open", "Closed", "Tongue"], "mouthExpression")) return;
 }

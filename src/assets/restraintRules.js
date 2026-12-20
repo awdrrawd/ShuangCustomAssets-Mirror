@@ -93,7 +93,8 @@ export function sanitizeRestraintState(raw, index = 0) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
 
     const id = cleanText(raw.id, MAX_ID_LENGTH) || `state-${index + 1}`;
-    const name = cleanText(raw.name, MAX_NAME_LENGTH) || `Mode ${index + 1}`;
+    // 空名称由界面按姿势/效果自动生成（见 restraintPanel 的 withDisplayNames），这里保留空值
+    const name = cleanText(raw.name, MAX_NAME_LENGTH);
     const legacySetPose = Array.isArray(raw.setPose) ? raw.setPose : [];
     const allowPose = sanitizeRestraintPoseNames([...(raw.allowPose ?? []), ...legacySetPose]);
 

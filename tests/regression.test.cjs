@@ -2254,7 +2254,7 @@ test('restraint rules sanitize tie states, derive native fields and apply facial
     assert.equal(states[1].gagLevel, 0);
     assert.equal(states[1].mouthExpression, '');
     assert.equal(states[2].id, 'state-3');
-    assert.equal(states[2].name, 'Mode 3');
+    assert.equal(states[2].name, '', 'unnamed states are auto-named by the panel');
 
     const tooMany = Array.from({ length: 20 }, (_, i) => ({ id: `s${i}`, name: `t${i}`, allowPose: [] }));
     assert.equal(rules.sanitizeRestraintStates(tooMany).length, api.constants.RESTRAINT_MAX_STATES);
@@ -2361,9 +2361,9 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     };
 
     api.shared.state.currentView = 'restraintList';
-    click(1180, 860); // 新建捆法
+    click(1180, 860); // 新建方案
     assert.equal(api.shared.state.currentView, 'restraintEdit');
-    assert.equal(api.shared.state.restraintDraft.name, 'Tie 1');
+    assert.equal(api.shared.state.restraintDraft.name, '', 'new states are auto-named on save unless renamed');
 
     click(1410, 448); // 点击名称
     assert.equal(api.shared.state.restraintDraft.name, 'Back hands');
@@ -2406,6 +2406,11 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
         type: 'ChatRoomCharacterPoseUpdate',
         payload: { Pose: ['BackBoxTie', 'BaseLower'] },
     }]);
+    const emoteBroadcasts = () => sentPose
+        .filter(entry => entry.type === 'ChatRoomChat' && entry.payload?.Type === 'Emote')
+        .map(entry => entry.payload.Content);
+    assert.equal(emoteBroadcasts().length, 1);
+    assert.match(emoteBroadcasts()[0], /Back hands/);
 
     click(1087, 472); // 再次点击停用
     assert.equal(item.Property.ActiveRestraintState, '');
@@ -2415,6 +2420,17 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.equal(player.Appearance[1].Property.Expression, null);
     assert.equal(player.Appearance[2].Property.Expression, null);
     assert.equal(player.Appearance[3].Property.Expression, null);
+    assert.equal(emoteBroadcasts().length, 2, 'disabling also broadcasts a room emote');
+    assert.match(emoteBroadcasts()[1], /pose restriction/i);
+
+    // 新建方案不手动改名时，保存会按允许姿势自动起名（不再是「Tie 1」）
+    click(1180, 860); // 新建方案
+    click(1597, 504); // 手臂：Box Tie
+    click(1420, 548); // 腿部：Kneel
+    click(1370, 840); // 保存
+    assert.equal(item.Property.RestraintStates.length, 2);
+    const autoNamed = item.Property.RestraintStates[1];
+    assert.equal(autoNamed.name, 'Box Tie · Kneel');
 });
 
 test('all tutorial pages render the current locale, including after a language switch', () => {
