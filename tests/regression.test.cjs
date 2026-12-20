@@ -2110,16 +2110,14 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
         ChatRoomCharacterExpressionUpdate: () => {},
         SpeechGagLevelLookup: { GagTotal: 8, GagNormal: 4 },
     });
-    player.GetBlindLevel = () => 0; // 模拟被外部包装成 0 的环境
-    player.GameplaySettings = { SensDepChatLog: 'Normal' };
     api.restraintRules.setupRestraintHooks({ hookFunction: (name, _priority, fn) => { hooks[name] = fn; } });
     assert.equal(typeof hooks.CharacterLoadEffect, 'function');
     assert.equal(typeof hooks.PoseRefresh, 'function');
     assert.equal(typeof hooks.CharacterLoadCanvas, 'function');
     assert.equal(typeof hooks.SpeechGetGagLevel, 'function');
     assert.equal(typeof hooks.ActivityExpression, 'function');
-    assert.equal(typeof hooks['Player.GetBlindLevel'], 'function');
     assert.equal(typeof hooks.DrawCharacter, 'function');
+    assert.equal(hooks['Player.GetBlindLevel'], undefined, 'blindness is left to native item Effect, no GetBlindLevel hook');
 
     const item = {
         Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } },
@@ -2147,31 +2145,18 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     let nextCalled = false;
     const loadResult = hooks.CharacterLoadEffect([player], () => {
         nextCalled = true;
-        player.Effect = ['BlindHeavy'];
-        player._BlindLevel = 0;
+        player.Effect = [...item.Property.Effect];
         return 'loaded';
     });
     assert.equal(loadResult, 'loaded');
     assert.equal(nextCalled, true);
-    assert.equal(player._BlindLevel, undefined, 'blind cache is invalidated after load effect');
-    player.Effect = [];
-    const blindHook = hooks['Player.GetBlindLevel'];
-    assert.equal(blindHook.call(player, [false], () => 0), 3, 'blind hook reflects active blindLevel even if original returns 0');
-    // 模拟 BC 原版：闭眼时额外 +2 失明；钩子应在调用原版时临时忽略本插件强制的闭眼
-    const nativeBlind = () => (player.Appearance[1].Property.Expression === 'Closed' ? 2 : 0);
-    player.GameplaySettings.SensDepChatLog = 'SensDepLight';
-    assert.equal(blindHook.call(player, [false], () => 0), 2, 'SensDepLight clamps blind level to 2');
-    player.GameplaySettings.SensDepChatLog = 'Normal';
-    item.Property.RestraintStates[0].blindLevel = 0;
-    assert.equal(blindHook.call(player, [false], () => 0), 0, 'blindLevel 0 does not gain blindness from forced closed eyes');
-    assert.equal(player.Appearance[1].Property.Expression, 'Closed', 'temporarily hidden eye expression is restored');
-    item.Property.RestraintStates[0].blindLevel = 3;
-    assert.equal(blindHook.call(player, [false], nativeBlind), 3, 'native blind result still applies alongside restraint level');
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), ['Kneel', 'KneelingSpread', 'Spread']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindHeavy', 'GagTotal']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
-    assert.equal(player.Appearance[1].Property.Expression, 'Closed');
-    assert.equal(player.Appearance[2].Property.Expression, 'Closed');
+    assert.deepEqual(JSON.parse(JSON.stringify(player.Effect)), ['BlindHeavy', 'GagTotal']);
+    // 闭眼控制不写入 Closed 表情，避免 BC 把双眼 Closed 额外算成 2 级失明；视觉由眨眼画布实现
+    assert.equal(player.Appearance[1].Property.Expression, null);
+    assert.equal(player.Appearance[2].Property.Expression, null);
     assert.equal(player.Appearance[3].Property.Expression, 'TonguePinch');
 
     // 闭眼时绘制使用 CanvasBlink，确保所有眼部素材都能显示闭眼
@@ -2210,14 +2195,14 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(player.PoseMapping.BodyLower, 'Kneel');
 
     // 停用后下一次刷新会清除原生字段并恢复原表情
-    // 兴奋度表情把闭眼清成 null 后，捆法表情会被恢复
+    // 兴奋度表情改写眼睛后，捆法要求的睁眼（null）会被重新写回
     hooks.ActivityExpression([player, 50], () => {
-        player.Appearance[1].Property.Expression = null;
-        player.Appearance[2].Property.Expression = null;
+        player.Appearance[1].Property.Expression = 'Dazed';
+        player.Appearance[2].Property.Expression = 'Dazed';
         return 'activity';
     });
-    assert.equal(player.Appearance[1].Property.Expression, 'Closed');
-    assert.equal(player.Appearance[2].Property.Expression, 'Closed');
+    assert.equal(player.Appearance[1].Property.Expression, null);
+    assert.equal(player.Appearance[2].Property.Expression, null);
 
     item.Property.ActiveRestraintState = '';
     let usedAfterStop = null;
@@ -2229,25 +2214,6 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(player.Appearance[1].Property.Expression, null);
     assert.equal(player.Appearance[2].Property.Expression, null);
     assert.equal(player.Appearance[3].Property.Expression, null);
-});
-
-test('restraint blind hook reattaches ModSDK router after Player is recreated', () => {
-    const hooks = {};
-    const fakeRouter = function () { return 0; };
-    const patching = new Map([['Player.GetBlindLevel', { sdkEntrypoint: fakeRouter }]]);
-    const { api, context, player } = session({
-        bcModSdk: { getPatchingInfo: () => patching },
-    });
-    player.GetBlindLevel = () => 0;
-    const priorities = {};
-    api.restraintRules.setupRestraintHooks({ hookFunction: (name, priority, fn) => { hooks[name] = fn; priorities[name] = priority; } });
-    assert.equal(player.GetBlindLevel, fakeRouter, 'router is attached to the initial player');
-    assert.ok(priorities['Player.GetBlindLevel'] >= 1000, 'blind hook runs outermost so other hooks cannot mask its result');
-
-    const nextPlayer = { MemberNumber: 42, Appearance: [], IsPlayer: () => true, GetBlindLevel() { return 0; } };
-    context.Player = nextPlayer;
-    hooks.CharacterLoadEffect([nextPlayer], () => {});
-    assert.equal(nextPlayer.GetBlindLevel, fakeRouter, 'router is reattached after Player is recreated');
 });
 
 test('restraint rules sanitize tie states, derive native fields and apply facial effects', () => {
@@ -2331,8 +2297,8 @@ test('restraint rules sanitize tie states, derive native fields and apply facial
     const mouth = { Asset: { Group: { Name: 'Mouth' } }, Property: { Expression: 'Smile' } };
     const character = { Appearance: [eyes, eyes2, mouth] };
     rules.applyRestraintFacialEffects(character, { eyeExpression: 'Closed', mouthExpression: 'Tongue' });
-    assert.equal(eyes.Property.Expression, 'Closed');
-    assert.equal(eyes2.Property.Expression, 'Closed');
+    assert.equal(eyes.Property.Expression, null, 'closed eye control uses blink canvas instead of Closed expression');
+    assert.equal(eyes2.Property.Expression, null);
     assert.equal(mouth.Property.Expression, 'TonguePinch');
     rules.applyRestraintFacialEffects(character, { eyeExpression: '', mouthExpression: 'Open' });
     assert.equal(eyes.Property.Expression, 'Dazed', 'removed eye control restores original expression');
@@ -2424,8 +2390,8 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.deepEqual(JSON.parse(JSON.stringify(liveItem.Property.Effect)), ['BlindNormal', 'GagHeavy']);
     assert.equal(liveItem.Property.AllowActivePose.includes('BaseLower'), true);
     assert.deepEqual(JSON.parse(JSON.stringify(player.ActivePoseMapping)), { BodyUpper: 'BackBoxTie', BodyLower: 'BaseLower' });
-    assert.equal(player.Appearance[1].Property.Expression, 'Closed');
-    assert.equal(player.Appearance[2].Property.Expression, 'Closed');
+    assert.equal(player.Appearance[1].Property.Expression, null);
+    assert.equal(player.Appearance[2].Property.Expression, null);
     assert.equal(player.Appearance[3].Property.Expression, 'TonguePinch');
     const poseUpdates = sentPose.filter(entry => entry.type === 'ChatRoomCharacterPoseUpdate');
     assert.deepEqual(JSON.parse(JSON.stringify(poseUpdates)), [{

@@ -289,7 +289,10 @@ function setFacialExpression(C, groupName, expression) {
 
 function facialTargets(state) {
     const eye = state?.eyeExpression;
-    const targetEyes = eye === "Closed" ? "Closed" : eye === "Open" ? null : undefined;
+    // 闭眼不写入 Eyes/Eyes2 的 Closed 表情：BC 原版会把「双眼 Closed」额外计入失明等级，
+    // 导致「失明：无 + 闭眼」也变盲。闭眼视觉由 DrawCharacter 临时使用 CanvasBlink 实现，
+    // 这样失明等级完全只由道具的原生 Effect（BlindLight/Normal/Heavy）决定。
+    const targetEyes = eye === "Closed" || eye === "Open" ? null : undefined;
     const mouth = state?.mouthExpression;
     const targetMouth = mouth === "Open" ? "Open"
         : mouth === "Closed" ? null
@@ -415,20 +418,6 @@ function facialStateFromActive(activeStates) {
     return activeStates.length > 0 ? facial : null;
 }
 
-function restraintBlindLevel(C, eyesOnly = false) {
-    // 失明等级只由捆法的 blindLevel 决定（0 无 / 1 轻 / 2 中 / 3 重），
-    // 不叠加眼睛闭合带来的额外失明，避免选了「无」仍然变盲。
-    if (eyesOnly) return 0;
-    let level = 0;
-    for (const item of C.Appearance) {
-        if (item?.Asset?.Name !== ASSET_NAME) continue;
-        const active = activeStateOfItem(item);
-        if (active && active.blindLevel > level) level = active.blindLevel;
-    }
-    const cap = C.IsPlayer?.() && C.GameplaySettings?.SensDepChatLog === "SensDepLight" ? 2 : 3;
-    return Math.min(level, cap);
-}
-
 function forcedEyeClosed(C) {
     if (!C || !Array.isArray(C.Appearance)) return false;
     for (const item of C.Appearance) {
@@ -452,9 +441,6 @@ const debugState = {
     loadTicks: 0,
     canvasTicks: 0,
     activityTicks: 0,
-    blindHookTicks: 0,
-    blindBase: null,
-    blindOwn: null,
     eyeAsset: "",
     effect: [],
     blind: null,
@@ -591,98 +577,13 @@ export function setupRestraintHooks(HookManager) {
             console.warn(`[ShuangAssets] 注册动作限制钩子 ${name} 失败`, error);
         }
     };
-    // 通过 ModSDK 钩住 Player.GetBlindLevel（不要直接覆盖方法，BCX 会检测为未知修改）：
-    // 外部实现返回 0 时仍保证反映当前捆法的失明等级，其余失明表现（变暗、隐藏其他角色、
-    // 感知范围、检查限制等）全部交给 BC 原版根据 GetBlindLevel 的返回值自行处理。
-    // Player 在登录时会被 CharacterCreatePlayer 重建，且 bcModSdk 对 "Player.GetBlindLevel"
-    // 这类对象路径只缓存首次解析到的 Player；若缓存的旧 Player 已不是当前对象，需要把同一个
-    // ModSDK 路由函数重新指到新 Player 上，否则钩子会一直留在旧对象上不生效。
-    let blindHookRegistered = false;
-    const blindHookHandler = function (args, next) {
-        debugState.blindHookTicks++;
-        const C = this && typeof this === "object" && Array.isArray(this.Appearance)
-            ? this : (typeof Player !== "undefined" ? Player : null);
-        let base = 0;
-        try {
-            // 失明等级独立于「眼睛闭眼」开关：若闭眼是本插件捆法强制的，
-            // 调用 BC 原版计算时临时忽略闭眼表情，避免原版把闭眼额外算成失明 2 级；
-            // 其余效果（失明 Effect、其他道具、工艺、SensDep 上限）完全交给原版。
-            const hideForcedClosed = C && !Boolean(args?.[0]) && forcedEyeClosed(C);
-            if (hideForcedClosed) {
-                const eyes = findAppearanceItem(C, "Eyes");
-                const eyes2 = findAppearanceItem(C, "Eyes2");
-                const restore = [];
-                for (const entry of [eyes, eyes2]) {
-                    if (entry?.Property?.Expression !== "Closed") continue;
-                    restore.push([entry.Property, entry.Property.Expression]);
-                    entry.Property.Expression = null;
-                }
-                try {
-                    base = Number(next(args)) || 0;
-                } finally {
-                    for (const [property, expression] of restore) property.Expression = expression;
-                }
-            } else {
-                base = Number(next(args)) || 0;
-            }
-        } catch { base = 0; }
-        let own = 0;
-        try {
-            if (C) own = restraintBlindLevel(C, Boolean(args?.[0]));
-        } catch { own = 0; }
-        debugState.blindBase = base;
-        debugState.blindOwn = own;
-        return Math.max(base, own);
-    };
-    const installPlayerBlindHook = () => {
-        try {
-            const C = typeof Player !== "undefined" ? Player : null;
-            if (!C || typeof C !== "object") return;
-            if (!blindHookRegistered) {
-                if (typeof C.GetBlindLevel !== "function") return;
-                // 尽早通过 ModSDK 解析并缓存路径：不依赖登录时机；登录重建 Player 后
-                // 下面会用同一个 SDK 路由函数重挂到新 Player 上。
-                // 使用最高优先级，位于其他 mod 钩子外层：如果其他 mod 包装后不转发返回值，
-                // 仍能保证本插件按捆法算出的失明等级生效。
-                HookManager.hookFunction("Player.GetBlindLevel", 1000000, blindHookHandler);
-                blindHookRegistered = true;
-            }
-            const patchingInfo = globalThis.bcModSdk && typeof globalThis.bcModSdk.getPatchingInfo === "function"
-                ? globalThis.bcModSdk.getPatchingInfo() : null;
-            const entry = patchingInfo && typeof patchingInfo.get === "function"
-                ? patchingInfo.get("Player.GetBlindLevel") : null;
-            const router = entry && entry.sdkEntrypoint;
-            if (typeof router === "function" && C.GetBlindLevel !== router) {
-                try { C.GetBlindLevel = router; } catch { /* 无法重挂时等待下一次登录/新建角色再挂 */ }
-            }
-        } catch (error) {
-            console.warn("[ShuangAssets] 注册 Player.GetBlindLevel 钩子失败", error);
-        }
-    };
-    installPlayerBlindHook();
-    if (typeof HookManager.afterPlayerLogin === "function") {
-        try { HookManager.afterPlayerLogin(installPlayerBlindHook); } catch { /* ignore */ }
-    }
-    // 重新登录/创建角色会重建 Player 对象，重建后再挂一次
-    safeWrap("CharacterCreatePlayer", 0, (args, next) => {
-        const result = next(args);
-        try { setTimeout(installPlayerBlindHook, 0); } catch { /* ignore */ }
-        return result;
-    });
+    // 失明/混淆不自己算等级：只把当前捆法映射成 BC 原生 Property.Effect
+    // （BlindLight/BlindNormal/BlindHeavy、GagLight/GagNormal/GagHeavy/GagTotal），
+    // 由原版 CharacterGetEffects / GetBlindLevel / CharacterGetDarkFactor 生效。
     safeWrap("CharacterLoadEffect", 0, (args, next) => {
         debugState.loadTicks++;
-        try { installPlayerBlindHook(); } catch { /* ignore */ }
         try { ensureRestraintOnCharacter(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制效果应用失败", error); }
-        const result = next(args);
-        try {
-            // 若有捆绑失明效果，清掉盲度缓存，避免旧缓存让失明一直为 0
-            const C = args[0];
-            if (C && C.IsPlayer?.() && Array.isArray(C.Effect)
-                && C.Effect.some(effect => effect === "BlindLight" || effect === "BlindNormal" || effect === "BlindHeavy")) {
-                C._BlindLevel = undefined;
-            }
-        } catch { /* ignore */ }
-        return result;
+        return next(args);
     });
     // 眼睛表情纹理在部分眼部素材上画不出闭眼，捆法要求闭眼时改用 BC 自然眨眼用的 CanvasBlink。
     safeWrap("DrawCharacter", 0, (args, next) => {
@@ -712,7 +613,6 @@ export function setupRestraintHooks(HookManager) {
     // 画布重建前再同步一次眼口表情，避免画布和效果列表不同步
     safeWrap("CharacterLoadCanvas", 0, (args, next) => {
         debugState.canvasTicks++;
-        try { installPlayerBlindHook(); } catch { /* ignore */ }
         try { ensureRestraintOnCharacter(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制画布同步失败", error); }
         try {
             return next(args);

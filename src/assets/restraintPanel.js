@@ -315,13 +315,18 @@ function restraintDiagnosticText() {
         const eyeAsset = eyeEntry?.Asset?.Name ?? debug.eyeAsset ?? "?";
         const blind = typeof C.GetBlindLevel === "function" ? C.GetBlindLevel() : "?";
         const cachedBlind = C._BlindLevel == null ? "空" : C._BlindLevel;
-        const blindHook = (debug.blindHookTicks ?? 0) > 0 ? "通" : "断";
-        const blindCalc = debug.blindBase == null ? "-" : `${debug.blindBase}/${debug.blindOwn ?? "-"}`;
+        let externalHook = "";
+        try {
+            const info = globalThis.bcModSdk && typeof globalThis.bcModSdk.getPatchingInfo === "function"
+                ? globalThis.bcModSdk.getPatchingInfo().get("Player.GetBlindLevel") : null;
+            const mods = info && Array.isArray(info.hookedByMods) ? info.hookedByMods : [];
+            if (mods.length > 0) externalHook = ` 外部钩子:${mods.join(",")}`;
+        } catch { /* 诊断失败忽略 */ }
         const effects = Array.isArray(C.Effect) && C.Effect.length > 0 ? C.Effect.join(",") : "-";
         const pose = Array.isArray(C.ActivePose) ? C.ActivePose.join("+") : "";
         const screen = typeof CurrentScreen !== "undefined" ? CurrentScreen : "?";
         const errorText = debug.lastError ? ` 错:${debug.lastError}` : "";
-        return `[诊断] 屏:${screen} 效果:${effects} 失明:${blind}/缓${cachedBlind}/钩:${blindHook}(${blindCalc}) 眼:${getExpression("Eyes")}/${getExpression("Eyes2")}(${eyeAsset}) 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}${errorText}`;
+        return `[诊断] 屏:${screen} 效果:${effects} 失明:${blind}/缓${cachedBlind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")}(${eyeAsset}) 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}${externalHook}${errorText}`;
     } catch {
         return "";
     }
