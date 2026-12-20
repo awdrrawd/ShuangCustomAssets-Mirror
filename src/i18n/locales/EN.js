@@ -521,6 +521,7 @@ export default {
     "restraint.deleted": "Restraint deleted",
     "restraint.activated": "Restraint enabled: {0}",
     "restraint.deactivated": "Pose restriction lifted",
+    "restraint.play_script_disabled": "Released",
     "restraint.announce_enabled": "{0} enabled pose restriction \"{1}\"",
     "restraint.announce_disabled": "{0} removed their pose restriction",
     "restraint.announce_switched": "{0} switched pose restriction to \"{1}\"",

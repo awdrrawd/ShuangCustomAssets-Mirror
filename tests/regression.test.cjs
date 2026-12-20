@@ -21,7 +21,8 @@ before(async () => {
         downloadQueue: 'lib/downloadQueue',
         serverSync: 'assets/serverSync', actionKeys: 'assets/actionKeys',
         restraintRules: 'assets/restraintRules',
-        restraintPanel: 'assets/restraintPanel'
+        restraintPanel: 'assets/restraintPanel',
+        playScriptBridge: 'assets/playScriptBridge'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -2443,6 +2444,245 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     click(1177, 548); // 腿部：Standing
     click(1370, 840); // 保存
     assert.equal(item.Property.RestraintStates[1].name, 'Box Tie · Standing/Kneel');
+});
+
+test('playScript bridge reports local restraint mode transitions through PlayScript.ItemEvent', () => {
+    let mouse = { x: 0, y: 0 };
+    const events = [];
+    const { api, context, player } = session({
+        MouseIn: (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h,
+        prompt: () => 'Old renamed',
+        confirm: () => true,
+        ServerSend: () => {},
+        ServerPlayerIsInChatRoom: () => true,
+        PlayScript: {
+            ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
+        },
+    });
+    player.Nickname = 'B';
+    player.ActivePose = [];
+    player.ActivePoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+    const liveItem = {
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Craft: { Name: 'Test Craft', MemberNumber: 7 },
+        Property: {
+            Textures: [],
+            RestraintStates: [
+                { id: 'r1', name: 'Old', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+                { id: 'r2', name: 'Second', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+            ],
+            ActiveRestraintState: '',
+            SetPose: [],
+            AllowActivePose: [],
+            Effect: [],
+        },
+    };
+    player.Appearance = [liveItem];
+    context.DialogFocusItem = liveItem;
+    api.shared.state.currentView = 'restraintList';
+    const plain = value => JSON.parse(JSON.stringify(value));
+    const click = (x, y) => {
+        mouse = { x, y };
+        if (api.shared.state.currentView === 'restraintEdit') api.restraintPanel.handleRestraintEditorClick(liveItem);
+        else api.restraintPanel.handleRestraintListClick(liveItem);
+    };
+
+    click(1087, 472); // 启用第一行
+    assert.equal(events.length, 1);
+    assert.equal(events[0][0], liveItem);
+    assert.equal(events[0][1], 'mode');
+    assert.deepEqual(plain(events[0][2]), {
+        module: 'Restraint Rules', name: 'Old', index: 1, operator: 'B', op: 'enabled', id: 'r1',
+    });
+
+    click(1780, 472); // 编辑当前启用的第一行
+    assert.equal(api.shared.state.currentView, 'restraintEdit');
+    click(1410, 448); // 改名
+    click(1370, 840); // 保存
+    assert.equal(liveItem.Property.RestraintStates[0].name, 'Old renamed');
+    assert.equal(events.length, 2);
+    assert.equal(events[1][2].op, 'updated');
+    assert.equal(events[1][2].name, 'Old renamed');
+    assert.equal(events[1][2].previous, 'Old');
+
+    click(1087, 513); // 切换到第二行
+    assert.equal(events.length, 3);
+    assert.equal(events[2][2].op, 'switched');
+    assert.equal(events[2][2].name, 'Second');
+    assert.equal(events[2][2].index, 2);
+    assert.equal(events[2][2].previous, 'Old renamed');
+
+    click(1087, 513); // 再次点击停用
+    assert.equal(events.length, 4);
+    assert.deepEqual(plain(events[3][2]), {
+        module: 'Restraint Rules', name: 'Released', index: 0, operator: 'B', op: 'disabled', previous: 'Second',
+    });
+    assert.equal('id' in events[3][2], false);
+
+    click(1087, 513); // 重新启用第二行
+    click(1880, 513); // 删除当前启用方案
+    assert.equal(events.length, 6);
+    assert.equal(events[4][2].op, 'enabled');
+    assert.equal(events[5][2].op, 'disabled');
+    assert.equal(events[5][2].previous, 'Second');
+    assert.equal(liveItem.Property.RestraintStates.length, 1);
+});
+
+test('playScript bridge skips unavailable, stale and unchanged reports and reports active edits', () => {
+    const events = [];
+    const { api, context, player } = session();
+    player.Nickname = 'B';
+    const makeItem = (craft = 'Test Craft') => ({
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Craft: { Name: craft, MemberNumber: 7 },
+        Property: {
+            Textures: [],
+            RestraintStates: [
+                { id: 'r1', name: 'Old', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+            ],
+            ActiveRestraintState: 'r1',
+            SetPose: [],
+            AllowActivePose: [],
+            Effect: [],
+        },
+    });
+    const live = makeItem();
+    player.Appearance = [live];
+    const before = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
+    live.Property.RestraintStates[0].name = 'Renamed';
+    const after = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
+
+    assert.equal(api.playScriptBridge.reportRestraintModeChange(live, before, after).why, 'unavailable');
+    context.PlayScript = {
+        ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
+    };
+    assert.equal(api.playScriptBridge.reportRestraintModeChange(makeItem('Other Craft'), before, after).why, 'stale-item');
+    assert.equal(api.playScriptBridge.reportRestraintModeChange(live, before, before).why, 'unchanged');
+    const result = api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' });
+    assert.equal(result.ok, true);
+    assert.equal(events.length, 1);
+    assert.equal(events[0][0], live);
+    assert.equal(events[0][1], 'mode');
+    assert.deepEqual(JSON.parse(JSON.stringify(events[0][2])), {
+        module: 'Restraint Rules', name: 'Renamed', index: 1, operator: 'B', op: 'updated', id: 'r1', previous: 'Old',
+    });
+});
+
+test('playScript bridge reports remote wearer changes once through ChatRoomSyncItem', () => {
+    const events = [];
+    const hooks = {};
+    const { api, context, player } = session({
+        PlayScript: {
+            ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
+        },
+    });
+    player.Nickname = 'B';
+    const operator = { MemberNumber: 9, Nickname: 'C', Name: 'C', IsPlayer: () => false };
+    const plain = value => JSON.parse(JSON.stringify(value));
+    const makeItem = (active, craft = 'Test Craft') => ({
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Craft: { Name: craft, MemberNumber: 7 },
+        Property: {
+            Textures: [],
+            RestraintStates: [
+                { id: 'r1', name: 'Old', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+                { id: 'r2', name: 'New', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+            ],
+            ActiveRestraintState: active,
+            SetPose: [],
+            AllowActivePose: [],
+            Effect: [],
+        },
+    });
+    let current = makeItem('r1');
+    player.Appearance = [current];
+    context.ChatRoomCharacter = [player, operator];
+    api.playScriptBridge.setupPlayScriptBridgeHooks({
+        hookFunction: (name, priority, handler) => { hooks[name] = { priority, handler }; },
+    });
+    assert.equal(hooks.ChatRoomSyncItem.priority, 0);
+    const sync = (source, next) => hooks.ChatRoomSyncItem.handler(
+        [{ Source: source, Item: { Target: 7, Group: 'ItemTorso' } }],
+        next,
+    );
+
+    assert.equal(sync(9, () => {
+        current = makeItem('r2');
+        player.Appearance = [current];
+        return 'synced';
+    }), 'synced');
+    assert.equal(events.length, 1);
+    assert.equal(events[0][0], current);
+    assert.equal(events[0][1], 'mode');
+    assert.deepEqual(plain(events[0][2]), {
+        module: 'Restraint Rules', name: 'New', index: 2, operator: 'C', op: 'switched', id: 'r2', previous: 'Old',
+    });
+
+    // 重复同步、仅颜色/其他字段变化不重复上报
+    sync(9, () => { player.Appearance = [makeItem('r2')]; });
+    sync(9, () => { current = makeItem('r2'); current.Property.Textures = [texture()]; player.Appearance = [current]; });
+    assert.equal(events.length, 1);
+
+    // 自己操作的回显（Source === Player）不重复上报
+    sync(7, () => { current = makeItem('r1'); player.Appearance = [current]; });
+    assert.equal(events.length, 1);
+
+    // 远端停用
+    sync(9, () => { current = makeItem(''); player.Appearance = [current]; });
+    assert.equal(events.length, 2);
+    assert.deepEqual(plain(events[1][2]), {
+        module: 'Restraint Rules', name: 'Released', index: 0, operator: 'C', op: 'disabled', previous: 'Old',
+    });
+    assert.equal('id' in events[1][2], false);
+
+    // 初次穿戴/换件（旧物品不存在或指纹改变）不算模式切换
+    player.Appearance = [];
+    sync(9, () => { player.Appearance = [makeItem('r2')]; });
+    assert.equal(events.length, 2);
+    player.Appearance = [makeItem('r1', 'Craft A')];
+    sync(9, () => { player.Appearance = [makeItem('r2', 'Craft B')]; });
+    assert.equal(events.length, 2);
+
+    // 卸下物品由 PlayScript 自身处理关联，不主动上报
+    current = makeItem('r1');
+    player.Appearance = [current];
+    sync(9, () => { player.Appearance = []; });
+    assert.equal(events.length, 2);
+    assert.equal(typeof context.PlayScript.ItemEvent, 'function');
+});
+
+test('importing an active restraint state notifies PlayScript once after applying', async () => {
+    let exported = '';
+    const events = [];
+    const { api, context, player } = session({
+        navigator: {
+            clipboard: {
+                writeText: async value => { exported = value; },
+                readText: async () => exported,
+            },
+        },
+        PlayScript: {
+            ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
+        },
+    });
+    player.Nickname = 'B';
+    const source = item([]);
+    source.Property.RestraintStates = [{ id: 'r1', name: 'Imported', allowPose: [] }];
+    source.Property.ActiveRestraintState = 'r1';
+    context.DialogFocusItem = source;
+    api.importer.exportConfig(source);
+    await new Promise(resolve => setImmediate(resolve));
+
+    const target = item([]);
+    player.Appearance = [target];
+    context.DialogFocusItem = target;
+    await api.importer.importConfig(target, 'overwrite');
+    assert.equal(target.Property.ActiveRestraintState, 'r1');
+    assert.equal(events.length, 1);
+    assert.equal(events[0][0], target);
+    assert.deepEqual(JSON.parse(JSON.stringify(events[0][2])), {
+        module: 'Restraint Rules', name: 'Imported', index: 1, operator: 'B', op: 'enabled', id: 'r1',
+    });
 });
 
 test('restraint switchable poses follow BC intersections and ignore the edited item', () => {

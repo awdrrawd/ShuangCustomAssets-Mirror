@@ -521,6 +521,7 @@ export default {
     "restraint.deleted": "Bindungszustand gelöscht",
     "restraint.activated": "Bindungszustand aktiviert: {0}",
     "restraint.deactivated": "Pose-Einschränkung deaktiviert",
+    "restraint.play_script_disabled": "Gelöst",
     "restraint.announce_enabled": "{0} hat die Bewegungsregel „{1}“ aktiviert",
     "restraint.announce_disabled": "{0} hat die Bewegungsregel deaktiviert",
     "restraint.announce_switched": "{0} hat die Bewegungsregel auf „{1}“ gewechselt",

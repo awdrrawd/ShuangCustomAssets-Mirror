@@ -521,6 +521,7 @@ export default {
     "restraint.deleted": "已删除方案",
     "restraint.activated": "已启用：{0}",
     "restraint.deactivated": "已解除动作限制",
+    "restraint.play_script_disabled": "解除",
     "restraint.announce_enabled": "{0} 启用了动作限制「{1}」",
     "restraint.announce_disabled": "{0} 解除了动作限制",
     "restraint.announce_switched": "{0} 将动作限制切换为「{1}」",

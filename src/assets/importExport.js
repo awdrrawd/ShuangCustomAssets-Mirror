@@ -9,6 +9,7 @@ import { state, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
 import { sanitizeRestraintStates, sanitizeActiveRestraintState, normalizeRestraintProperty, applyRestraintActivePose, applyRestraintFacialEffects, resolveRestraintItem } from "./restraintRules.js";
+import { getRestraintModeSnapshot, reportRestraintModeChange } from "./playScriptBridge.js";
 import { Logger } from "@lib/utils.js";
 
 /**
@@ -119,6 +120,7 @@ export function importConfig(item, mode) {
 
             if (!item.Property) item.Property = { ...DEFAULT_PROPS };
             if (!item.Property.Textures) item.Property.Textures = [];
+            const beforeMode = getRestraintModeSnapshot(item.Property);
 
             if (mode === "append") {
                 // 追加导入：优先填入现有空槽位，剩余追加到末尾
@@ -223,6 +225,7 @@ export function importConfig(item, mode) {
                 if (activeRestraint) applyRestraintActivePose(C, activeRestraint);
                 applyRestraintFacialEffects(C, activeRestraint);
             }
+            reportRestraintModeChange(item, beforeMode, getRestraintModeSnapshot(item.Property), { operator: C });
         } catch (err) {
             // 导入失败多半是剪贴板里不是本插件的配置 JSON（用户操作问题），不是程序错误，
             // 用 warn 而非 error，避免控制台弹红色报错吓到玩家；真正的提示走下方 showStatus

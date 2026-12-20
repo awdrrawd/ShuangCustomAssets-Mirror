@@ -521,6 +521,7 @@ export default {
     "restraint.deleted": "État de lien supprimé",
     "restraint.activated": "État de lien activé : {0}",
     "restraint.deactivated": "Limite de pose désactivée",
+    "restraint.play_script_disabled": "Retirée",
     "restraint.announce_enabled": "{0} a activé la restriction de mouvement « {1} »",
     "restraint.announce_disabled": "{0} a retiré sa restriction de mouvement",
     "restraint.announce_switched": "{0} a changé de restriction de mouvement pour « {1} »",

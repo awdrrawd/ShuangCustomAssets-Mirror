@@ -521,6 +521,7 @@ export default {
     "restraint.deleted": "Стан зв'язування видалено",
     "restraint.activated": "Стан зв'язування увімкнено: {0}",
     "restraint.deactivated": "Обмеження поз вимкнено",
+    "restraint.play_script_disabled": "Знято",
     "restraint.announce_enabled": "{0} увімкнув(ла) обмеження рухів «{1}»",
     "restraint.announce_disabled": "{0} зняв(ла) обмеження рухів",
     "restraint.announce_switched": "{0} перемкнув(ла) обмеження рухів на «{1}»",

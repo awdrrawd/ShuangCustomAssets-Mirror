@@ -1051,6 +1051,10 @@
         <li>画面与动作的对应关系由图层「动作独立配置」决定。如果启用后角色姿势变了但贴图位置或表情不对，请到<a href="#pose">动作独立配置</a>为对应姿势补参数，而不是改方案姿势。</li>
       </ul>
 
+      <h3 id="restraint-playscript">PlayScript 联动（可选）</h3>
+      <p>如果双方都安装了 BCPS/PlayScript，且 A 已在 PlayScript 编辑器里把「道具演出剧本」绑定到 B 身上这件自定义贴图的 Craft，B 在启用、切换、停用或修改当前启用方案时，会在穿戴者客户端确认变化后发送一次 <code>mode</code> 道具事件。PlayScript 负责剧本投递、接收确认与演出；本插件只负责上报，不写入额外道具属性，不要求双方必须安装。未安装、未就绪或调用失败时，动作限制照常工作。</p>
+      <p class="small">事件使用平面字段：<code>module</code>（当前语言的动作限制名称）、<code>name</code>（方案名，停用时为「解除」）、<code>index</code>（列表位置，停用为 0）、<code>operator</code>（操作者昵称）、<code>op</code>（<code>enabled</code> / <code>switched</code> / <code>updated</code> / <code>disabled</code>），以及可选 <code>previous</code>（上一个方案名）与 <code>id</code>。B 自己操作和远端玩家在权限内修改都会上报一次；重复同步、进房、刷新、改颜色、删改非当前方案、首次穿戴与卸下不会触发。该接口只向 PlayScript 通知方案变化，PlayScript 剧本不能借它反向切换本插件的方案。</p>
+
       <div class="callout info">
         <strong class="label">与网络同步的关系</strong>
         <p>方案和启用状态保存在自己佩戴的道具里，会随外观同步。其他安装了 SCA 的玩家能读到同一方案，你被限制后的姿势、眼口表情与说话混淆会在房间里体现；失明是角色自己的视觉与感知效果，不会让旁观者变黑。没有安装 SCA 的客户端无法识别这个道具，也无法显示它。切换方案后如果别人没立即看到，点一次贴图管理右上角「确认并退出」或重新打开道具即可。</p>
