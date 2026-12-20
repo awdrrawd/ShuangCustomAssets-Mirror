@@ -10,7 +10,12 @@ export const state = {
     currentEditTexture: -1,
     tempTextureData: null,
     currentListPage: 0,
-    currentView: "list", // "list" | "hide" | "hideDetail" | "addDomainConfirm" | "tutorial"
+    currentView: "list", // "list" | "hide" | "hideDetail" | "addDomainConfirm" | "tutorial" | "restraintList" | "restraintEdit"
+    // 动作限制（捆法）子页面
+    restraintPage: 0,
+    restraintEditIndex: -1,
+    restraintDraft: null,
+    restraintDraftAutoName: false,
     hideDetailCategory: 0, // 详细调整：当前分类索引
     hideDetailPage: 0,     // 详细调整：当前页码
     originalHideOverrides: null, // 进入详细调整前的逐组覆盖快照（取消/退出时还原）

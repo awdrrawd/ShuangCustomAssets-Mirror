@@ -23,6 +23,7 @@ const HIDE_GUARD_Y = 450;
 const HIDE_ROWS_START_Y = 505;
 const HIDE_ROW_HEIGHT = 55;
 const HIDE_DETAIL_BTN = { x: 1730, w: 140, h: 40 };
+const RESTRAINT_OPEN_BTN = { x: 1000, y: 25, w: 220, h: 50 };
 
 /**
  * 绘制添加可信域名确认页面
@@ -171,6 +172,9 @@ export function drawTextureListMain(item, data, locked = false) {
     const usedSlots = Math.min(MAX_TEXTURE_COUNT, textures.filter(t => t != null).length);
     DrawText(t("listView.slots_used", [usedSlots, MAX_TEXTURE_COUNT]), 1505, 410, "#ebfe58", "Gray");
 
+    DrawButton(RESTRAINT_OPEN_BTN.x, RESTRAINT_OPEN_BTN.y, RESTRAINT_OPEN_BTN.w, RESTRAINT_OPEN_BTN.h,
+        t("restraint.button"), "#8E24AA", null, t("restraint.button_hint"), false);
+
     // 隐藏设置跳转（右上角图标按钮）
     DrawButton(1665, 25, 90, 90, "", "White", "Icons/Naked.png",
         t("listView.hide_settings_hide_body_parts_clothing"));
@@ -229,6 +233,12 @@ export function drawTextureListMain(item, data, locked = false) {
  */
 export function handleTextureListClick(item, data) {
     if (clickTextureSlots(item, (action, index) => handleSlotAction(item, data, action, index))) return;
+
+    if (MouseIn(RESTRAINT_OPEN_BTN.x, RESTRAINT_OPEN_BTN.y, RESTRAINT_OPEN_BTN.w, RESTRAINT_OPEN_BTN.h)) {
+        state.currentView = "restraintList";
+        state.restraintPage = 0;
+        return;
+    }
 
     // 隐藏设置跳转
     if (MouseIn(1665, 25, 90, 90)) {
@@ -335,6 +345,11 @@ export function returnToListFromSubview() {
             if (C) CharacterRefresh(C, false, false);
         }
         state.originalHideOverrides = null;
+    }
+    if (state.currentView === "restraintList" || state.currentView === "restraintEdit") {
+        state.restraintEditIndex = -1;
+        state.restraintDraft = null;
+        state.restraintPage = 0;
     }
 
     if (state.currentEditTexture >= 0) {

@@ -13,7 +13,8 @@ import {
     ASSET_NAME, LAYER_NAMES,
     ALL_ITEM_GROUPS, ALL_HIDEABLE_GROUPS,
     DEFAULT_PROPS, HIDE_CATEGORIES,
-    BADGE_ICON_URL, assetStrings, migrateScaleField
+    BADGE_ICON_URL, assetStrings, migrateScaleField,
+    RESTRAINT_EFFECT_NAMES
 } from "./constants.js";
 import { state, resetDragState, resetActionState } from "./state.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
@@ -29,6 +30,11 @@ import {
 } from "./listView.js";
 import { drawTutorial, handleTutorialClick } from "./tutorial.js";
 import { drawHideDetail, handleHideDetailClick } from "./hideDetail.js";
+import {
+    drawRestraintList, handleRestraintListClick,
+    drawRestraintEditor, handleRestraintEditorClick
+} from "./restraintPanel.js";
+import { normalizeRestraintProperty, resolveRestraintItem, applyRestraintActivePose, applyRestraintFacialEffects } from "./restraintRules.js";
 import { renderTexture } from "./render.js";
 
 
@@ -65,6 +71,7 @@ const asset = {
     Extended: true,
     AllowLock: true,       // 允许上锁
     AllowTighten: true,    // 允许调节松紧度
+    AllowEffect: [...RESTRAINT_EFFECT_NAMES], // 允许通过 Effect 施加失明/语言混淆等级
     DrawLocks: false,      // 不自动添加 Lock 图层（避免干扰多层贴图结构）
     Difficulty: 2,         // 基础松紧度
     Layer: LAYER_NAMES.map(name => ({ Name: name, AllowColorize: false }))
@@ -100,6 +107,7 @@ const extended = {
     // 同一句核心警告。Hide 本身有 BC 原生的 ValidationSanitizeAllowedPropertyArray /
     // ValidationSanitizeStringArray 负责校验，不需要也不应该被这份 BaselineProperty 强制要求
     // 「必须存在」。
+    AllowEffect: [...RESTRAINT_EFFECT_NAMES],
     BaselineProperty: {
         Textures: [],          // 贴图数组
         HideEmoticon: false,   // 隐藏表情图标
@@ -112,6 +120,12 @@ const extended = {
         HideItems: false,      // 隐藏拘束道具
         HideOnlyWhenReady: true, // 贴图全部就绪时才隐藏部位，异常时保留原服装（默认开启）
         HideOverrides: {}, // 逐组覆盖：{ 组名: true=隐藏, false=显示 }
+        // 动作限制（捆法）及派生给 BC 的原生姿势/效果字段
+        RestraintStates: [],
+        ActiveRestraintState: "",
+        SetPose: [],
+        AllowActivePose: [],
+        Effect: [],
         // 兼容字段：保留 HideBody 让老自制道具(v5)的 ItemProperty 能通过 CraftingValidate，
         // 避免 Textures 被连带丢弃。详见 DEFAULT_PROPS 中同样位置的注释。
         HideBody: false
@@ -119,8 +133,9 @@ const extended = {
     ScriptHooks: {
         Load: (data, originalFunction) => {
             originalFunction();
-            const item = DialogFocusItem;
-            if (!item) return;
+            const focusItem = DialogFocusItem;
+            if (!focusItem) return;
+            const { C: restraintC, item } = resolveRestraintItem(focusItem);
 
             if (!item.Property) item.Property = { ...DEFAULT_PROPS };
             if (!item.Property.Textures) item.Property.Textures = [];
@@ -141,6 +156,18 @@ const extended = {
             item.Property.HideOverrides = sanitizeHideOverrides(item.Property.HideOverrides);
             // 根据开关刷新 Hide 数组，确保生效
             updateHideArray(item);
+            // 动作限制：清洗捆法列表并把当前捆法同步到原生 AllowActivePose / Effect
+            const activeRestraint = normalizeRestraintProperty(item.Property);
+            if (activeRestraint && restraintC) {
+                // 打开道具时立即应用已启用的捆法（姿势限制与眼口效果）
+                try {
+                    if (typeof CharacterRefresh === "function") CharacterRefresh(restraintC, false, false);
+                    applyRestraintActivePose(restraintC, activeRestraint);
+                    applyRestraintFacialEffects(restraintC, activeRestraint);
+                } catch (error) {
+                    console.warn("[ShuangAssets] 打开道具时应用动作限制失败", error);
+                }
+            }
 
             // 兼容旧数据：v6 及以前贴图用单一 Scale 字段，v7 拆分为 ScaleX/ScaleY（默认等比锁定，行为不变）
             item.Property.Textures = item.Property.Textures.map(texture => {
@@ -154,6 +181,10 @@ const extended = {
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";
+            state.restraintPage = 0;
+            state.restraintEditIndex = -1;
+            state.restraintDraft = null;
+            state.restraintDraftAutoName = false;
             state.hideDetailCategory = 0;
             state.hideDetailPage = 0;
             state.originalHideOverrides = null;
@@ -184,6 +215,10 @@ const extended = {
                 drawHideSettings(item);
             } else if (state.currentView === "hideDetail") {
                 drawHideDetail(item);
+            } else if (state.currentView === "restraintList") {
+                drawRestraintList(item);
+            } else if (state.currentView === "restraintEdit") {
+                drawRestraintEditor(item);
             } else {
                 drawTextureListMain(item, data, isItemLockedForPlayer(item));
             }
@@ -244,6 +279,10 @@ const extended = {
                 handleHideSettingsClick(item);
             } else if (state.currentView === "hideDetail") {
                 handleHideDetailClick(item);
+            } else if (state.currentView === "restraintList") {
+                handleRestraintListClick(item);
+            } else if (state.currentView === "restraintEdit") {
+                handleRestraintEditorClick(item);
             } else {
                 handleTextureListClick(item, data);
             }
@@ -258,6 +297,10 @@ const extended = {
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";
+            state.restraintPage = 0;
+            state.restraintEditIndex = -1;
+            state.restraintDraft = null;
+            state.restraintDraftAutoName = false;
             state.hideDetailCategory = 0;
             state.hideDetailPage = 0;
             state.originalHideOverrides = null;
@@ -324,6 +367,12 @@ export default function register(AssetManager) {
                 // 允许上锁和松紧度（SDK 可能不透传，在此确保）
                 assetObj.AllowLock = true;
                 assetObj.AllowTighten = true;
+                // SDK 的 addAssetWithConfig 不传递 AllowEffect；不补上的话
+                // ItemPropertiesValidate 会按空 AllowEffect 把失明/混淆 Effect 丢掉
+                assetObj.AllowEffect = Array.from(new Set([
+                    ...(Array.isArray(assetObj.AllowEffect) ? assetObj.AllowEffect : []),
+                    ...RESTRAINT_EFFECT_NAMES,
+                ]));
                 // 确保道具可用于制作系统（CraftingAssetsPopulate 会过滤 Wear/Enable）
                 if (assetObj.Wear === undefined) assetObj.Wear = true;
                 if (assetObj.Enable === undefined) assetObj.Enable = true;
