@@ -429,6 +429,23 @@ function restraintBlindLevel(C, eyesOnly = false) {
     return Math.min(level, cap);
 }
 
+function forcedEyeClosed(C) {
+    if (!C || !Array.isArray(C.Appearance)) return false;
+    for (const item of C.Appearance) {
+        if (item?.Asset?.Name !== ASSET_NAME) continue;
+        const active = activeStateOfItem(item);
+        if (active && active.eyeExpression === "Closed") return true;
+    }
+    return false;
+}
+
+function darkFactorForLevel(level) {
+    if (level >= 3) return 0.0;
+    if (level === 2) return 0.15;
+    if (level === 1) return 0.3;
+    return 1.0;
+}
+
 export function ensureRestraintOnCharacter(C) {
     if (!C || !Array.isArray(C.Appearance)) return;
     const activeStates = againstActiveStates(C);
@@ -442,6 +459,8 @@ const debugState = {
     loadTicks: 0,
     canvasTicks: 0,
     activityTicks: 0,
+    blindHookTicks: 0,
+    eyeAsset: "",
     effect: [],
     blind: null,
     eyes: null,
@@ -467,6 +486,7 @@ function rememberRestraintDebug(C, activeStates) {
         debugState.mouth = mouth?.Property?.Expression ?? null;
         debugState.pose = C.ActivePose ? [...C.ActivePose].join("+") : "";
         debugState.activeCount = activeStates.length;
+        debugState.eyeAsset = eyes?.Asset?.Name ?? "";
     } catch { /* 诊断信息失败不影响逻辑 */ }
 }
 
@@ -582,9 +602,13 @@ export function setupRestraintHooks(HookManager) {
     let hookedPlayer = null;
     const installPlayerBlindHook = () => {
         try {
+            // 登录前不要解析 "Player.GetBlindLevel" 路径：bcModSdk 会按路径缓存第一个 Player 对象，
+            // 等真正登录替换 Player 后就只会一直改到旧对象上。
             if (typeof Player === "undefined" || !Player || typeof Player.GetBlindLevel !== "function") return;
+            if (typeof Player.MemberNumber !== "number") return;
             if (hookedPlayer === Player) return;
             HookManager.hookFunction("Player.GetBlindLevel", 0, function (args, next) {
+                debugState.blindHookTicks++;
                 let base = 0;
                 try { base = Number(next(args)) || 0; } catch { base = 0; }
                 let own = 0;
@@ -623,6 +647,38 @@ export function setupRestraintHooks(HookManager) {
             }
         } catch { /* ignore */ }
         return result;
+    });
+    // 一些环境/模组会让 GetBlindLevel 返回 0，或眼睛表情纹理未能画出闭眼。
+    // 直接从全局暗化系数和绘制画布兜底：
+    // - CharacterGetDarkFactor 决定房间背景与角色变暗程度，按捆法 blindLevel 取更暗值
+    // - DrawCharacter 在捆法要求闭眼时改用 CanvasBlink（BC 自然眨眼用的闭眼画布）
+    safeWrap("CharacterGetDarkFactor", 0, (args, next) => {
+        const original = next(args);
+        try {
+            const C = args[0];
+            if (!C || args[1]) return original;
+            if (typeof CommonPhotoMode !== "undefined" && CommonPhotoMode) return original;
+            if (typeof C.IsPlayer === "function" && !C.IsPlayer()) return original;
+            const level = restraintBlindLevel(C, false);
+            if (level <= 0) return original;
+            if (level >= 3 && Array.isArray(C.Effect) && C.Effect.includes("VRAvatars")) return original;
+            return Math.min(original, darkFactorForLevel(level));
+        } catch {
+            return original;
+        }
+    });
+    safeWrap("DrawCharacter", 0, (args, next) => {
+        const C = args[0];
+        if (!C || !forcedEyeClosed(C)) return next(args);
+        const originalCanvas = C.Canvas;
+        const blinkCanvas = C.CanvasBlink;
+        if (!blinkCanvas || !originalCanvas || originalCanvas === blinkCanvas) return next(args);
+        try {
+            C.Canvas = blinkCanvas;
+            return next(args);
+        } finally {
+            C.Canvas = originalCanvas;
+        }
     });
     safeWrap("PoseRefresh", 0, (args, next) => {
         let result;

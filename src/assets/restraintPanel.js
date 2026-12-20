@@ -311,8 +311,12 @@ function restraintDiagnosticText() {
             ? C.DrawAppearance.find(entry => entry?.Asset?.Group?.Name === "Eyes")
             : null;
         const drawEye = drawEntry?.Property?.Expression ?? "无";
+        const eyeEntry = typeof InventoryGet === "function" ? InventoryGet(C, "Eyes") : null;
+        const eyeAsset = eyeEntry?.Asset?.Name ?? debug.eyeAsset ?? "?";
         const blind = typeof C.GetBlindLevel === "function" ? C.GetBlindLevel() : "?";
         const cachedBlind = C._BlindLevel == null ? "空" : C._BlindLevel;
+        const darken = typeof DrawGetDarkFactor === "function" ? DrawGetDarkFactor() : "?";
+        const blindHook = debug.blindHookTicks ?? 0;
         const effects = Array.isArray(C.Effect) && C.Effect.length > 0 ? C.Effect.join(",") : "-";
         const pose = Array.isArray(C.ActivePose) ? C.ActivePose.join("+") : "";
         const screen = typeof CurrentScreen !== "undefined" ? CurrentScreen : "?";
@@ -324,7 +328,7 @@ function restraintDiagnosticText() {
         const drawSelfEye = drawSelf && typeof InventoryGet === "function"
             ? (InventoryGet(drawSelf, "Eyes")?.Property?.Expression ?? "无") : "-";
         const errorText = debug.lastError ? ` 错:${debug.lastError}` : "";
-        return `[诊断] 屏:${screen} 当前:${current === C ? "同" : "异"} 绘:${selfMark}/${drawSelfEye} L${debug.loadTicks ?? 0} C${debug.canvasTicks ?? 0} A${debug.activityTicks ?? 0} 效果:${effects} 失明:${blind}/缓${cachedBlind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")} 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}${errorText}`;
+        return `[诊断] 屏:${screen} 当前:${current === C ? "同" : "异"} 绘:${selfMark}/${drawSelfEye} L${debug.loadTicks ?? 0} C${debug.canvasTicks ?? 0} A${debug.activityTicks ?? 0} 效果:${effects} 失明:${blind}/缓${cachedBlind}/钩${blindHook}/暗${typeof darken === "number" ? darken.toFixed(2) : darken} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")}(${eyeAsset}) 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}${errorText}`;
     } catch {
         return "";
     }

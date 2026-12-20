@@ -2119,6 +2119,8 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(typeof hooks.SpeechGetGagLevel, 'function');
     assert.equal(typeof hooks.ActivityExpression, 'function');
     assert.equal(typeof hooks['Player.GetBlindLevel'], 'function');
+    assert.equal(typeof hooks.CharacterGetDarkFactor, 'function');
+    assert.equal(typeof hooks.DrawCharacter, 'function');
 
     const item = {
         Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } },
@@ -2159,8 +2161,14 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     player.GameplaySettings.SensDepChatLog = 'SensDepLight';
     assert.equal(blindHook.call(player, [false], () => 0), 2, 'SensDepLight clamps blind level to 2');
     player.GameplaySettings.SensDepChatLog = 'Normal';
+    assert.equal(hooks.CharacterGetDarkFactor([player], () => 1), 0, 'blindLevel 3 forces black background even if GetBlindLevel returns 0');
+    item.Property.RestraintStates[0].blindLevel = 2;
+    assert.equal(hooks.CharacterGetDarkFactor([player], () => 1), 0.15);
+    item.Property.RestraintStates[0].blindLevel = 1;
+    assert.equal(hooks.CharacterGetDarkFactor([player], () => 1), 0.3);
     item.Property.RestraintStates[0].blindLevel = 0;
     assert.equal(blindHook.call(player, [false], () => 0), 0, 'blindLevel 0 adds no blindness even with closed eyes');
+    assert.equal(hooks.CharacterGetDarkFactor([player], () => 1), 1, 'blindLevel 0 leaves dark factor unchanged');
     item.Property.RestraintStates[0].blindLevel = 3;
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), ['Kneel', 'KneelingSpread', 'Spread']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindHeavy', 'GagTotal']);
@@ -2168,6 +2176,18 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(player.Appearance[1].Property.Expression, 'Closed');
     assert.equal(player.Appearance[2].Property.Expression, 'Closed');
     assert.equal(player.Appearance[3].Property.Expression, 'TonguePinch');
+
+    // 闭眼时绘制使用 CanvasBlink，确保所有眼部素材都能显示闭眼
+    player.Canvas = { name: 'normal' };
+    player.CanvasBlink = { name: 'closed' };
+    let usedCanvas = null;
+    const drawResult = hooks.DrawCharacter([player], () => {
+        usedCanvas = player.Canvas;
+        return 'drawn';
+    });
+    assert.equal(drawResult, 'drawn');
+    assert.equal(usedCanvas, player.CanvasBlink, 'closed eyes draw the blink canvas');
+    assert.equal(player.Canvas.name, 'normal', 'canvas is restored after drawing');
 
     // 自定义贴图不在 BC 语音混淆统计的分组内时也要计入
     const mouthGroups = ['ItemMouth', 'ItemMouth2', 'ItemMouth3', 'ItemHead', 'ItemHood', 'ItemNeck', 'ItemDevices'];
@@ -2203,6 +2223,9 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(player.Appearance[2].Property.Expression, 'Closed');
 
     item.Property.ActiveRestraintState = '';
+    let usedAfterStop = null;
+    hooks.DrawCharacter([player], () => { usedAfterStop = player.Canvas; return 'drawn'; });
+    assert.equal(usedAfterStop, player.Canvas, 'inactive restraint does not force blink canvas');
     hooks.CharacterLoadEffect([player], () => {});
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), []);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), []);
