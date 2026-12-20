@@ -453,6 +453,8 @@ const debugState = {
     canvasTicks: 0,
     activityTicks: 0,
     blindHookTicks: 0,
+    blindBase: null,
+    blindOwn: null,
     eyeAsset: "",
     effect: [],
     blind: null,
@@ -628,6 +630,8 @@ export function setupRestraintHooks(HookManager) {
         try {
             if (C) own = restraintBlindLevel(C, Boolean(args?.[0]));
         } catch { own = 0; }
+        debugState.blindBase = base;
+        debugState.blindOwn = own;
         return Math.max(base, own);
     };
     const installPlayerBlindHook = () => {
@@ -638,7 +642,9 @@ export function setupRestraintHooks(HookManager) {
                 if (typeof C.GetBlindLevel !== "function") return;
                 // 尽早通过 ModSDK 解析并缓存路径：不依赖登录时机；登录重建 Player 后
                 // 下面会用同一个 SDK 路由函数重挂到新 Player 上。
-                HookManager.hookFunction("Player.GetBlindLevel", 0, blindHookHandler);
+                // 使用最高优先级，位于其他 mod 钩子外层：如果其他 mod 包装后不转发返回值，
+                // 仍能保证本插件按捆法算出的失明等级生效。
+                HookManager.hookFunction("Player.GetBlindLevel", 1000000, blindHookHandler);
                 blindHookRegistered = true;
             }
             const patchingInfo = globalThis.bcModSdk && typeof globalThis.bcModSdk.getPatchingInfo === "function"

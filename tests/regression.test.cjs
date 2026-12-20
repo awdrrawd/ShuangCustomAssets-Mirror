@@ -2239,8 +2239,10 @@ test('restraint blind hook reattaches ModSDK router after Player is recreated', 
         bcModSdk: { getPatchingInfo: () => patching },
     });
     player.GetBlindLevel = () => 0;
-    api.restraintRules.setupRestraintHooks({ hookFunction: (name, _priority, fn) => { hooks[name] = fn; } });
+    const priorities = {};
+    api.restraintRules.setupRestraintHooks({ hookFunction: (name, priority, fn) => { hooks[name] = fn; priorities[name] = priority; } });
     assert.equal(player.GetBlindLevel, fakeRouter, 'router is attached to the initial player');
+    assert.ok(priorities['Player.GetBlindLevel'] >= 1000, 'blind hook runs outermost so other hooks cannot mask its result');
 
     const nextPlayer = { MemberNumber: 42, Appearance: [], IsPlayer: () => true, GetBlindLevel() { return 0; } };
     context.Player = nextPlayer;
