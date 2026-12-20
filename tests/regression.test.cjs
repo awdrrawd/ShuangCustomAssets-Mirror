@@ -2445,6 +2445,53 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.equal(item.Property.RestraintStates[1].name, 'Box Tie · Standing/Kneel');
 });
 
+test('restraint editor buttons show native pose and expression icons with text fallback', () => {
+    const fitted = [], icons = [];
+    let iconReady = false;
+    const { api, context } = session({
+        DrawButton() {},
+        DrawText() {},
+        DrawTextFit: (...args) => fitted.push(args),
+        DrawImageResize: (...args) => { icons.push(args); return iconReady; },
+    });
+    context.TranslationLanguage = 'CN';
+    const shared = api.shared.state;
+    shared.restraintEditIndex = -1;
+    shared.restraintDraftAutoName = true;
+    shared.restraintDraft = {
+        id: 'r1', name: '', allowPose: ['BackBoxTie'],
+        blindLevel: 0, eyeExpression: 'Closed', gagLevel: 0, mouthExpression: 'Tongue',
+    };
+
+    api.restraintPanel.drawRestraintEditor();
+    for (const icon of [
+        'Icons/Poses/BackBoxTie.png',
+        'Icons/Poses/Kneel.png',
+        'Icons/Expressions/Eyes/Default.png',
+        'Icons/Expressions/Eyes/Closed.png',
+        'Icons/Expressions/Mouth/Open.png',
+        'Icons/Expressions/Mouth/Default.png',
+        'Icons/Expressions/Mouth/Ahegao.png',
+    ]) {
+        assert.ok(icons.some(args => args[0] === icon), `missing icon ${icon}`);
+    }
+
+    const poseLabel = api.i18n.L(api.constants.POSE_LABELS.BackBoxTie.cn, api.constants.POSE_LABELS.BackBoxTie.en);
+    const textWithoutIcon = fitted.find(args => args[0] === poseLabel);
+    assert.ok(textWithoutIcon, 'pose label stays visible without its icon');
+    const closedLabel = api.i18n.t('restraint.eye_closed');
+    assert.ok(fitted.some(args => args[0] === closedLabel), 'eye option label stays visible without its icon');
+
+    iconReady = true;
+    fitted.length = 0;
+    icons.length = 0;
+    api.restraintPanel.drawRestraintEditor();
+    assert.ok(icons.some(args => args[0] === 'Icons/Poses/BackBoxTie.png' && args[3] === 22 && args[4] === 22));
+    const textWithIcon = fitted.find(args => args[0] === poseLabel);
+    assert.ok(textWithIcon);
+    assert.ok(textWithIcon[3] < textWithoutIcon[3], 'icon reserves horizontal space for itself');
+});
+
 test('all tutorial pages render the current locale, including after a language switch', () => {
     const drawn = [];
     const { api, context } = session({DrawText: text => drawn.push(text), DrawButton() {}});

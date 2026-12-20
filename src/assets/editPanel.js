@@ -50,6 +50,7 @@ import { syncItemToServer } from "./serverSync.js";
 import { getCorsImage, Logger, hideNumberInputSpinner } from "@lib/utils.js";
 import { expressionValueLabel } from "../lib/expressionLabels.js";
 import { BLINK_ACTION_ICON, expressionIconPath, poseIconPath } from "../lib/actionIcons.js";
+import { drawIconLabelButton } from "./iconLabelButton.js";
 import { getAnimatedImage } from "@lib/gifPlayer.js";
 import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
@@ -668,21 +669,6 @@ function drawActionPosePage() {
         t("editPanel.action_switch_expressions"), "White", null, null, false);
     DrawButton(POSE_CONFIRM_BTN_X, POSE_PAGE_BOTTOM_Y, POSE_CONFIRM_BTN_W, POSE_PAGE_BTN_H,
         t("editPanel.confirm"), "White", null, t("editPanel.back_to_edit_panel"), false);
-}
-
-/** 动作按钮：优先画游戏原生图标；图标未加载/缺失时仍把本地化文字居中显示 */
-function drawIconLabelButton(x, y, width, height, label, color, icon, iconSize = 28) {
-    DrawButton(x, y, width, height, "", color, null, null, false);
-    const iconLoaded = Boolean(icon && DrawImageResize(
-        icon,
-        x + 5,
-        y + (height - iconSize) / 2,
-        iconSize,
-        iconSize
-    ));
-    const left = iconLoaded ? x + 5 + iconSize + 4 : x + 2;
-    const textWidth = iconLoaded ? x + width - 4 - left : width - 4;
-    DrawTextFit(label, left + textWidth / 2, y + height / 2 + 1, textWidth, "Black");
 }
 
 /** 表情配置页：左侧分组标签 + 右侧值网格，多选后可与姿势一起联动批量配置 */

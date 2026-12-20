@@ -11,6 +11,8 @@ import { Logger } from "@lib/utils.js";
 import { POSE_CATEGORIES, POSE_LABELS, RESTRAINT_MAX_STATES } from "./constants.js";
 import { state, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
+import { expressionIconPath, poseIconPath } from "../lib/actionIcons.js";
+import { drawIconLabelButton } from "./iconLabelButton.js";
 import {
     sanitizeRestraintStates,
     sanitizeRestraintState,
@@ -62,6 +64,7 @@ const EDITOR = {
     bottomH: 50,
 };
 const LEVEL_OPTIONS = [0, 1, 2, 3, 4];
+const BTN_ICON_SIZE = 22;
 const EYE_BLIND_ROW = { labelX: 1055, labelY: 644, y: 628, x: 1110, w: 110, gap: 6 };
 const EYE_STATE_ROW = { labelX: 1055, labelY: 682, y: 666, x: 1110, w: 120, gap: 6 };
 const MOUTH_GAG_ROW = { labelX: 1055, labelY: 728, y: 712, x: 1110, w: 100, gap: 6 };
@@ -584,18 +587,19 @@ function drawEditorCategory(draft, cat, index) {
     for (let i = 0; i < poses.length; i++) {
         const pose = poses[i];
         const x = EDITOR.allowX + i * (EDITOR.allowW + EDITOR.allowGap);
-        DrawButton(x, blockY, EDITOR.allowW, EDITOR.btnH, poseLabel(pose),
-            draft.allowPose.includes(pose) ? "#FF9800" : "White", null,
-            t("restraint.allow_pose_hint", [poseLabel(pose)]), false);
+        drawIconLabelButton(x, blockY, EDITOR.allowW, EDITOR.btnH, poseLabel(pose),
+            draft.allowPose.includes(pose) ? "#FF9800" : "White",
+            poseIconPath(pose), BTN_ICON_SIZE,
+            t("restraint.allow_pose_hint", [poseLabel(pose)]));
     }
 }
 
 function drawOptionRow(row, label, options, selectedValue) {
     DrawText(label, row.labelX, row.labelY, "White", "Black");
     options.forEach((option, index) => {
-        DrawButton(optionButtonX(row, index), row.y, row.w, EDITOR.btnH,
+        drawIconLabelButton(optionButtonX(row, index), row.y, row.w, EDITOR.btnH,
             option.label, option.value === selectedValue ? "#FF9800" : "White",
-            null, option.hint, false);
+            option.icon, BTN_ICON_SIZE, option.hint);
     });
 }
 
@@ -605,17 +609,20 @@ function drawEyeMouthSections(draft) {
     }));
     const eyeOptions = [
         { value: "", label: t("restraint.no_control"), hint: t("restraint.eye_state_hint") },
-        { value: "Open", label: eyeExpressionLabel("Open"), hint: t("restraint.eye_state_hint") },
-        { value: "Closed", label: eyeExpressionLabel("Closed"), hint: t("restraint.eye_state_hint") },
+        // BC 原版 Eyes 组没有 Open token（睁眼 = 默认表情），其图标为 Default.png
+        { value: "Open", label: eyeExpressionLabel("Open"), icon: expressionIconPath("Eyes", "Default"), hint: t("restraint.eye_state_hint") },
+        { value: "Closed", label: eyeExpressionLabel("Closed"), icon: expressionIconPath("Eyes", "Closed"), hint: t("restraint.eye_state_hint") },
     ];
     const gagOptions = LEVEL_OPTIONS.slice(0, 5).map(value => ({
         value, label: levelLabel(value), hint: t("restraint.gag_level_hint", [levelLabel(value)]),
     }));
     const mouthOptions = [
         { value: "", label: t("restraint.no_control"), hint: t("restraint.mouth_state_hint") },
-        { value: "Open", label: mouthExpressionLabel("Open"), hint: t("restraint.mouth_state_hint") },
-        { value: "Closed", label: mouthExpressionLabel("Closed"), hint: t("restraint.mouth_state_hint") },
-        { value: "Tongue", label: mouthExpressionLabel("Tongue"), hint: t("restraint.mouth_state_hint") },
+        { value: "Open", label: mouthExpressionLabel("Open"), icon: expressionIconPath("Mouth", "Open"), hint: t("restraint.mouth_state_hint") },
+        // BC 原版 Mouth 组没有 Closed token（闭嘴 = 默认表情），其图标为 Default.png
+        { value: "Closed", label: mouthExpressionLabel("Closed"), icon: expressionIconPath("Mouth", "Default"), hint: t("restraint.mouth_state_hint") },
+        // 伸舌在规则里写入 Mouth.Property.Expression = "Ahegao"，使用对应原生图标
+        { value: "Tongue", label: mouthExpressionLabel("Tongue"), icon: expressionIconPath("Mouth", "Ahegao"), hint: t("restraint.mouth_state_hint") },
     ];
     drawOptionRow(EYE_BLIND_ROW, t("restraint.eye_blind"), blindOptions, draft.blindLevel);
     drawOptionRow(EYE_STATE_ROW, t("restraint.eye_state"), eyeOptions, draft.eyeExpression);
