@@ -104,8 +104,7 @@ function eyeExpressionLabel(value) {
 function mouthExpressionLabel(value) {
     if (value === "Open") return t("restraint.mouth_open");
     if (value === "Closed") return t("restraint.mouth_closed");
-    if (value === "Tongue") return t("restraint.mouth_tongue");
-    if (value === "Ahegao") return t("restraint.mouth_ahegao");
+    if (value === "Tongue" || value === "Ahegao") return t("restraint.mouth_tongue");
     return t("restraint.no_control");
 }
 
@@ -315,18 +314,19 @@ function restraintDiagnosticText() {
         const eyeAsset = eyeEntry?.Asset?.Name ?? debug.eyeAsset ?? "?";
         const blind = typeof C.GetBlindLevel === "function" ? C.GetBlindLevel() : "?";
         const cachedBlind = C._BlindLevel == null ? "空" : C._BlindLevel;
-        let externalHook = "";
+        let externalMods = "无";
         try {
             const info = globalThis.bcModSdk && typeof globalThis.bcModSdk.getPatchingInfo === "function"
                 ? globalThis.bcModSdk.getPatchingInfo().get("Player.GetBlindLevel") : null;
-            const mods = info && Array.isArray(info.hookedByMods) ? info.hookedByMods : [];
-            if (mods.length > 0) externalHook = ` 外部钩子:${mods.join(",")}`;
+            const mods = info && Array.isArray(info.hookedByMods)
+                ? info.hookedByMods.filter(name => name && name !== "ShuangCustomAssets") : [];
+            if (mods.length > 0) externalMods = mods.join(",");
         } catch { /* 诊断失败忽略 */ }
         const effects = Array.isArray(C.Effect) && C.Effect.length > 0 ? C.Effect.join(",") : "-";
         const pose = Array.isArray(C.ActivePose) ? C.ActivePose.join("+") : "";
         const screen = typeof CurrentScreen !== "undefined" ? CurrentScreen : "?";
         const errorText = debug.lastError ? ` 错:${debug.lastError}` : "";
-        return `[诊断] 屏:${screen} 效果:${effects} 失明:${blind}/缓${cachedBlind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")}(${eyeAsset}) 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}${externalHook}${errorText}`;
+        return `[诊断] 屏:${screen} 外部:${externalMods} 效果:${effects} 失明:${blind}/缓${cachedBlind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")}(${eyeAsset}) 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}${errorText}`;
     } catch {
         return "";
     }
@@ -490,7 +490,6 @@ function drawEyeMouthSections(draft) {
         { value: "Open", label: mouthExpressionLabel("Open"), hint: t("restraint.mouth_state_hint") },
         { value: "Closed", label: mouthExpressionLabel("Closed"), hint: t("restraint.mouth_state_hint") },
         { value: "Tongue", label: mouthExpressionLabel("Tongue"), hint: t("restraint.mouth_state_hint") },
-        { value: "Ahegao", label: mouthExpressionLabel("Ahegao"), hint: t("restraint.mouth_state_hint") },
     ];
     drawOptionRow(EYE_BLIND_ROW, t("restraint.eye_blind"), blindOptions, draft.blindLevel);
     drawOptionRow(EYE_STATE_ROW, t("restraint.eye_state"), eyeOptions, draft.eyeExpression);

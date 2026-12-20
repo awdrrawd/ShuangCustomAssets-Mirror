@@ -520,8 +520,8 @@ export default {
     "restraint.eye_closed": "Fermer les yeux",
     "restraint.mouth_open": "Ouvrir la bouche",
     "restraint.mouth_closed": "Fermer la bouche",
-    "restraint.mouth_tongue": "Tirer la langue",
-    "restraint.mouth_ahegao": "Ahegao",
+    "restraint.mouth_tongue": "Tirer la langue (Ahegao)",
+
     "restraint.eye_blind": "Cécité",
     "restraint.eye_state": "Yeux",
     "restraint.mouth_gag": "Bâillon",

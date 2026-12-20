@@ -520,8 +520,8 @@ export default {
     "restraint.eye_closed": "閉眼",
     "restraint.mouth_open": "張嘴",
     "restraint.mouth_closed": "閉嘴",
-    "restraint.mouth_tongue": "伸舌",
-    "restraint.mouth_ahegao": "阿黑顏",
+    "restraint.mouth_tongue": "伸舌（Ahegao）",
+
     "restraint.eye_blind": "失明",
     "restraint.eye_state": "眼睛",
     "restraint.mouth_gag": "混淆",

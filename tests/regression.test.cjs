@@ -2104,20 +2104,28 @@ test('locale aliases, Traditional Chinese and localized legacy labels follow lan
 
 test('restraint runtime hooks apply persisted active state on load and refresh', () => {
     const hooks = {};
+    const priorities = {};
     const { api, context, player } = session({
         ServerSend: () => {},
         ServerPlayerIsInChatRoom: () => true,
         ChatRoomCharacterExpressionUpdate: () => {},
         SpeechGagLevelLookup: { GagTotal: 8, GagNormal: 4 },
     });
-    api.restraintRules.setupRestraintHooks({ hookFunction: (name, _priority, fn) => { hooks[name] = fn; } });
+    player.GetBlindLevel = () => 0;
+    api.restraintRules.setupRestraintHooks({ hookFunction: (name, priority, fn) => { hooks[name] = fn; priorities[name] = priority; } });
     assert.equal(typeof hooks.CharacterLoadEffect, 'function');
     assert.equal(typeof hooks.PoseRefresh, 'function');
     assert.equal(typeof hooks.CharacterLoadCanvas, 'function');
     assert.equal(typeof hooks.SpeechGetGagLevel, 'function');
     assert.equal(typeof hooks.ActivityExpression, 'function');
     assert.equal(typeof hooks.DrawCharacter, 'function');
-    assert.equal(hooks['Player.GetBlindLevel'], undefined, 'blindness is left to native item Effect, no GetBlindLevel hook');
+    assert.equal(typeof hooks['Player.GetBlindLevel'], 'function', 'outer compatibility hook restores native blind cache');
+    assert.ok(priorities['Player.GetBlindLevel'] >= 1000000, 'blind compatibility hook runs outside third-party hooks');
+    // 外部钩子把 BC 原版缓存值吞成 0 时，恢复原版算好的 _BlindLevel；不自算等级
+    player._BlindLevel = 3;
+    assert.equal(hooks['Player.GetBlindLevel'].call(player, [false], () => 0), 3);
+    assert.equal(hooks['Player.GetBlindLevel'].call(player, [true], () => 1), 1, 'eyesOnly keeps inner result');
+    player._BlindLevel = undefined;
 
     const item = {
         Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } },
@@ -2157,7 +2165,7 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     // 闭眼控制不写入 Closed 表情，避免 BC 把双眼 Closed 额外算成 2 级失明；视觉由眨眼画布实现
     assert.equal(player.Appearance[1].Property.Expression, null);
     assert.equal(player.Appearance[2].Property.Expression, null);
-    assert.equal(player.Appearance[3].Property.Expression, 'TonguePinch');
+    assert.equal(player.Appearance[3].Property.Expression, 'Ahegao', 'tongue uses BC native Ahegao mouth expression');
 
     // 闭眼时绘制使用 CanvasBlink，确保所有眼部素材都能显示闭眼
     player.Canvas = { name: 'normal' };
@@ -2299,7 +2307,7 @@ test('restraint rules sanitize tie states, derive native fields and apply facial
     rules.applyRestraintFacialEffects(character, { eyeExpression: 'Closed', mouthExpression: 'Tongue' });
     assert.equal(eyes.Property.Expression, null, 'closed eye control uses blink canvas instead of Closed expression');
     assert.equal(eyes2.Property.Expression, null);
-    assert.equal(mouth.Property.Expression, 'TonguePinch');
+    assert.equal(mouth.Property.Expression, 'Ahegao');
     rules.applyRestraintFacialEffects(character, { eyeExpression: '', mouthExpression: 'Open' });
     assert.equal(eyes.Property.Expression, 'Dazed', 'removed eye control restores original expression');
     assert.equal(eyes2.Property.Expression, null);
@@ -2392,7 +2400,7 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.deepEqual(JSON.parse(JSON.stringify(player.ActivePoseMapping)), { BodyUpper: 'BackBoxTie', BodyLower: 'BaseLower' });
     assert.equal(player.Appearance[1].Property.Expression, null);
     assert.equal(player.Appearance[2].Property.Expression, null);
-    assert.equal(player.Appearance[3].Property.Expression, 'TonguePinch');
+    assert.equal(player.Appearance[3].Property.Expression, 'Ahegao');
     const poseUpdates = sentPose.filter(entry => entry.type === 'ChatRoomCharacterPoseUpdate');
     assert.deepEqual(JSON.parse(JSON.stringify(poseUpdates)), [{
         type: 'ChatRoomCharacterPoseUpdate',

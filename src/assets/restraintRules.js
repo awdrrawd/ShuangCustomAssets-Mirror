@@ -294,10 +294,11 @@ function facialTargets(state) {
     // 这样失明等级完全只由道具的原生 Effect（BlindLight/Normal/Heavy）决定。
     const targetEyes = eye === "Closed" || eye === "Open" ? null : undefined;
     const mouth = state?.mouthExpression;
+    // 直接写入 BC 原生的 Mouth.Property.Expression；「伸舌」对应原生的 Ahegao 表情，
+    // TonguePinch 是另一种嘴型（咬舌/吐舌），不再用作伸舌。
     const targetMouth = mouth === "Open" ? "Open"
         : mouth === "Closed" ? null
-            : mouth === "Tongue" ? "TonguePinch"
-                : mouth === "Ahegao" ? "Ahegao" : undefined;
+            : mouth === "Tongue" || mouth === "Ahegao" ? "Ahegao" : undefined;
     return { Eyes: targetEyes, Eyes2: targetEyes, Mouth: targetMouth };
 }
 
@@ -580,8 +581,57 @@ export function setupRestraintHooks(HookManager) {
     // 失明/混淆不自己算等级：只把当前捆法映射成 BC 原生 Property.Effect
     // （BlindLight/BlindNormal/BlindHeavy、GagLight/GagNormal/GagHeavy/GagTotal），
     // 由原版 CharacterGetEffects / GetBlindLevel / CharacterGetDarkFactor 生效。
+    //
+    // 兼容：实测有第三方 mod 也钩住 Player.GetBlindLevel 并吞掉返回值（BC 原生
+    // 缓存 C._BlindLevel 已是真实等级，GetBlindLevel() 却返回 0）。这里用 ModSDK 钩子
+    // 放在最外层，不自算等级，只恢复 BC 原版算好的 _BlindLevel 缓存；没有外部干扰时
+    // 返回值与 BC 原版完全一致。不要直接覆盖方法（BCX 会检测为未知修改）；登录重建
+    // Player 时 bcModSdk 可能缓存旧对象，需要把 SDK 路由重挂到当前 Player。
+    let blindHookRegistered = false;
+    const blindHookHandler = function (args, next) {
+        const base = Number(next(args)) || 0;
+        if (args?.[0]) return base;
+        try {
+            const C = this && typeof this === "object" && Array.isArray(this.Appearance)
+                ? this : (typeof Player !== "undefined" ? Player : null);
+            const cached = C && typeof C._BlindLevel === "number" ? C._BlindLevel : 0;
+            if (cached > base) return cached;
+        } catch { /* ignore */ }
+        return base;
+    };
+    const installPlayerBlindHook = () => {
+        try {
+            const C = typeof Player !== "undefined" ? Player : null;
+            if (!C || typeof C !== "object") return;
+            if (!blindHookRegistered) {
+                if (typeof C.GetBlindLevel !== "function") return;
+                HookManager.hookFunction("Player.GetBlindLevel", 1000000, blindHookHandler);
+                blindHookRegistered = true;
+            }
+            const patchingInfo = globalThis.bcModSdk && typeof globalThis.bcModSdk.getPatchingInfo === "function"
+                ? globalThis.bcModSdk.getPatchingInfo() : null;
+            const entry = patchingInfo && typeof patchingInfo.get === "function"
+                ? patchingInfo.get("Player.GetBlindLevel") : null;
+            const router = entry && entry.sdkEntrypoint;
+            if (typeof router === "function" && C.GetBlindLevel !== router) {
+                try { C.GetBlindLevel = router; } catch { /* 无法重挂时等待下一次刷新 */ }
+            }
+        } catch (error) {
+            console.warn("[ShuangAssets] 注册 Player.GetBlindLevel 兼容钩子失败", error);
+        }
+    };
+    installPlayerBlindHook();
+    if (typeof HookManager.afterPlayerLogin === "function") {
+        try { HookManager.afterPlayerLogin(installPlayerBlindHook); } catch { /* ignore */ }
+    }
+    safeWrap("CharacterCreatePlayer", 0, (args, next) => {
+        const result = next(args);
+        try { installPlayerBlindHook(); } catch { /* ignore */ }
+        return result;
+    });
     safeWrap("CharacterLoadEffect", 0, (args, next) => {
         debugState.loadTicks++;
+        try { installPlayerBlindHook(); } catch { /* ignore */ }
         try { ensureRestraintOnCharacter(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制效果应用失败", error); }
         return next(args);
     });
@@ -613,6 +663,7 @@ export function setupRestraintHooks(HookManager) {
     // 画布重建前再同步一次眼口表情，避免画布和效果列表不同步
     safeWrap("CharacterLoadCanvas", 0, (args, next) => {
         debugState.canvasTicks++;
+        try { installPlayerBlindHook(); } catch { /* ignore */ }
         try { ensureRestraintOnCharacter(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制画布同步失败", error); }
         try {
             return next(args);
