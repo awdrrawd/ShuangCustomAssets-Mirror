@@ -534,6 +534,7 @@ export default {
     "restraint.name_hint": "Натисніть, щоб перейменувати",
     "restraint.category_clear_hint": "Очистити всі дозволені пози цієї категорії",
     "restraint.allow_pose_hint": "Перемкнути дозволену позу \"{0}\"",
+    "restraint.pose_unavailable": "Цільовий персонаж не може перейти в цю позу",
     "restraint.save": "Зберегти",
     "restraint.save_hint": "Зберегти та повернутися до списку",
     "restraint.cancel": "Скасувати",

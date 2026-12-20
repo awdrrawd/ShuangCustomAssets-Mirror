@@ -534,6 +534,7 @@ export default {
     "restraint.name_hint": "Click to rename",
     "restraint.category_clear_hint": "Clear all allowed poses in this category",
     "restraint.allow_pose_hint": "Toggle allowed pose \"{0}\"",
+    "restraint.pose_unavailable": "The target character cannot switch to this pose",
     "restraint.save": "Save",
     "restraint.save_hint": "Save and return to list",
     "restraint.cancel": "Cancel",

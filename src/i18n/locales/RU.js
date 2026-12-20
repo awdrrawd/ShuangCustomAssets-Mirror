@@ -534,6 +534,7 @@ export default {
     "restraint.name_hint": "Нажмите, чтобы переименовать",
     "restraint.category_clear_hint": "Очистить все разрешённые позы этой категории",
     "restraint.allow_pose_hint": "Переключить разрешённую позу \"{0}\"",
+    "restraint.pose_unavailable": "Целевой персонаж не может переключиться в эту позу",
     "restraint.save": "Сохранить",
     "restraint.save_hint": "Сохранить и вернуться к списку",
     "restraint.cancel": "Отмена",

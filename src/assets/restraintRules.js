@@ -45,6 +45,61 @@ export function poseCategoryOf(pose) {
     return POSE_CATEGORY_BY_NAME.get(pose) ?? "";
 }
 
+function itemAllowActivePose(item) {
+    const property = item?.Property;
+    if (property && property.AllowActivePose !== undefined && property.AllowActivePose !== null) {
+        return property.AllowActivePose;
+    }
+    const assetValue = item?.Asset?.AllowActivePose;
+    return assetValue === undefined || assetValue === null ? [] : assetValue;
+}
+
+/**
+ * 计算目标角色当前可以切换的姿势集合（与 BC PoseRefresh 的 AllowActivePose 交集规则一致）。
+ * 传入 ignoredItem 时忽略该道具自身的限制；编辑页用它排除正在编辑的自定义贴图，
+ * 否则编辑已启用方案时只能保留当前已允许的姿势，无法放宽。仅用于编辑页可选项，
+ * 导入和穿戴路径不调用、不做冲突校验。
+ * @param {object | null | undefined} C
+ * @param {object | null} [ignoredItem]
+ * @returns {Set<string>}
+ */
+export function getSwitchableRestraintPoses(C, ignoredItem = null) {
+    const allPoses = new Set(Object.values(POSE_CATEGORIES).flatMap(category => category.poses));
+    if (!C || !Array.isArray(C.Appearance)) return allPoses;
+
+    const allowedByCategory = {};
+    for (const item of C.Appearance) {
+        if (!item || item === ignoredItem) continue;
+        const raw = itemAllowActivePose(item);
+        if (!Array.isArray(raw) || raw.length === 0) continue;
+        const itemAllowed = {};
+        for (const poseName of raw) {
+            const category = poseCategoryOf(poseName);
+            if (!category) continue;
+            (itemAllowed[category] ??= []).push(poseName);
+        }
+        for (const [category, poses] of Object.entries(itemAllowed)) {
+            const current = allowedByCategory[category];
+            allowedByCategory[category] = current
+                ? current.filter(pose => poses.includes(pose))
+                : [...poses];
+        }
+        // BodyUpper / BodyLower 与 BodyFull 互斥（与 BC PoseRefresh 一致）
+        if ((itemAllowed.BodyUpper || itemAllowed.BodyLower) && !itemAllowed.BodyFull) {
+            allowedByCategory.BodyFull = [];
+        }
+    }
+
+    const result = new Set();
+    for (const [category, def] of Object.entries(POSE_CATEGORIES)) {
+        const allowed = allowedByCategory[category];
+        for (const pose of def.poses) {
+            if (!allowed || allowed.includes(pose)) result.add(pose);
+        }
+    }
+    return result;
+}
+
 function cleanText(value, maxLength) {
     return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }

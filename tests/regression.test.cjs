@@ -2445,6 +2445,89 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.equal(item.Property.RestraintStates[1].name, 'Box Tie · Standing/Kneel');
 });
 
+test('restraint switchable poses follow BC intersections and ignore the edited item', () => {
+    const { api } = session();
+    const rules = api.restraintRules;
+    const all = Object.values(api.constants.POSE_CATEGORIES).flatMap(category => category.poses).sort();
+    const sorted = value => [...value].sort();
+
+    assert.deepEqual(sorted(rules.getSwitchableRestraintPoses(null)), all, 'no target means every pose is selectable');
+    const edited = { Asset: { Name: '自定义贴图' }, Property: { AllowActivePose: ['BackBoxTie'] } };
+    const onlyEdited = { Appearance: [edited] };
+    assert.equal(rules.getSwitchableRestraintPoses(onlyEdited).has('BaseUpper'), false);
+    assert.equal(rules.getSwitchableRestraintPoses(onlyEdited).has('BaseLower'), true);
+    assert.deepEqual(sorted(rules.getSwitchableRestraintPoses(onlyEdited, edited)), all, 'edited item restriction is ignored');
+
+    const rope = { Property: { AllowActivePose: ['BackBoxTie', 'BaseLower', 'Kneel', 'Hogtied'] } };
+    const glove = { Property: { AllowActivePose: ['BackBoxTie', 'BaseLower', 'KneelingSpread', 'Hogtied'] } };
+    assert.deepEqual(sorted(rules.getSwitchableRestraintPoses({ Appearance: [rope, glove] })),
+        ['BackBoxTie', 'BaseLower', 'Hogtied'], 'intersection per category, including BodyFull');
+
+    const emptyOverride = { Asset: { AllowActivePose: ['BaseUpper'] }, Property: { AllowActivePose: [] } };
+    assert.deepEqual(sorted(rules.getSwitchableRestraintPoses({ Appearance: [emptyOverride] })), all,
+        'an empty Property.AllowActivePose takes precedence over Asset.AllowActivePose like BC');
+    const assetFallback = { Asset: { AllowActivePose: ['Kneel'] }, Property: {} };
+    const fallback = rules.getSwitchableRestraintPoses({ Appearance: [assetFallback] });
+    assert.equal(fallback.has('Kneel'), true);
+    assert.equal(fallback.has('Spread'), false);
+    assert.equal(fallback.has('Hogtied'), false, 'upper/lower restriction excludes BodyFull');
+});
+
+test('restraint editor only toggles poses switchable by the target and preserves imported limits', () => {
+    let mouse = { x: 0, y: 0 };
+    const { api, context, player } = session({
+        MouseIn: (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h,
+        CharacterRefresh: () => {},
+        ServerSend: () => {},
+    });
+    const item = {
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Property: {
+            Textures: [],
+            RestraintStates: [{
+                id: 's1', name: 'Imported', allowPose: ['Hogtied'],
+                blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '',
+            }],
+            ActiveRestraintState: '', SetPose: [], AllowActivePose: [], Effect: [],
+        },
+    };
+    const rope = {
+        Asset: { Name: 'Rope', Group: { Name: 'ItemArms' } },
+        Property: { AllowActivePose: ['BackBoxTie', 'BaseLower', 'Kneel'] },
+    };
+    player.Appearance = [item, rope];
+    context.DialogFocusItem = item;
+    const click = (x, y) => {
+        mouse = { x, y };
+        if (api.shared.state.currentView === 'restraintEdit') api.restraintPanel.handleRestraintEditorClick(item);
+        else if (api.shared.state.currentView === 'restraintList') api.restraintPanel.handleRestraintListClick(item);
+        else assert.fail(`unexpected view ${api.shared.state.currentView}`);
+    };
+
+    api.shared.state.currentView = 'restraintList';
+    click(1200, 472); // 编辑已导入方案
+    assert.equal(api.shared.state.currentView, 'restraintEdit');
+    assert.deepEqual(JSON.parse(JSON.stringify(api.shared.state.restraintDraft.allowPose)), ['Hogtied']);
+    click(1370, 840); // 不改任何内容直接保存
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.RestraintStates[0].allowPose)), ['Hogtied'],
+        'opening and saving does not filter pre-existing imported restrictions');
+
+    click(1200, 472); // 再次进入编辑
+    click(1177, 592); // 取消已选但当前不可切换的 Hogtied
+    assert.equal(api.shared.state.restraintDraft.allowPose.includes('Hogtied'), false);
+    click(1177, 504); // BaseUpper：目标被绳子限制，不允许选择
+    assert.equal(api.shared.state.restraintDraft.allowPose.includes('BaseUpper'), false);
+    assert.equal(api.shared.state.statusMessage?.text, api.i18n.t('restraint.pose_unavailable'));
+    click(1597, 504); // BackBoxTie：绳子允许
+    click(1420, 548); // Kneel：绳子允许
+    click(1700, 548); // Spread：绳子不允许
+    assert.deepEqual(JSON.parse(JSON.stringify(api.shared.state.restraintDraft.allowPose)),
+        ['BackBoxTie', 'Kneel']);
+    click(1370, 840);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.RestraintStates[0].allowPose)),
+        ['BackBoxTie', 'Kneel']);
+});
+
 test('restraint editor buttons show native pose and expression icons with text fallback', () => {
     const fitted = [], icons = [];
     let iconReady = false;

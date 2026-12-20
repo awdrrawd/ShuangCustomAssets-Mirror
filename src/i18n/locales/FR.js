@@ -534,6 +534,7 @@ export default {
     "restraint.name_hint": "Cliquer pour renommer",
     "restraint.category_clear_hint": "Effacer toutes les poses autorisées de cette catégorie",
     "restraint.allow_pose_hint": "Basculer la pose autorisée \"{0}\"",
+    "restraint.pose_unavailable": "Le personnage cible ne peut pas passer à cette pose",
     "restraint.save": "Enregistrer",
     "restraint.save_hint": "Enregistrer et revenir à la liste",
     "restraint.cancel": "Annuler",

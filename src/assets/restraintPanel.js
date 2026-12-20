@@ -20,6 +20,7 @@ import {
     applyRestraintActivePose,
     applyRestraintFacialEffects,
     resolveRestraintItem,
+    getSwitchableRestraintPoses,
 } from "./restraintRules.js";
 
 const PAGE_SIZE = 6;
@@ -78,6 +79,12 @@ function touchProperty(item) {
 function getStates(item) {
     const { item: target } = resolveRestraintItem(item);
     return withDisplayNames(sanitizeRestraintStates(target?.Property?.RestraintStates));
+}
+
+function editorAvailablePoses(item) {
+    const { C, item: target } = resolveRestraintItem(item);
+    // 排除正在编辑的道具自身当前限制，避免方案启用后无法放宽允许姿势
+    return getSwitchableRestraintPoses(C, target);
 }
 
 function poseLabel(poseName) {
@@ -576,7 +583,7 @@ export function handleRestraintListClick(item) {
     }
 }
 
-function drawEditorCategory(draft, cat, index) {
+function drawEditorCategory(draft, cat, index, availablePoses) {
     const blockY = EDITOR.startY + index * EDITOR.blockStep;
     const poses = cat.poses;
     const restricted = poses.some(pose => draft.allowPose.includes(pose));
@@ -587,10 +594,14 @@ function drawEditorCategory(draft, cat, index) {
     for (let i = 0; i < poses.length; i++) {
         const pose = poses[i];
         const x = EDITOR.allowX + i * (EDITOR.allowW + EDITOR.allowGap);
+        const selected = draft.allowPose.includes(pose);
+        const available = availablePoses.has(pose);
         drawIconLabelButton(x, blockY, EDITOR.allowW, EDITOR.btnH, poseLabel(pose),
-            draft.allowPose.includes(pose) ? "#FF9800" : "White",
+            selected ? "#FF9800" : available ? "White" : "#BDBDBD",
             poseIconPath(pose), BTN_ICON_SIZE,
-            t("restraint.allow_pose_hint", [poseLabel(pose)]));
+            available || selected
+                ? t("restraint.allow_pose_hint", [poseLabel(pose)])
+                : t("restraint.pose_unavailable"));
     }
 }
 
@@ -650,8 +661,9 @@ export function drawRestraintEditor(item) {
     DrawButton(EDITOR.nameX, EDITOR.nameY, EDITOR.nameW, EDITOR.nameH,
         displayName || t("restraint.default_name"), "White", null, t("restraint.name_hint"), false);
 
+    const availablePoses = editorAvailablePoses(item);
     Object.values(POSE_CATEGORIES).forEach((category, index) => {
-        drawEditorCategory(draft, category, index);
+        drawEditorCategory(draft, category, index, availablePoses);
     });
     drawEyeMouthSections(draft);
 
@@ -689,6 +701,7 @@ export function handleRestraintEditorClick(item) {
         return;
     }
 
+    const availablePoses = editorAvailablePoses(item);
     const categories = Object.values(POSE_CATEGORIES);
     for (let categoryIndex = 0; categoryIndex < categories.length; categoryIndex++) {
         const category = categories[categoryIndex];
@@ -701,6 +714,11 @@ export function handleRestraintEditorClick(item) {
             const pose = category.poses[i];
             const allowX = EDITOR.allowX + i * (EDITOR.allowW + EDITOR.allowGap);
             if (MouseIn(allowX, blockY, EDITOR.allowW, EDITOR.btnH)) {
+                const selected = draft.allowPose.includes(pose);
+                if (!selected && !availablePoses.has(pose)) {
+                    showStatus(t("restraint.pose_unavailable"), "#FFB74D");
+                    return;
+                }
                 toggleAllowedPose(draft, pose);
                 return;
             }

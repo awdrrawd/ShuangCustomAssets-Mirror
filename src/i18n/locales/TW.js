@@ -534,6 +534,7 @@ export default {
     "restraint.name_hint": "點擊修改名稱",
     "restraint.category_clear_hint": "清空本類的允許姿勢",
     "restraint.allow_pose_hint": "切換允許姿勢「{0}」",
+    "restraint.pose_unavailable": "目前目標玩家無法切換此姿勢",
     "restraint.save": "儲存",
     "restraint.save_hint": "儲存並返回列表",
     "restraint.cancel": "取消",

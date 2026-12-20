@@ -534,6 +534,7 @@ export default {
     "restraint.name_hint": "Zum Umbenennen klicken",
     "restraint.category_clear_hint": "Alle erlaubten Posen dieser Kategorie leeren",
     "restraint.allow_pose_hint": "Erlaubte Pose \"{0}\" umschalten",
+    "restraint.pose_unavailable": "Die Zielfigur kann nicht in diese Pose wechseln",
     "restraint.save": "Speichern",
     "restraint.save_hint": "Speichern und zur Liste zurückkehren",
     "restraint.cancel": "Abbrechen",
