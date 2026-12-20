@@ -2119,7 +2119,6 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(typeof hooks.SpeechGetGagLevel, 'function');
     assert.equal(typeof hooks.ActivityExpression, 'function');
     assert.equal(typeof hooks['Player.GetBlindLevel'], 'function');
-    assert.equal(typeof hooks.CharacterGetDarkFactor, 'function');
     assert.equal(typeof hooks.DrawCharacter, 'function');
 
     const item = {
@@ -2158,18 +2157,16 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     player.Effect = [];
     const blindHook = hooks['Player.GetBlindLevel'];
     assert.equal(blindHook.call(player, [false], () => 0), 3, 'blind hook reflects active blindLevel even if original returns 0');
+    // 模拟 BC 原版：闭眼时额外 +2 失明；钩子应在调用原版时临时忽略本插件强制的闭眼
+    const nativeBlind = () => (player.Appearance[1].Property.Expression === 'Closed' ? 2 : 0);
     player.GameplaySettings.SensDepChatLog = 'SensDepLight';
     assert.equal(blindHook.call(player, [false], () => 0), 2, 'SensDepLight clamps blind level to 2');
     player.GameplaySettings.SensDepChatLog = 'Normal';
-    assert.equal(hooks.CharacterGetDarkFactor([player], () => 1), 0, 'blindLevel 3 forces black background even if GetBlindLevel returns 0');
-    item.Property.RestraintStates[0].blindLevel = 2;
-    assert.equal(hooks.CharacterGetDarkFactor([player], () => 1), 0.15);
-    item.Property.RestraintStates[0].blindLevel = 1;
-    assert.equal(hooks.CharacterGetDarkFactor([player], () => 1), 0.3);
     item.Property.RestraintStates[0].blindLevel = 0;
-    assert.equal(blindHook.call(player, [false], () => 0), 0, 'blindLevel 0 adds no blindness even with closed eyes');
-    assert.equal(hooks.CharacterGetDarkFactor([player], () => 1), 1, 'blindLevel 0 leaves dark factor unchanged');
+    assert.equal(blindHook.call(player, [false], () => 0), 0, 'blindLevel 0 does not gain blindness from forced closed eyes');
+    assert.equal(player.Appearance[1].Property.Expression, 'Closed', 'temporarily hidden eye expression is restored');
     item.Property.RestraintStates[0].blindLevel = 3;
+    assert.equal(blindHook.call(player, [false], nativeBlind), 3, 'native blind result still applies alongside restraint level');
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), ['Kneel', 'KneelingSpread', 'Spread']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindHeavy', 'GagTotal']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
@@ -2232,6 +2229,23 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(player.Appearance[1].Property.Expression, null);
     assert.equal(player.Appearance[2].Property.Expression, null);
     assert.equal(player.Appearance[3].Property.Expression, null);
+});
+
+test('restraint blind hook reattaches ModSDK router after Player is recreated', () => {
+    const hooks = {};
+    const fakeRouter = function () { return 0; };
+    const patching = new Map([['Player.GetBlindLevel', { sdkEntrypoint: fakeRouter }]]);
+    const { api, context, player } = session({
+        bcModSdk: { getPatchingInfo: () => patching },
+    });
+    player.GetBlindLevel = () => 0;
+    api.restraintRules.setupRestraintHooks({ hookFunction: (name, _priority, fn) => { hooks[name] = fn; } });
+    assert.equal(player.GetBlindLevel, fakeRouter, 'router is attached to the initial player');
+
+    const nextPlayer = { MemberNumber: 42, Appearance: [], IsPlayer: () => true, GetBlindLevel() { return 0; } };
+    context.Player = nextPlayer;
+    hooks.CharacterLoadEffect([nextPlayer], () => {});
+    assert.equal(nextPlayer.GetBlindLevel, fakeRouter, 'router is reattached after Player is recreated');
 });
 
 test('restraint rules sanitize tie states, derive native fields and apply facial effects', () => {
