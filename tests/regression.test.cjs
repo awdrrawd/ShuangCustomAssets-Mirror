@@ -2364,6 +2364,7 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     click(1180, 860); // 新建方案
     assert.equal(api.shared.state.currentView, 'restraintEdit');
     assert.equal(api.shared.state.restraintDraft.name, '', 'new states are auto-named on save unless renamed');
+    assert.equal(api.shared.state.restraintDraftAutoName, true);
 
     click(1410, 448); // 点击名称
     assert.equal(api.shared.state.restraintDraft.name, 'Back hands');
@@ -2431,6 +2432,14 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.equal(item.Property.RestraintStates.length, 2);
     const autoNamed = item.Property.RestraintStates[1];
     assert.equal(autoNamed.name, 'Box Tie · Kneel');
+
+    // 再次编辑自动命名的方案，改动姿势后保存会按新内容更新名称
+    click(1780, 513); // 编辑第二行
+    assert.equal(api.shared.state.currentView, 'restraintEdit');
+    assert.equal(api.shared.state.restraintDraftAutoName, true);
+    click(1177, 548); // 腿部：Standing
+    click(1370, 840); // 保存
+    assert.equal(item.Property.RestraintStates[1].name, 'Box Tie · Standing/Kneel');
 });
 
 test('all tutorial pages render the current locale, including after a language switch', () => {

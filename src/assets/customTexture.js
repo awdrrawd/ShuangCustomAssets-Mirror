@@ -184,6 +184,7 @@ const extended = {
             state.restraintPage = 0;
             state.restraintEditIndex = -1;
             state.restraintDraft = null;
+            state.restraintDraftAutoName = false;
             state.hideDetailCategory = 0;
             state.hideDetailPage = 0;
             state.originalHideOverrides = null;
@@ -216,7 +217,7 @@ const extended = {
             } else if (state.currentView === "restraintList") {
                 drawRestraintList(item);
             } else if (state.currentView === "restraintEdit") {
-                drawRestraintEditor();
+                drawRestraintEditor(item);
             } else {
                 drawTextureListMain(item, data, isItemLockedForPlayer(item));
             }
@@ -298,6 +299,7 @@ const extended = {
             state.restraintPage = 0;
             state.restraintEditIndex = -1;
             state.restraintDraft = null;
+            state.restraintDraftAutoName = false;
             state.hideDetailCategory = 0;
             state.hideDetailPage = 0;
             state.originalHideOverrides = null;

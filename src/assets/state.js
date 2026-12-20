@@ -15,6 +15,7 @@ export const state = {
     restraintPage: 0,
     restraintEditIndex: -1,
     restraintDraft: null,
+    restraintDraftAutoName: false,
     hideDetailCategory: 0, // 详细调整：当前分类索引
     hideDetailPage: 0,     // 详细调整：当前页码
     originalHideOverrides: null, // 进入详细调整前的逐组覆盖快照（取消/退出时还原）
