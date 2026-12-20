@@ -596,46 +596,49 @@ export function setupRestraintHooks(HookManager) {
     // 这类对象路径只缓存首次解析到的 Player；若缓存的旧 Player 已不是当前对象，需要把同一个
     // ModSDK 路由函数重新指到新 Player 上，否则钩子会一直留在旧对象上不生效。
     let blindHookRegistered = false;
+    const blindHookHandler = function (args, next) {
+        debugState.blindHookTicks++;
+        const C = this && typeof this === "object" && Array.isArray(this.Appearance)
+            ? this : (typeof Player !== "undefined" ? Player : null);
+        let base = 0;
+        try {
+            // 失明等级独立于「眼睛闭眼」开关：若闭眼是本插件捆法强制的，
+            // 调用 BC 原版计算时临时忽略闭眼表情，避免原版把闭眼额外算成失明 2 级；
+            // 其余效果（失明 Effect、其他道具、工艺、SensDep 上限）完全交给原版。
+            const hideForcedClosed = C && !Boolean(args?.[0]) && forcedEyeClosed(C);
+            if (hideForcedClosed) {
+                const eyes = findAppearanceItem(C, "Eyes");
+                const eyes2 = findAppearanceItem(C, "Eyes2");
+                const restore = [];
+                for (const entry of [eyes, eyes2]) {
+                    if (entry?.Property?.Expression !== "Closed") continue;
+                    restore.push([entry.Property, entry.Property.Expression]);
+                    entry.Property.Expression = null;
+                }
+                try {
+                    base = Number(next(args)) || 0;
+                } finally {
+                    for (const [property, expression] of restore) property.Expression = expression;
+                }
+            } else {
+                base = Number(next(args)) || 0;
+            }
+        } catch { base = 0; }
+        let own = 0;
+        try {
+            if (C) own = restraintBlindLevel(C, Boolean(args?.[0]));
+        } catch { own = 0; }
+        return Math.max(base, own);
+    };
     const installPlayerBlindHook = () => {
         try {
             const C = typeof Player !== "undefined" ? Player : null;
-            if (!C || typeof C.GetBlindLevel !== "function") return;
-            if (typeof C.MemberNumber !== "number" || C.MemberNumber <= 0) return;
+            if (!C || typeof C !== "object") return;
             if (!blindHookRegistered) {
-                HookManager.hookFunction("Player.GetBlindLevel", 0, function (args, next) {
-                    debugState.blindHookTicks++;
-                    const C = this && typeof this === "object" && Array.isArray(this.Appearance)
-                        ? this : (typeof Player !== "undefined" ? Player : null);
-                    let base = 0;
-                    try {
-                        // 失明等级独立于「眼睛闭眼」开关：若闭眼是本插件捆法强制的，
-                        // 调用 BC 原版计算时临时忽略闭眼表情，避免原版把闭眼额外算成失明 2 级；
-                        // 其余效果（失明 Effect、其他道具、工艺、SensDep 上限）完全交给原版。
-                        const hideForcedClosed = C && !Boolean(args?.[0]) && forcedEyeClosed(C);
-                        if (hideForcedClosed) {
-                            const eyes = findAppearanceItem(C, "Eyes");
-                            const eyes2 = findAppearanceItem(C, "Eyes2");
-                            const restore = [];
-                            for (const entry of [eyes, eyes2]) {
-                                if (entry?.Property?.Expression !== "Closed") continue;
-                                restore.push([entry.Property, entry.Property.Expression]);
-                                entry.Property.Expression = null;
-                            }
-                            try {
-                                base = Number(next(args)) || 0;
-                            } finally {
-                                for (const [property, expression] of restore) property.Expression = expression;
-                            }
-                        } else {
-                            base = Number(next(args)) || 0;
-                        }
-                    } catch { base = 0; }
-                    let own = 0;
-                    try {
-                        if (C) own = restraintBlindLevel(C, Boolean(args?.[0]));
-                    } catch { own = 0; }
-                    return Math.max(base, own);
-                });
+                if (typeof C.GetBlindLevel !== "function") return;
+                // 尽早通过 ModSDK 解析并缓存路径：不依赖登录时机；登录重建 Player 后
+                // 下面会用同一个 SDK 路由函数重挂到新 Player 上。
+                HookManager.hookFunction("Player.GetBlindLevel", 0, blindHookHandler);
                 blindHookRegistered = true;
             }
             const patchingInfo = globalThis.bcModSdk && typeof globalThis.bcModSdk.getPatchingInfo === "function"
