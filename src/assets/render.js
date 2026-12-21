@@ -1,4 +1,6 @@
 import { drawCapturedTexture, captureTextureGeometry, clearTextureGeometry } from "./freeTransform.js";
+import { captureMaskGeometry } from "./maskTransform.js";
+import { computeMaskLayout, MASK_SHAPE_CUSTOM, normalizeMaskPoints } from "@lib/textureMask.mjs";
 /**
  * 自定义贴图道具 - AfterDraw 渲染逻辑
  * 提取自 extended.AfterDraw hook，每图层渲染自定义贴图
@@ -8,7 +10,7 @@ import { ASSET_NAME, LAYER_NAMES, UNTRUSTED_DOMAIN_IMAGE_URL } from "./constants
 import { updateHideArray } from "./hideArray.js";
 import {
     resolvePoseParams, resolveCharacterParams, renderParamsEqual,
-    getBlockedPlayers, isTextureBlocked, resolveTextureImageUrl, getMaskImage
+    getBlockedPlayers, isTextureBlocked, resolveTextureImageUrl, getMaskImage, resolveMaskPlan
 } from "./textureReadiness.js";
 import { getCorsImage } from "@lib/utils.js";
 import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
@@ -177,6 +179,67 @@ export function renderTexture(data, originalFunction, drawData) {
     }
 }
 
+function buildMaskCacheKey(params, maskInfo, layout) {
+    const source = maskInfo.sourceUrl || maskInfo.url || "";
+    const epoch = getTextureRenderEpoch(source);
+    const mode = maskInfo.plan.mode;
+    const points = maskInfo.plan.shape === MASK_SHAPE_CUSTOM
+        ? JSON.stringify(normalizeMaskPoints(params?.MaskPoints))
+        : "";
+    const layoutKey = [
+        layout?.independent ? 1 : 0, layout?.width, layout?.height,
+        layout?.centerX, layout?.centerY, layout?.rotation,
+        layout?.mirrorH ? 1 : 0, layout?.mirrorV ? 1 : 0,
+        params?.OffsetX, params?.OffsetY, params?.MirrorH ? 1 : 0, params?.MirrorV ? 1 : 0,
+    ].join("_");
+    return `${epoch}_${source}_${mode}_${maskInfo.plan.shape || "image"}_${maskInfo.width}x${maskInfo.height}_${layoutKey}_${points}`;
+}
+
+function drawCustomMaskPath(ctx2d, params, maskInfo, layout) {
+    const points = normalizeMaskPoints(params?.MaskPoints);
+    if (points.length < 3) return;
+    const sourceW = Math.max(1, Number(maskInfo.width) || Number(layout.sourceWidth) || 1);
+    const sourceH = Math.max(1, Number(maskInfo.height) || Number(layout.sourceHeight) || 1);
+    ctx2d.beginPath();
+    for (let i = 0; i < points.length; i++) {
+        const x = (points[i][0] / sourceW - 0.5) * layout.width;
+        const y = (points[i][1] / sourceH - 0.5) * layout.height;
+        if (i === 0) ctx2d.moveTo(x, y);
+        else ctx2d.lineTo(x, y);
+    }
+    ctx2d.closePath();
+    ctx2d.fillStyle = "#ffffff";
+    ctx2d.fill();
+}
+
+/**
+ * 在当前 tempCanvas 上叠加蒙版。
+ * 跟随贴图（旧行为）直接在贴图变换内把蒙版拉伸到贴图矩形；
+ * 独立模式脱离贴图变换，用蒙版自己的布局映射到 tempCanvas 像素空间（只影响蒙版，不移动贴图）。
+ */
+function drawMaskComposite(ctx2d, params, maskInfo, layout, geometry, bboxWidth, bboxHeight) {
+    if (!layout || layout.width <= 0 || layout.height <= 0) return;
+    if (!layout.independent) {
+        if (maskInfo.image) ctx2d.drawImage(maskInfo.image, -layout.width / 2, -layout.height / 2, layout.width, layout.height);
+        return;
+    }
+    const textureLeft = geometry.centerX - bboxWidth / 2;
+    const textureTop = geometry.centerY - bboxHeight / 2;
+    const centerX = layout.centerX - textureLeft;
+    const centerY = layout.centerY - textureTop;
+    ctx2d.setTransform(1, 0, 0, 1, 0, 0);
+    ctx2d.save();
+    ctx2d.translate(centerX, centerY);
+    ctx2d.rotate((layout.rotation || 0) * Math.PI / 180);
+    ctx2d.scale(layout.mirrorH ? -1 : 1, layout.mirrorV ? -1 : 1);
+    if (maskInfo.plan.shape === MASK_SHAPE_CUSTOM) {
+        drawCustomMaskPath(ctx2d, params, maskInfo, layout);
+    } else if (maskInfo.image) {
+        ctx2d.drawImage(maskInfo.image, -layout.width / 2, -layout.height / 2, layout.width, layout.height);
+    }
+    ctx2d.restore();
+}
+
 /**
  * 解析并绘制一个变体（正常状态或眨眼状态）。
  * @param {object} ctx
@@ -194,10 +257,12 @@ function renderTextureVariant(ctx) {
     const warnEnabled = getDomainWarningEnabled();
     const textureAllowed = isUrlAllowed(params.TextureURL);
 
-    // 蒙版：未就绪/失败/未信任/尺寸过大时本层不画，避免画出「无蒙版的错误结果」
+    // 蒙版：图 URL / 自定义形状 / 当前角色的身体部位轮廓；未就绪/失败/不可用时本层不画，
+    // 避免画出「无蒙版的错误结果」
+    const maskPlan = resolveMaskPlan(params);
     let maskInfo = null;
-    if (params.MaskURL) {
-        maskInfo = getMaskImage(params, () => queueOneShotRefresh(C));
+    if (maskPlan.configured) {
+        maskInfo = getMaskImage(params, () => queueOneShotRefresh(C), C);
         if (maskInfo.state !== "ready") return;
         // 不可信域名显示的警告图不套蒙版
         if (!textureAllowed) maskInfo = null;
@@ -328,8 +393,9 @@ function renderTextureVariant(ctx) {
     const geometry = textureAllowed ? {
         anchorX: X, anchorY: Y, sourceWidth, sourceHeight, width, height,
         centerX: X + offsetX + width / 2, centerY: Y + offsetY + height / 2,
-        rotation, params
+        rotation, params, mirrorH, mirrorV
     } : null;
+    if (geometry && captureGeometry) captureMaskGeometry(C, item, layerIndex, geometry);
     if (width <= 0 || height <= 0) {
         if (captureGeometry && geometry) captureTextureGeometry(C, item, layerIndex, geometry);
         return;
@@ -353,9 +419,8 @@ function renderTextureVariant(ctx) {
     // 把目前该显示的 GIF 帧索引也纳入缓存 key：帧没换就不会跟 rotation/opacity 等其他参数一样触发重绘，
     // 帧真正换了（由该 GIF 自己的每帧延迟决定，而不是固定的轮询间隔）才会重绘一次，
     // 不会有「每隔固定时间就强制刷新」的持续开销
-    const maskKey = maskInfo
-        ? `${getTextureRenderEpoch(maskInfo.url || maskInfo.plan.rawUrl)}_${maskInfo.url}_${maskInfo.plan.mode}_${maskInfo.width}x${maskInfo.height}`
-        : "";
+    const maskLayout = maskInfo ? computeMaskLayout(params, geometry, maskInfo.width, maskInfo.height, maskInfo.placement || null) : null;
+    const maskKey = maskInfo ? buildMaskCacheKey(params, maskInfo, maskLayout) : "";
     const currentParams = `${getTextureRenderEpoch(imageUrl)}_${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}_${cutoutToken}_${maskKey}`;
 
     let tempCanvas = data.PersistentData?.[layerCanvasKey];
@@ -398,10 +463,9 @@ function renderTextureVariant(ctx) {
         ctx2d.scale(mirrorH ? -1 : 1, mirrorV ? -1 : 1);
         ctx2d.drawImage(img, -width / 2, -height / 2, width, height);
         if (maskInfo) {
-            // 蒙版与贴图共用同一 canvas/transform：自动跟随缩放、旋转、镜射与偏移
             ctx2d.globalAlpha = 1;
             ctx2d.globalCompositeOperation = maskInfo.plan.composite;
-            ctx2d.drawImage(maskInfo.image, -width / 2, -height / 2, width, height);
+            drawMaskComposite(ctx2d, params, maskInfo, maskLayout, geometry, bboxWidth, bboxHeight);
         }
         ctx2d.restore();
         data.PersistentData[layerParamsKey] = currentParams;

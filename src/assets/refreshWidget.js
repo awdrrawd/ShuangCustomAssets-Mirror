@@ -579,7 +579,7 @@ function buildEntryRow(entry) {
     line.appendChild(el("span", `sca-rw-state sca-rw-state-${entry.state}`, statusLabel(entry.state)));
     if (entry.count > 1) line.appendChild(el("span", "sca-rw-count", t("refreshWidget.usage", [entry.count])));
     const maskFailures = (entry.usages || []).filter(usage => usage.state === "failed"
-        && ["failed", "too_large", "untrusted"].includes(usage.maskState));
+        && ["failed", "too_large", "untrusted", "unavailable"].includes(usage.maskState));
     if (maskFailures.length > 0) {
         const maskBadge = el("span", "sca-rw-state sca-rw-state-failed", t("refreshWidget.mask_failed"));
         maskBadge.title = maskFailures[0].maskRawUrl || maskFailures[0].maskUrl || "";
@@ -647,7 +647,7 @@ function collectTextureUsages() {
                     const maskPlan = resolveMaskPlan(params);
                     const probeMask = maskPlan.configured
                         && !["blocked", "hidden", "disabled", "untrusted", "skipped"].includes(state);
-                    const mask = probeMask ? getMaskImage(params) : null;
+                    const mask = probeMask ? getMaskImage(params, undefined, character) : null;
                     result.push({
                         characterKey: String(memberNumber),
                         character,
@@ -661,6 +661,7 @@ function collectTextureUsages() {
                         url: resolveTextureImageUrl(params.TextureURL),
                         maskRawUrl: maskPlan.rawUrl,
                         maskUrl: maskPlan.url,
+                        maskSourceUrl: mask?.sourceUrl || "",
                         maskState: mask?.state ?? "none",
                         state
                     });
@@ -678,7 +679,7 @@ function resolveEntryState(texture, character, params, blocked, loadingEnabled) 
     if (!isUrlAllowed(params.TextureURL)) return "untrusted";
     // 加载范围外：不查询/触发图片缓存，直接显示未加载，避免进入下载队列
     if (!isCharacterTextureLoadAllowed(character)) return "skipped";
-    return getTextureStatusFromParams(params);
+    return getTextureStatusFromParams(params, character);
 }
 
 // === 刷新 ===
@@ -693,6 +694,7 @@ function retryTextures(list) {
             if (usage.url) urls.add(usage.url);
             if (usage.maskRawUrl) urls.add(usage.maskRawUrl);
             if (usage.maskUrl) urls.add(usage.maskUrl);
+            if (usage.maskSourceUrl) urls.add(usage.maskSourceUrl);
             if (usage.character) characters.add(usage.character);
         }
     }

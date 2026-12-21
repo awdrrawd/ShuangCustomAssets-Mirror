@@ -17,6 +17,7 @@ import {
     SCALE_DRAG_BTN_X, SCALE_DRAG_BTN_Y, SCALE_DRAG_BTN_W, SCALE_DRAG_BTN_H, SCALE_DRAG_SENSITIVITY,
     ASPECT_LOCK_BTN_X, ASPECT_LOCK_BTN_Y, ASPECT_LOCK_BTN_W, ASPECT_LOCK_BTN_H,
     URL_BOX_X, URL_BOX_Y, URL_BOX_W, URL_BOX_H, FIELD_URL, FIELD_MASK_URL,
+    MASK_URL_BOX_Y, MASK_STEPPER_FIELDS,
     MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H,
     TEXTURE_REFRESH_INTERVAL, TEXTURE_DRAG_REFRESH_INTERVAL,
     stepperPress,
@@ -56,7 +57,9 @@ import { getAnimatedImage } from "@lib/gifPlayer.js";
 import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
 import { getLiveTextureItem } from "./textureFocus.js";
-import { drawMaskEditPage, handleMaskEditClick } from "./maskPanel.js";
+import { drawMaskEditPage, handleMaskEditClick, isMaskConfigured } from "./maskPanel.js";
+import { ensureMaskIndependent } from "./maskTransform.js";
+import { normalizeMaskPoints, normalizeMaskShape, normalizeMaskShapeSize } from "../lib/textureMask.mjs";
 
 /**
  * 获取当前编辑目标对象（全局配置或姿势独立配置）
@@ -108,6 +111,19 @@ function inheritGlobalFields(enabled = false) {
         RemoveBackground: g?.RemoveBackground === true,
         MaskURL: g?.MaskURL || "",
         MaskMode: g?.MaskMode === "cut" ? "cut" : "keep",
+        MaskShape: normalizeMaskShape(g?.MaskShape),
+        MaskPoints: normalizeMaskPoints(g?.MaskPoints).map(point => [point[0], point[1]]),
+        MaskShapeWidth: Number.isFinite(Number(g?.MaskShapeWidth)) ? Number(g.MaskShapeWidth) : 0,
+        MaskShapeHeight: Number.isFinite(Number(g?.MaskShapeHeight)) ? Number(g.MaskShapeHeight) : 0,
+        MaskFollowTexture: g?.MaskFollowTexture !== false,
+        MaskOffsetX: Number.isFinite(Number(g?.MaskOffsetX)) ? Number(g.MaskOffsetX) : 0,
+        MaskOffsetY: Number.isFinite(Number(g?.MaskOffsetY)) ? Number(g.MaskOffsetY) : 0,
+        MaskScaleX: Number.isFinite(Number(g?.MaskScaleX)) ? Number(g.MaskScaleX) : 100,
+        MaskScaleY: Number.isFinite(Number(g?.MaskScaleY)) ? Number(g.MaskScaleY) : 100,
+        MaskScaleLocked: g?.MaskScaleLocked !== false,
+        MaskRotation: Number.isFinite(Number(g?.MaskRotation)) ? Number(g.MaskRotation) : 0,
+        MaskMirrorH: g?.MaskMirrorH === true,
+        MaskMirrorV: g?.MaskMirrorV === true,
         LayerPriority: Number.isFinite(state.tempPriority) ? state.tempPriority : 50
     };
 }
@@ -1060,6 +1076,12 @@ export function setFieldValue(field, value) {
     if (field.min !== null) value = Math.max(field.min, value);
     if (field.max !== null) value = Math.min(field.max, value);
 
+    const maskTarget = field.maskField ? getEditTarget() : null;
+    if (maskTarget && maskTarget.MaskFollowTexture !== false && normalizeMaskShape(maskTarget.MaskShape) === "") {
+        // 首次调整蒙版变换：先把「跟随贴图」无损转换成独立字段，再写入目标字段
+        if (!ensureMaskIndependent(maskTarget)) return;
+    }
+
     if (field.prop === null) {
         const actionTarget = getActionEditTarget();
         if (actionTarget) {
@@ -1090,6 +1112,15 @@ export function setFieldValue(field, value) {
                     state._fieldsDirty = true;
                 }
             }
+            if (field.maskField && target.MaskScaleLocked !== false) {
+                if (field.prop === "MaskScaleX" && target.MaskScaleY !== value) {
+                    target.MaskScaleY = value;
+                    state._fieldsDirty = true;
+                } else if (field.prop === "MaskScaleY" && target.MaskScaleX !== value) {
+                    target.MaskScaleX = value;
+                    state._fieldsDirty = true;
+                }
+            }
         }
     }
 }
@@ -1100,6 +1131,12 @@ export function setFieldValue(field, value) {
  * @param {number} delta - 变更量（正负整数）
  */
 export function applyStepperChange(field, delta) {
+    if (field.maskField) {
+        const target = getEditTarget();
+        if (target && target.MaskFollowTexture !== false && normalizeMaskShape(target.MaskShape) === "") {
+            if (!ensureMaskIndependent(target)) return;
+        }
+    }
     setFieldValue(field, getFieldValue(field) + delta);
 }
 
@@ -1131,7 +1168,7 @@ export function createEditPanelDomInputs() {
     });
 
     // 数值字段（X偏移/Y偏移/缩放X/缩放Y/透明度/旋转/图层优先级）：type=number
-    for (const field of [...STEPPER_FIELDS, ...BAR_FIELDS]) {
+    for (const field of [...STEPPER_FIELDS, ...BAR_FIELDS, ...MASK_STEPPER_FIELDS]) {
         const input = ElementCreateInput(field.id, "number", String(field.def), "");
         if (field.min !== null) input.min = String(field.min);
         if (field.max !== null) input.max = String(field.max);
@@ -1163,6 +1200,8 @@ export function positionEditPanelInputs() {
         && state.currentView === "list";
     const maskShowing = showing && state.maskEditing && !state.actionSwitchMode;
     const editShowing = showing && !maskShowing;
+    const maskTarget = maskShowing ? getEditTarget() : null;
+    const maskUsesImage = normalizeMaskShape(maskTarget?.MaskShape) === "";
 
     const urlInput = document.getElementById(FIELD_URL);
     if (urlInput) {
@@ -1179,8 +1218,8 @@ export function positionEditPanelInputs() {
 
     const maskInput = document.getElementById(FIELD_MASK_URL);
     if (maskInput) {
-        if (maskShowing) {
-            ElementPosition(FIELD_MASK_URL, URL_BOX_X + URL_BOX_W / 2, URL_BOX_Y + URL_BOX_H / 2, URL_BOX_W, URL_BOX_H);
+        if (maskShowing && maskUsesImage) {
+            ElementPosition(FIELD_MASK_URL, URL_BOX_X + URL_BOX_W / 2, MASK_URL_BOX_Y + URL_BOX_H / 2, URL_BOX_W, URL_BOX_H);
             if (document.activeElement !== maskInput) {
                 const val = getEditTarget()?.MaskURL || "";
                 if (maskInput.value !== val) maskInput.value = val;
@@ -1204,6 +1243,20 @@ export function positionEditPanelInputs() {
             ElementPosition(field.id, -999, -999, 0, 0);
         }
     }
+    for (const field of MASK_STEPPER_FIELDS) {
+        const input = document.getElementById(field.id);
+        if (!input) continue;
+        if (maskShowing) {
+            ElementPosition(field.id, STEPPER_INPUT_X + STEPPER_INPUT_W / 2, field.y + STEPPER_INPUT_H / 2,
+                STEPPER_INPUT_W, STEPPER_INPUT_H);
+            if (document.activeElement !== input) {
+                const val = String(getFieldValue(field));
+                if (input.value !== val) input.value = val;
+            }
+        } else {
+            ElementPosition(field.id, -999, -999, 0, 0);
+        }
+    }
 
     // 下拉框：每帧定位，内部根据 actionSwitchMode 自动隐藏
     positionComboDropdown();
@@ -1215,7 +1268,7 @@ export function positionEditPanelInputs() {
 export function removeEditPanelInputs() {
     if (!state._editInputsReady) return;
     state._editInputsReady = false;
-    const ids = [FIELD_URL, FIELD_MASK_URL, ...STEPPER_FIELDS.map(f => f.id), ...BAR_FIELDS.map(f => f.id)];
+    const ids = [FIELD_URL, FIELD_MASK_URL, ...STEPPER_FIELDS.map(f => f.id), ...BAR_FIELDS.map(f => f.id), ...MASK_STEPPER_FIELDS.map(f => f.id)];
     for (const id of ids) {
         const el = document.getElementById(id);
         if (el) el.remove();
@@ -1370,7 +1423,7 @@ export function drawRemoveBackgroundButton() {
 
 /** 绘制「蒙版」入口按钮（背景移除右侧）：已配置蒙版时绿色，点击进入蒙版子页 */
 export function drawMaskButton() {
-    const configured = !!getEditTarget()?.MaskURL;
+    const configured = isMaskConfigured(getEditTarget());
     DrawButton(MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H, t("editPanel.mask"),
         configured ? "#4CAF50" : "White", null, null, false);
 }
@@ -1552,7 +1605,10 @@ export function updateSteppers() {
     // 共用同一套 [-]/[+] 步进按钮布局，一并检测）
     let activeField = null;
     let activeDirection = 0;
-    for (const field of [...STEPPER_FIELDS, ...BAR_FIELDS]) {
+    const activeFields = state.maskEditing
+        ? MASK_STEPPER_FIELDS
+        : [...STEPPER_FIELDS, ...BAR_FIELDS];
+    for (const field of activeFields) {
         if (MouseIn(STEPPER_MINUS_X, field.y, STEPPER_BTN_W, STEPPER_BTN_H)) {
             activeField = field;
             activeDirection = -1;
@@ -1688,6 +1744,8 @@ export function createEditInputs(texture) {
     state._fieldsDirty = false;
     resetActionState();
     state.maskEditing = false;
+    state.maskAutoConvertPending = false;
+    state.maskTextureGeometry = null;
     state.returnToMaskAfterTrust = false;
     // 重置动作编辑状态：进入新图层编辑时默认当前姿势视角
     state.actionEditing = null;
@@ -1819,7 +1877,7 @@ export function drawTextureEditPanel(item, textureIndex, data) {
         // 其余情况（如 stepper 长按）维持原本较保守的间隔，避免长按加速时刷新过于频繁
         if (state._pendingTextureRefresh) {
             const now = Date.now();
-            const isDragging = state.transformDragging || state.dragActive || !!state.scaleDrag || !!barDrag.fieldId;
+            const isDragging = state.transformDragging || state.maskTransformDragging || state.dragActive || !!state.scaleDrag || !!barDrag.fieldId;
             const interval = isDragging ? TEXTURE_DRAG_REFRESH_INTERVAL : TEXTURE_REFRESH_INTERVAL;
             if (now - state._lastTextureRefresh >= interval) {
                 const C = CharacterGetCurrent();
@@ -1995,6 +2053,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         resetDragState();
         hideTransformOverlay();
         state.maskEditing = true;
+        state.maskAutoConvertPending = true;
         return;
     }
 
@@ -2040,6 +2099,29 @@ export function handleTextureEditClick(item, textureIndex, data) {
         finalTexture.RemoveBackground = state.tempTextureData?.RemoveBackground === true;
         finalTexture.MaskURL = String(state.tempTextureData?.MaskURL?.trim() || "");
         finalTexture.MaskMode = state.tempTextureData?.MaskMode === "cut" ? "cut" : "keep";
+        finalTexture.MaskShape = normalizeMaskShape(state.tempTextureData?.MaskShape);
+        finalTexture.MaskPoints = normalizeMaskPoints(state.tempTextureData?.MaskPoints);
+        if (finalTexture.MaskShape === "custom" && finalTexture.MaskPoints.length >= 3) {
+            const customSize = normalizeMaskShapeSize(
+                state.tempTextureData?.MaskShapeWidth,
+                state.tempTextureData?.MaskShapeHeight,
+                finalTexture.MaskPoints
+            );
+            finalTexture.MaskShapeWidth = customSize.width;
+            finalTexture.MaskShapeHeight = customSize.height;
+        } else {
+            finalTexture.MaskShapeWidth = 0;
+            finalTexture.MaskShapeHeight = 0;
+        }
+        finalTexture.MaskFollowTexture = state.tempTextureData?.MaskFollowTexture !== false;
+        finalTexture.MaskOffsetX = Math.max(-10000, Math.min(10000, toIntOr(state.tempTextureData?.MaskOffsetX, 0)));
+        finalTexture.MaskOffsetY = Math.max(-10000, Math.min(10000, toIntOr(state.tempTextureData?.MaskOffsetY, 0)));
+        finalTexture.MaskScaleX = Math.max(0, Math.min(2000, toIntOr(state.tempTextureData?.MaskScaleX, 100)));
+        finalTexture.MaskScaleY = Math.max(0, Math.min(2000, toIntOr(state.tempTextureData?.MaskScaleY, 100)));
+        finalTexture.MaskScaleLocked = state.tempTextureData?.MaskScaleLocked !== false;
+        finalTexture.MaskRotation = Math.max(-360, Math.min(360, toIntOr(state.tempTextureData?.MaskRotation, 0)));
+        finalTexture.MaskMirrorH = state.tempTextureData?.MaskMirrorH === true;
+        finalTexture.MaskMirrorV = state.tempTextureData?.MaskMirrorV === true;
         // Preserve Visible
         const existing = item.Property.Textures[textureIndex];
         finalTexture.Visible = (existing && existing.Visible !== undefined) ? existing.Visible : true;

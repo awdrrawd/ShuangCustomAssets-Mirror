@@ -19,7 +19,7 @@ before(async () => {
         tietieConstants: 'assets/customTietie/constants',
         utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
         downloadQueue: 'lib/downloadQueue',
-        serverSync: 'assets/serverSync', focus: 'assets/textureFocus', mask: 'lib/textureMask.mjs',
+        serverSync: 'assets/serverSync', focus: 'assets/textureFocus', mask: 'lib/textureMask.mjs', maskContour: 'lib/maskContour.mjs',
         maskPanel: 'assets/maskPanel', actionKeys: 'assets/actionKeys',
         restraintRules: 'assets/restraintRules',
         restraintPanel: 'assets/restraintPanel',
@@ -587,6 +587,252 @@ test('mask plan resolves URL, domain, mode and size limits', () => {
     assert.equal(api.mask.mergeMaskStatus('loading', 'ready', true), 'loading');
 });
 
+const plainJson = value => JSON.parse(JSON.stringify(value));
+
+test('mask shape fields sanitize, clamp and inherit per action', () => {
+    const { api } = session();
+    const value = api.validation.sanitizeTexture({
+        MaskShape: ' thigh ',
+        MaskPoints: [[1.4, -2], [300, 400], [5000, 9999], null, 'x', [NaN, 2]],
+        MaskShapeWidth: 99999,
+        MaskShapeHeight: -5,
+        MaskFollowTexture: false,
+        MaskOffsetX: 2.6,
+        MaskOffsetY: -400,
+        MaskScaleX: 2000.4,
+        MaskScaleY: 20,
+        MaskScaleLocked: false,
+        MaskRotation: -400,
+        MaskMirrorH: true,
+        MaskMirrorV: true,
+        ActionSettings: {
+            'Yoked+Kneel': { enabled: true, MaskShape: 'calf', MaskFollowTexture: false, MaskMode: 'cut', MaskOffsetX: 10 }
+        }
+    });
+    assert.equal(value.MaskShape, 'thigh');
+    assert.deepEqual(plainJson(value.MaskPoints), [[1, 0], [300, 400], [5000, 8192]]);
+    assert.equal(value.MaskShapeWidth, 8192);
+    assert.equal(value.MaskShapeHeight, 0);
+    assert.equal(value.MaskFollowTexture, false);
+    assert.equal(value.MaskOffsetX, 2);
+    assert.equal(value.MaskOffsetY, -400);
+    assert.equal(value.MaskScaleX, 2000);
+    assert.equal(value.MaskScaleY, 20);
+    assert.equal(value.MaskScaleLocked, false);
+    assert.equal(value.MaskRotation, -360);
+    assert.equal(value.MaskMirrorH, true);
+    assert.equal(value.MaskMirrorV, true);
+
+    const cow = value.ActionSettings['Yoked+Kneel'];
+    assert.equal(cow.MaskShape, 'calf');
+    assert.equal(cow.MaskMode, 'cut');
+    assert.equal(cow.MaskOffsetX, 10);
+    assert.equal(cow.MaskOffsetY, undefined, '未设置的蒙版字段继续继承全局');
+
+    const base = api.renderer.resolvePoseParams(value, ['BaseUpper', 'BaseLower']);
+    assert.equal(base.MaskShape, 'thigh');
+    assert.equal(base.MaskOffsetX, 2);
+    const pose = api.renderer.resolvePoseParams(value, ['Yoked', 'Kneel']);
+    assert.equal(pose.MaskShape, 'calf');
+    assert.equal(pose.MaskMode, 'cut');
+    assert.equal(pose.MaskOffsetX, 10);
+    assert.equal(pose.MaskOffsetY, -400);
+    const fallback = api.renderer.resolvePoseParams(value, ['Hogtied']);
+    assert.equal(fallback.MaskShape, 'thigh');
+
+    const legacy = api.validation.sanitizeTexture({});
+    assert.equal(legacy.MaskShape, '');
+    assert.equal(legacy.MaskPoints.length, 0);
+    assert.equal(legacy.MaskFollowTexture, true);
+    assert.equal(legacy.MaskScaleLocked, true);
+    assert.equal(legacy.MaskOffsetX, 0);
+    assert.ok(Array.isArray(api.validation.sanitizeTexture({}).MaskPoints));
+    assert.equal(api.validation.sanitizeTexture({ MaskShape: 'nonsense' }).MaskShape, '');
+});
+
+test('mask plan supports body presets and custom shapes, and layout maps independently', () => {
+    const { api } = session();
+    const body = api.mask.resolveMaskPlan({ MaskShape: 'thigh', MaskURL: 'https://example.com/fallback.png', MaskMode: 'cut' });
+    assert.equal(body.configured, true);
+    assert.equal(body.source, 'body');
+    assert.equal(body.shape, 'thigh');
+    assert.equal(body.url, '');
+    assert.equal(body.rawUrl, 'https://example.com/fallback.png');
+    assert.equal(body.composite, 'destination-out');
+
+    const invalidCustom = api.mask.resolveMaskPlan({ MaskShape: 'custom', MaskPoints: [[0, 0], [10, 10]] });
+    assert.equal(invalidCustom.configured, false);
+    assert.equal(invalidCustom.invalid, true);
+    const custom = api.mask.resolveMaskPlan({ MaskShape: 'custom', MaskPoints: [[0, 0], [10, 0], [10, 10]] });
+    assert.equal(custom.configured, true);
+    assert.equal(custom.source, 'custom');
+    assert.equal(custom.shape, 'custom');
+
+    const geometry = {
+        anchorX: 125, anchorY: 925, width: 300, height: 150,
+        centerX: 275, centerY: 1000, rotation: 20
+    };
+    const legacy = api.mask.computeMaskLayout({ MaskFollowTexture: true, MirrorH: true }, geometry, 50, 60);
+    assert.equal(legacy.independent, false);
+    assert.equal(legacy.width, 300);
+    assert.equal(legacy.height, 150);
+    assert.equal(legacy.centerX, 275);
+    assert.equal(legacy.centerY, 1000);
+    assert.equal(legacy.rotation, 20);
+    assert.equal(legacy.mirrorH, true);
+
+    const independent = api.mask.computeMaskLayout({
+        MaskFollowTexture: false,
+        MaskOffsetX: 10, MaskOffsetY: 20,
+        MaskScaleX: 50, MaskScaleY: 200,
+        MaskRotation: -30, MaskMirrorH: true, MaskMirrorV: false
+    }, geometry, 200, 50);
+    assert.equal(independent.independent, true);
+    assert.equal(independent.width, 100);
+    assert.equal(independent.height, 100);
+    assert.equal(independent.centerX, 185);
+    assert.equal(independent.centerY, 995);
+    assert.equal(independent.rotation, -30);
+    assert.equal(independent.mirrorH, true);
+    assert.equal(independent.mirrorV, false);
+
+    const mappedCenter = api.mask.mapMaskPoint(independent, 0.5, 0.5);
+    assert.equal(mappedCenter.x, 185);
+    assert.equal(mappedCenter.y, 995);
+    const mirrored = api.mask.mapMaskPoint({ centerX: 100, centerY: 50, width: 40, height: 20, rotation: 0, mirrorH: true, mirrorV: false }, 1, 0);
+    assert.equal(mirrored.x, 80);
+    assert.equal(mirrored.y, 40);
+
+    const size = api.mask.normalizeMaskShapeSize(0, 0, [[10, 20], [300, 400]]);
+    assert.deepEqual(plainJson(size), { width: 300, height: 400 });
+    assert.deepEqual(plainJson(api.mask.getBodyShapeInitialFields('bodyUpper')), {
+        MaskFollowTexture: false, MaskOffsetX: 0, MaskOffsetY: 0,
+        MaskScaleX: 100, MaskScaleY: 100, MaskScaleLocked: true,
+        MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false
+    });
+    assert.deepEqual(plainJson(api.mask.getBodyShapeFallbackPlacement('bodyUpper', 700)), { x: 0, y: 700 });
+    assert.deepEqual(plainJson(api.mask.getBodyShapeFallbackPlacement('calf', 700)), { x: 0, y: 1162 });
+    const bodyLayout = api.mask.computeMaskLayout(
+        { MaskShape: 'bodyLower', MaskFollowTexture: false, MaskOffsetX: 4, MaskOffsetY: -6 },
+        geometry, 500, 538, { x: 0, y: 1162 }
+    );
+    assert.equal(bodyLayout.centerX, 4 + 250);
+    assert.equal(bodyLayout.centerY, -6 + 1162 + 269);
+
+    const fields = api.mask.computeIndependentMaskFields({
+        textureWidth: 300, textureHeight: 150,
+        textureOffsetX: 5, textureOffsetY: 7,
+        textureRotation: 45, textureMirrorH: true,
+        maskWidth: 500, maskHeight: 500
+    });
+    assert.equal(fields.MaskFollowTexture, false);
+    assert.equal(fields.MaskOffsetX, 5);
+    assert.equal(fields.MaskOffsetY, 7);
+    assert.equal(fields.MaskScaleX, 60);
+    assert.equal(fields.MaskScaleY, 30);
+    assert.equal(fields.MaskScaleLocked, false);
+    assert.equal(fields.MaskRotation, 45);
+    assert.equal(fields.MaskMirrorH, true);
+
+    const lowerUrl = 'https://cdn.example/Assets/Female3DCG/BodyLower/Kneel/Normal_White.png';
+    const upperUrl = 'https://cdn.example/Assets/Female3DCG/BodyUpper/Hogtied/Normal_White.png';
+    const character = { DrawnAssets: new Set([lowerUrl, upperUrl]) };
+    assert.equal(api.mask.findBodyShapeAssetUrl(character, 'calf'), lowerUrl);
+    assert.equal(api.mask.findBodyShapeAssetUrl(character, 'bodyUpper'), upperUrl);
+    assert.equal(api.mask.findBodyShapeAssetUrl({ DrawnAssets: new Set([upperUrl]) }, 'thigh'), '');
+    assert.equal(api.mask.findBodyShapeAssetUrl(character, 'bodyLower'), lowerUrl);
+});
+
+test('body lower part band detection separates thigh and calf for standing and kneeling art', () => {
+    const { api } = session();
+    const makeAlpha = (width, height, draw) => {
+        const rgba = new Uint8ClampedArray(width * height * 4);
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                if (draw(x, y)) rgba[(y * width + x) * 4 + 3] = 255;
+            }
+        }
+        return rgba;
+    };
+    const standing = makeAlpha(20, 20, (x, y) => y <= 2 || ((x <= 7 || x >= 12) && y >= 3));
+    const bands = api.mask.computeBodyLowerPartBands(standing, 20, 20);
+    assert.equal(bands.folded, false);
+    assert.equal(bands.crotch, 3);
+    assert.deepEqual(plainJson(bands.thigh), { start: 3, end: 10 });
+    assert.deepEqual(plainJson(bands.calf), { start: 10, end: 16 });
+
+    const folded = makeAlpha(20, 20, (x, y) => y <= 9 && (y <= 2 || x <= 7 || x >= 12));
+    const foldedBands = api.mask.computeBodyLowerPartBands(folded, 20, 20);
+    assert.equal(foldedBands.folded, true);
+    assert.equal(foldedBands.crotch, 3);
+    assert.equal(foldedBands.thigh.start, 3);
+    assert.equal(foldedBands.thigh.end, 10);
+    assert.equal(foldedBands.calf.start, foldedBands.calf.end);
+    assert.equal(api.mask.computeBodyLowerPartBands(new Uint8ClampedArray(16), 2, 2), null);
+});
+
+test('mask contour tracing returns disjoint loops for alpha islands', () => {
+    const { api } = session();
+    const width = 6;
+    const height = 4;
+    const alpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < 2; x++) alpha[y * width + x] = 255;
+        for (let x = 4; x < 6; x++) alpha[y * width + x] = 255;
+    }
+    const loops = api.maskContour.traceAlphaContours(alpha, width, height);
+    assert.equal(loops.length, 2);
+    const boxes = loops.map(loop => {
+        const xs = loop.map(point => point[0]);
+        const ys = loop.map(point => point[1]);
+        return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    }).sort((a, b) => a[0] - b[0]);
+    assert.deepEqual(plainJson(boxes), [[0, 0, 2, 4], [4, 0, 6, 4]]);
+    assert.equal(api.maskContour.traceAlphaContours(new Uint8Array(width * height), width, height).length, 0);
+});
+
+test('mask shape tabs choose game body presets, custom polygons and clear all mask state', () => {
+    let hit = null;
+    const { api } = session({ MouseIn: (x, y) => hit && x === hit.x && y === hit.y });
+    const target = { ...api.constants.DEFAULT_TEXTURE, MaskURL: 'https://example.com/mask.png' };
+    const clickShape = index => {
+        hit = {
+            x: api.constants.MASK_SHAPE_START_X + index * (api.constants.MASK_SHAPE_BTN_W + api.constants.MASK_SHAPE_GAP),
+            y: api.constants.MASK_SHAPE_Y
+        };
+        api.maskPanel.handleMaskEditClick(null, 0, target);
+    };
+
+    clickShape(4);
+    assert.equal(target.MaskShape, 'thigh');
+    assert.equal(target.MaskFollowTexture, false);
+    assert.equal(target.MaskOffsetX, 0);
+    assert.equal(target.MaskOffsetY, 0);
+    assert.equal(target.MaskScaleX, 100);
+    assert.equal(target.MaskRotation, 0);
+
+    clickShape(2);
+    assert.equal(target.MaskShape, 'bodyUpper');
+    assert.equal(target.MaskOffsetY, 0);
+
+    clickShape(1);
+    assert.equal(target.MaskShape, 'custom');
+    assert.equal(target.MaskFollowTexture, false);
+    assert.equal(target.MaskShapeWidth, 250);
+    assert.equal(target.MaskShapeHeight, 300);
+    assert.deepEqual(plainJson(target.MaskPoints), [[0, 0], [250, 0], [250, 300], [0, 300]]);
+    assert.equal(target.MaskOffsetX, 0);
+    assert.equal(target.MaskOffsetY, 125);
+
+    hit = { x: api.constants.MASK_CLEAR_X, y: api.constants.MASK_CLEAR_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(target.MaskURL, '');
+    assert.equal(target.MaskShape, '');
+    assert.equal(target.MaskPoints.length, 0);
+    assert.equal(target.MaskFollowTexture, true);
+    assert.equal(target.MaskMode, 'keep');
+});
+
 test('mask subpage switches mode, clears mask and returns to edit panel', () => {
     let hit = null;
     const { api } = session({ MouseIn: (x, y) => hit && x === hit.x && y === hit.y });
@@ -659,6 +905,53 @@ test('confirming a layer saves normalized mask fields', () => {
     });
     api.editor.handleTextureEditClick(target2, 0, {});
     assert.equal(target2.Property.Textures[0].MaskMode, 'keep');
+
+    const target3 = { Asset: asset, Property: { Textures: [texture()] } };
+    player.Appearance = [target3];
+    context.DialogFocusItem = target3;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        tempTextureData: {
+            ...api.constants.DEFAULT_TEXTURE,
+            TextureURL: 'https://example.com/image.png',
+            MaskURL: 'https://example.com/mask.png',
+            MaskShape: 'custom',
+            MaskPoints: [[1.4, 2], [100, 2], [100, 200.5]],
+            MaskShapeWidth: 500,
+            MaskShapeHeight: 700,
+            MaskFollowTexture: false,
+            MaskOffsetX: 12.6,
+            MaskOffsetY: -3,
+            MaskScaleX: 150,
+            MaskScaleY: 80,
+            MaskScaleLocked: false,
+            MaskRotation: 400,
+            MaskMirrorH: true,
+            MaskMirrorV: true
+        },
+        originalEditTexture: texture(),
+        originalOverridePriority: undefined,
+        tempPriority: 50,
+        actionEditing: null,
+        actionSwitchMode: false,
+        currentView: 'list',
+        maskEditing: false
+    });
+    api.editor.handleTextureEditClick(target3, 0, {});
+    const savedMask = target3.Property.Textures[0];
+    assert.equal(savedMask.MaskShape, 'custom');
+    assert.deepEqual(plainJson(savedMask.MaskPoints), [[1, 2], [100, 2], [100, 201]]);
+    assert.equal(savedMask.MaskShapeWidth, 500);
+    assert.equal(savedMask.MaskShapeHeight, 700);
+    assert.equal(savedMask.MaskFollowTexture, false);
+    assert.equal(savedMask.MaskOffsetX, 12);
+    assert.equal(savedMask.MaskOffsetY, -3);
+    assert.equal(savedMask.MaskScaleX, 150);
+    assert.equal(savedMask.MaskScaleY, 80);
+    assert.equal(savedMask.MaskScaleLocked, false);
+    assert.equal(savedMask.MaskRotation, 360);
+    assert.equal(savedMask.MaskMirrorH, true);
+    assert.equal(savedMask.MaskMirrorV, true);
 });
 
 test('action layer priority is per-action, editable and restored after BC sorting', () => {

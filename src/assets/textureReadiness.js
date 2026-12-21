@@ -15,7 +15,11 @@ import { sanitizeRenderParams } from "./textureValidation.js";
 import { getCorsImage } from "@lib/utils.js";
 import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
 import { getAnimatedImage, resolveAnimatedFrame } from "@lib/gifPlayer.js";
-import { resolveMaskPlan as buildMaskPlan, isMaskTooLarge, mergeMaskStatus } from "@lib/textureMask.mjs";
+import {
+    resolveMaskPlan as buildMaskPlan, isMaskTooLarge, mergeMaskStatus,
+    normalizeMaskShapeSize, findBodyShapeAssetUrl, computeBodyLowerPartBands,
+    getBodyShapeGroupName, getBodyShapeFallbackPlacement
+} from "@lib/textureMask.mjs";
 import { isUrlAllowed, getAnimatedImageEnabled, isCharacterTextureLoadAllowed } from "./settings.js";
 
 function applyActionEntry(params, entry, force = false) {
@@ -180,10 +184,24 @@ export function resolveCharacterParams(texture, character, options = {}) {
     });
 }
 
+function maskPointsEqual(a, b) {
+    if (a === b) return true;
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+        if (a[i]?.[0] !== b[i]?.[0] || a[i]?.[1] !== b[i]?.[1]) return false;
+    }
+    return true;
+}
+
 /** 比较两份已解析参数是否实际改变画面（用于决定眨眼是否需要独立渲染） */
 export function renderParamsEqual(a, b) {
-    const fields = ["TextureURL", "OffsetX", "OffsetY", "ScaleX", "ScaleY", "Rotation", "Opacity", "Visible", "MirrorH", "MirrorV", "RemoveBackground", "MaskURL", "MaskMode"];
-    return fields.every(field => a?.[field] === b?.[field]);
+    const fields = [
+        "TextureURL", "OffsetX", "OffsetY", "ScaleX", "ScaleY", "Rotation", "Opacity", "Visible",
+        "MirrorH", "MirrorV", "RemoveBackground", "MaskURL", "MaskMode", "MaskShape", "MaskShapeWidth",
+        "MaskShapeHeight", "MaskFollowTexture", "MaskOffsetX", "MaskOffsetY", "MaskScaleX", "MaskScaleY",
+        "MaskScaleLocked", "MaskRotation", "MaskMirrorH", "MaskMirrorV"
+    ];
+    return fields.every(field => a?.[field] === b?.[field]) && maskPointsEqual(a?.MaskPoints, b?.MaskPoints);
 }
 
 /**
@@ -211,17 +229,133 @@ export function resolveMaskPlan(params) {
     return buildMaskPlan(params, { resolveUrl: resolveTextureImageUrl, isAllowed: isUrlAllowed });
 }
 
+/** 身体部位轮廓蒙版缓存：同一角色姿势/体型的相同游戏源图与部位只裁剪一次。 */
+const BODY_SHAPE_MASK_CACHE = new Map();
+const BODY_SHAPE_MASK_CACHE_LIMIT = 24;
+
+function absoluteMaskAssetUrl(url) {
+    if (!url || typeof url !== "string") return "";
+    if (/^(?:https?:|data:|blob:)/i.test(url)) return url;
+    try {
+        const base = typeof location !== "undefined" && location.href
+            ? location.href
+            : "https://www.bondageprojects.elementfx.com/R135/BondageClub/";
+        return new URL(url, base).href;
+    } catch (_) {
+        return url;
+    }
+}
+
 /**
- * 读取蒙版图片当前状态。
- * - 静态图复用 getCorsImage；多帧 GIF/APNG 固定取第 0 帧（resolveAnimatedFrame）
- * - 未配置返回 none；域名不可信返回 untrusted；超限返回 too_large
+ * 从游戏当前绘制清单里读取身体部位原图（BodyUpper/BodyLower）。
+ * 部位预设按角色当前体型/姿势/模组身体自动取图；全身姿势没有 BodyLower 时由调用方报不可用。
+ */
+function loadBodyShapeSource(character, shape, onReady) {
+    const rawUrl = findBodyShapeAssetUrl(character, shape);
+    if (!rawUrl) return { url: "", state: "unavailable" };
+    const url = absoluteMaskAssetUrl(rawUrl);
+    const entry = getCorsImage(url, onReady, false);
+    if (entry.failed) return { url, state: "failed" };
+    if (!entry.loaded || !entry.img.complete || entry.img.naturalWidth <= 0) return { url, state: "loading" };
+    const width = entry.img.naturalWidth;
+    const height = entry.img.naturalHeight;
+    if (isMaskTooLarge(width, height)) return { url, state: "too_large", width, height };
+    return { url, state: "ready", image: entry.img, width, height };
+}
+
+/** 读取该身体部位原图在当前姿势/角色上的绘制原点；优先沿用游戏自身坐标（含姿势位移）。 */
+function resolveBodyGroupPlacement(character, shape) {
+    const groupName = getBodyShapeGroupName(shape);
+    try {
+        const appearance = Array.isArray(character?.Appearance) ? character.Appearance : [];
+        const item = appearance.find(entry => entry?.Asset?.Group?.Name === groupName);
+        const asset = item?.Asset;
+        const layer = asset?.Layer?.find?.(entry => entry?.HasImage) || asset?.Layer?.[0];
+        if (asset && layer && typeof CommonDrawComputeDrawingCoordinates === "function") {
+            const coords = CommonDrawComputeDrawingCoordinates(character, asset, layer, groupName, item.Property);
+            if (Number.isFinite(coords?.X) && Number.isFinite(coords?.Y)) {
+                return { x: coords.X, y: coords.Y };
+            }
+        }
+    } catch (_) {
+        // 缺少游戏绘制上下文时回退到标准 500x1000 画布定位
+    }
+    const overflow = typeof CanvasUpperOverflow === "number" ? CanvasUpperOverflow : 700;
+    return getBodyShapeFallbackPlacement(shape, overflow);
+}
+
+function getBodyShapeMaskCanvas(sourceUrl, image, shape) {
+    const width = image.naturalWidth || image.width;
+    const height = image.naturalHeight || image.height;
+    if (shape !== "thigh" && shape !== "calf") return image;
+    const key = `${sourceUrl}|${shape}|${width}x${height}`;
+    const cached = BODY_SHAPE_MASK_CACHE.get(key);
+    if (cached) {
+        // 保持最近使用的条目在队尾，便于淘汰最旧的裁剪结果
+        BODY_SHAPE_MASK_CACHE.delete(key);
+        BODY_SHAPE_MASK_CACHE.set(key, cached);
+        return cached;
+    }
+    if (typeof document === "undefined") return image;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return image;
+    ctx.drawImage(image, 0, 0);
+    let bands = null;
+    try {
+        const pixels = ctx.getImageData(0, 0, width, height).data;
+        bands = computeBodyLowerPartBands(pixels, width, height);
+    } catch (_) {
+        // 跨域图片读不到像素时不做裁剪，避免整层完全透明
+        bands = null;
+    }
+    if (bands) {
+        const region = shape === "thigh" ? bands.thigh : bands.calf;
+        if (region.start >= region.end) {
+            ctx.clearRect(0, 0, width, height);
+        } else {
+            ctx.clearRect(0, 0, width, region.start);
+            ctx.clearRect(0, region.end, width, Math.max(0, height - region.end));
+        }
+    }
+    BODY_SHAPE_MASK_CACHE.set(key, canvas);
+    if (BODY_SHAPE_MASK_CACHE.size > BODY_SHAPE_MASK_CACHE_LIMIT) {
+        const oldest = BODY_SHAPE_MASK_CACHE.keys().next().value;
+        if (oldest !== undefined) BODY_SHAPE_MASK_CACHE.delete(oldest);
+    }
+    return canvas;
+}
+
+/**
+ * 读取蒙版当前状态。
+ * - 图片 URL：静态图复用 getCorsImage；多帧 GIF/APNG 固定取第 0 帧（resolveAnimatedFrame）
+ * - 身体部位预设：读取当前角色实际绘制的 BodyUpper/BodyLower 原图并按大腿/小腿区域裁剪
+ * - 自定义形状：无需加载图片，用顶点直接构造路径
+ * - 未配置返回 none；域名不可信返回 untrusted；超限返回 too_large；部位不存在返回 unavailable
  * @param {object} params - resolvePoseParams 之后的渲染参数
  * @param {() => void} [onReady] - 尚未加载完成时注册一次完成回调
- * @returns {{ plan: object, state: "none"|"untrusted"|"loading"|"failed"|"too_large"|"ready", url?: string, image?: CanvasImageSource, width?: number, height?: number, animated?: boolean }}
+ * @param {object} [character] - 目标角色（身体部位预设需要读取其绘制清单）
+ * @returns {{ plan: object, state: "none"|"untrusted"|"loading"|"failed"|"too_large"|"unavailable"|"ready", url?: string, sourceUrl?: string, image?: CanvasImageSource|null, width?: number, height?: number, animated?: boolean }}
  */
-export function getMaskImage(params, onReady) {
+export function getMaskImage(params, onReady, character) {
     const plan = resolveMaskPlan(params);
-    if (!plan.configured) return { plan, state: "none" };
+    if (!plan.configured) return { plan, state: "none", invalid: plan.invalid };
+    if (plan.source === "custom") {
+        const points = Array.isArray(params?.MaskPoints) ? params.MaskPoints : [];
+        const size = normalizeMaskShapeSize(params?.MaskShapeWidth, params?.MaskShapeHeight, points);
+        return { plan, state: "ready", image: null, width: size.width, height: size.height };
+    }
+    if (plan.source === "body") {
+        const source = loadBodyShapeSource(character, plan.shape, onReady);
+        if (source.state !== "ready") {
+            return { plan, state: source.state, url: source.url, sourceUrl: source.url, width: source.width, height: source.height };
+        }
+        const image = getBodyShapeMaskCanvas(source.url, source.image, plan.shape);
+        const placement = resolveBodyGroupPlacement(character, plan.shape);
+        return { plan, state: "ready", url: source.url, sourceUrl: source.url, image, width: source.width, height: source.height, placement };
+    }
     if (!plan.allowed) return { plan, state: "untrusted" };
     const url = plan.url;
 
@@ -236,16 +370,16 @@ export function getMaskImage(params, onReady) {
         const width = animation.width || image.width;
         const height = animation.height || image.height;
         if (isMaskTooLarge(width, height)) return { plan, state: "too_large", url, width, height };
-        return { plan, state: "ready", url, image, width, height, animated: animation.isAnimated };
+        return { plan, state: "ready", url, sourceUrl: url, image, width, height, animated: animation.isAnimated };
     }
 
     const entry = getCorsImage(url, onReady, true);
     if (entry.failed) return { plan, state: "failed", url };
-    if (!entry.loaded || !entry.img.complete || entry.img.naturalWidth <= 0) return { plan, state: "loading", url };
+    if (!entry.loaded || !entry.img.complete || !entry.img.naturalWidth) return { plan, state: "loading", url };
     const width = entry.img.naturalWidth;
     const height = entry.img.naturalHeight;
     if (isMaskTooLarge(width, height)) return { plan, state: "too_large", url, width, height };
-    return { plan, state: "ready", url, image: entry.img, width, height, animated: false };
+    return { plan, state: "ready", url, sourceUrl: url, image: entry.img, width, height, animated: false };
 }
 
 /** 当前玩家屏蔽名单（贴图显示与列表预览共用同一份） */
@@ -282,9 +416,10 @@ export function isTextureBlocked(texture, character, blockedPlayers = getBlocked
  * - "failed"  域名不可信、图片加载失败、GIF 解码失败或内容为空
  * 玩家屏蔽不在这里判断：调用方应先排除被屏蔽的贴图，避免把「主动不看」当成加载异常。
  * @param {object} params
+ * @param {object} [character] - 蒙版使用身体部位预设时需要读取目标角色的绘制清单
  * @returns {"none"|"ready"|"loading"|"failed"}
  */
-export function getTextureStatusFromParams(params) {
+export function getTextureStatusFromParams(params, character) {
     if (!params || !params.TextureURL || params.Visible === false) return "none";
     if (!isUrlAllowed(params.TextureURL)) return "failed";
 
@@ -312,19 +447,20 @@ export function getTextureStatusFromParams(params) {
         }
     }
 
-    if (!params.MaskURL) return textureStatus;
-    const mask = getMaskImage(params);
+    const maskPlan = resolveMaskPlan(params);
+    if (!maskPlan.configured) return textureStatus;
+    const mask = getMaskImage(params, undefined, character);
     return mergeMaskStatus(textureStatus, mask.state, mask.plan.configured);
 }
 
-/** 兼容旧签名：只按姿势解析（不带角色表情/眨眼状态） */
-export function getTextureStatus(texture, drawPose) {
-    return getTextureStatusFromParams(resolvePoseParams(texture, drawPose));
+/** 兼容旧签名：只按姿势解析（不带角色表情/眨眼状态）；可选传入角色用于身体部位蒙版 */
+export function getTextureStatus(texture, drawPose, character) {
+    return getTextureStatusFromParams(resolvePoseParams(texture, drawPose), character);
 }
 
 /** 按角色当前动作状态判断贴图状态 */
 export function getTextureStatusForCharacter(texture, character, options = {}) {
-    return getTextureStatusFromParams(resolveCharacterParams(texture, character, options));
+    return getTextureStatusFromParams(resolveCharacterParams(texture, character, options), character);
 }
 
 /**
@@ -356,7 +492,7 @@ export function allTexturesReadyForHide(item, character) {
             if (!loadAllowed) return false;
             // 被屏蔽的贴图同样不会显示：与加载失败一样保留原服装，避免衣服被隐藏却什么都没画出来
             if (isTextureBlocked(texture, character, blockedPlayers)) return false;
-            if (getTextureStatusFromParams(params) !== "ready") return false;
+            if (getTextureStatusFromParams(params, character) !== "ready") return false;
         }
     }
     return true;

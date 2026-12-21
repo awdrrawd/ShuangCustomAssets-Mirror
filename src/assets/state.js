@@ -10,6 +10,8 @@ export const state = {
     currentEditTexture: -1,
     tempTextureData: null,
     maskEditing: false, // 是否处于图层蒙版子页
+    maskAutoConvertPending: false, // 进入蒙版子页后等待图片就绪再自动切独立变换
+    maskTextureGeometry: null, // 当前编辑图层最近一次渲染几何（蒙版覆盖层/独立变换用）
     returnToMaskAfterTrust: false, // 添加可信域名确认后是否返回蒙版子页
     currentListPage: 0,
     currentView: "list", // "list" | "hide" | "hideDetail" | "addDomainConfirm" | "tutorial" | "restraintList" | "restraintEdit"
@@ -35,6 +37,7 @@ export const state = {
     transformGeometry: null,
     transformView: null,
     transformDragging: false,
+    maskTransformDragging: false,
     isDragMode: false,     // 是否已开启拖拽模式（点击「移动」按钮切换）
     dragActive: false,     // 当前是否正在进行一次拖拽（鼠标/触摸按住且位于角色预览区域内）
     dragMove: null,
@@ -103,6 +106,7 @@ export function resetDragState() {
     state.transformGeometry = null;
     state.transformView = null;
     state.transformDragging = false;
+    state.maskTransformDragging = false;
     state.isDragMode = false;
     state.dragActive = false;
     state.dragMove = null;

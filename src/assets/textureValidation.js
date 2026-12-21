@@ -2,16 +2,23 @@ import { DEFAULT_TEXTURE } from "./constants.js";
 import {
     MAX_ACTION_SETTINGS, isKnownActionKey, isPreservableActionKey, parseActionKey
 } from "./actionKeys.js";
+import { normalizeMaskPoints, normalizeMaskShape } from "../lib/textureMask.mjs";
 
 const NUMBER_FIELDS = {
     OffsetX: [-10000, 10000], OffsetY: [-10000, 10000],
-    ScaleX: [0, 2000], ScaleY: [0, 2000], Rotation: [-360, 360], Opacity: [0, 100]
+    ScaleX: [0, 2000], ScaleY: [0, 2000], Rotation: [-360, 360], Opacity: [0, 100],
+    MaskOffsetX: [-10000, 10000], MaskOffsetY: [-10000, 10000],
+    MaskScaleX: [0, 2000], MaskScaleY: [0, 2000], MaskRotation: [-360, 360],
+    MaskShapeWidth: [0, 8192], MaskShapeHeight: [0, 8192]
 };
 /** 动作配置专用：图层优先级可按动作覆盖（全局仍存于道具的 OverridePriority） */
 const ACTION_NUMBER_FIELDS = {
     LayerPriority: [-99, 99]
 };
-const BOOLEAN_FIELDS = ["Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground"];
+const BOOLEAN_FIELDS = [
+    "Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground",
+    "MaskFollowTexture", "MaskScaleLocked", "MaskMirrorH", "MaskMirrorV"
+];
 const LEGACY_POSE_KEY_PATTERN = /^[A-Za-z]+(?:\+[A-Za-z]+)*$/;
 /** 旧字段：已迁移到 ScaleX/ScaleY，严格清洗会丢弃；保留未知字段时也不能把它带回来 */
 const LEGACY_DROPPED_FIELDS = ["Scale"];
@@ -19,12 +26,16 @@ export const isRecord = value => value !== null && typeof value === "object" && 
 
 /** Only known render fields may cross the import/server boundary. Missing action fields inherit. */
 export function sanitizeRenderParams(raw, partial = false) {
-    if (!isRecord(raw)) return partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {} };
-    const result = partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {} };
+    if (!isRecord(raw)) return partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {}, MaskPoints: [] };
+    const result = partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {}, MaskPoints: [] };
     if (typeof raw.TextureURL === "string") result.TextureURL = raw.TextureURL.trim().slice(0, 1000);
     if (typeof raw.MaskURL === "string") result.MaskURL = raw.MaskURL.trim().slice(0, 1000);
     if (raw.MaskMode === "keep" || raw.MaskMode === "cut") result.MaskMode = raw.MaskMode;
     else if (!partial) result.MaskMode = "keep";
+    if (raw.MaskShape !== undefined) result.MaskShape = normalizeMaskShape(raw.MaskShape);
+    else if (!partial) result.MaskShape = "";
+    if (raw.MaskPoints !== undefined) result.MaskPoints = normalizeMaskPoints(raw.MaskPoints);
+    else if (!partial) result.MaskPoints = [];
     const numericFields = partial ? { ...NUMBER_FIELDS, ...ACTION_NUMBER_FIELDS } : NUMBER_FIELDS;
     for (const [key, [min, max]] of Object.entries(numericFields)) {
         const source = raw[key] ?? ((key === "ScaleX" || key === "ScaleY") ? raw.Scale : undefined);

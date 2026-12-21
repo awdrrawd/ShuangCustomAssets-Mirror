@@ -204,14 +204,50 @@ test("mask fields survive texture studio normalization and export", () => {
     const texture = core.normalizeTexture({
         MaskURL: "  https://example.com/mask.png  ",
         MaskMode: "cut",
-        ActionSettings: { Hogtied: { enabled: true, MaskURL: "https://example.com/pose.png", MaskMode: "keep" } }
+        MaskShape: " custom ",
+        MaskPoints: [[1.4, -2], [100, 200], [5000, 9000], null],
+        MaskShapeWidth: 99999,
+        MaskShapeHeight: -5,
+        MaskFollowTexture: false,
+        MaskOffsetX: 7,
+        MaskOffsetY: -8,
+        MaskScaleX: 50,
+        MaskScaleY: 150,
+        MaskScaleLocked: false,
+        MaskRotation: 30,
+        MaskMirrorH: true,
+        MaskMirrorV: true,
+        ActionSettings: {
+            Hogtied: {
+                enabled: true, MaskURL: "https://example.com/pose.png", MaskMode: "keep",
+                MaskShape: "thigh", MaskOffsetX: 12, MaskFollowTexture: false
+            }
+        }
     });
     assert.equal(texture.MaskURL, "https://example.com/mask.png");
     assert.equal(texture.MaskMode, "cut");
+    assert.equal(texture.MaskShape, "custom");
+    assert.deepEqual(texture.MaskPoints, [[1, 0], [100, 200], [5000, 8192]]);
+    assert.equal(texture.MaskShapeWidth, 8192);
+    assert.equal(texture.MaskShapeHeight, 0);
+    assert.equal(texture.MaskFollowTexture, false);
+    assert.equal(texture.MaskOffsetX, 7);
+    assert.equal(texture.MaskOffsetY, -8);
+    assert.equal(texture.MaskScaleX, 50);
+    assert.equal(texture.MaskScaleY, 150);
+    assert.equal(texture.MaskScaleLocked, false);
+    assert.equal(texture.MaskRotation, 30);
+    assert.equal(texture.MaskMirrorH, true);
+    assert.equal(texture.MaskMirrorV, true);
     assert.equal(texture.ActionSettings.Hogtied.MaskURL, "https://example.com/pose.png");
     assert.equal(texture.ActionSettings.Hogtied.MaskMode, "keep");
+    assert.equal(texture.ActionSettings.Hogtied.MaskShape, "thigh");
+    assert.equal(texture.ActionSettings.Hogtied.MaskOffsetX, 12);
+    assert.equal(texture.ActionSettings.Hogtied.MaskFollowTexture, false);
     assert.equal(core.normalizeTexture({ MaskMode: "weird" }).MaskMode, "keep");
     assert.equal(core.normalizeTexture({ MaskURL: 123 }).MaskURL, "");
+    assert.equal(core.normalizeTexture({ MaskShape: "bogus" }).MaskShape, "");
+    assert.deepEqual(core.normalizeTexture({}).MaskPoints, []);
 });
 test("buildConfig creates and updates v8 envelopes", () => {
     const fresh = core.buildConfig({

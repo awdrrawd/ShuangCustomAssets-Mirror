@@ -43,16 +43,43 @@ export const POSE_KEYS = Object.freeze([
     ...POSE_GROUPS.full
 ]);
 
+export const MAX_MASK_POINTS = 256;
+export const MAX_MASK_SHAPE_DIM = 8192;
+const MASK_SHAPES = Object.freeze(["", "custom", "bodyUpper", "bodyLower", "thigh", "calf"]);
+
 const NUMBER_RANGES = Object.freeze({
     OffsetX: [-10000, 10000],
     OffsetY: [-10000, 10000],
     ScaleX: [0, 2000],
     ScaleY: [0, 2000],
     Rotation: [-360, 360],
-    Opacity: [0, 100]
+    Opacity: [0, 100],
+    MaskOffsetX: [-10000, 10000],
+    MaskOffsetY: [-10000, 10000],
+    MaskScaleX: [0, 2000],
+    MaskScaleY: [0, 2000],
+    MaskRotation: [-360, 360],
+    MaskShapeWidth: [0, 8192],
+    MaskShapeHeight: [0, 8192]
 });
 
-const BOOLEAN_FIELDS = Object.freeze(["Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground"]);
+const BOOLEAN_FIELDS = Object.freeze([
+    "Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground",
+    "MaskFollowTexture", "MaskScaleLocked", "MaskMirrorH", "MaskMirrorV"
+]);
+
+function normalizeMaskPoints(raw) {
+    if (!Array.isArray(raw)) return [];
+    const points = [];
+    for (const point of raw.slice(0, MAX_MASK_POINTS)) {
+        if (!Array.isArray(point) || point.length < 2) continue;
+        const x = Number(point[0]);
+        const y = Number(point[1]);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        points.push([clamp(Math.round(x), 0, MAX_MASK_SHAPE_DIM), clamp(Math.round(y), 0, MAX_MASK_SHAPE_DIM)]);
+    }
+    return points;
+}
 
 const DEFAULT_RENDER = Object.freeze({
     TextureURL: "",
@@ -68,7 +95,20 @@ const DEFAULT_RENDER = Object.freeze({
     MirrorV: false,
     RemoveBackground: false,
     MaskURL: "",
-    MaskMode: "keep"
+    MaskMode: "keep",
+    MaskShape: "",
+    MaskPoints: [],
+    MaskShapeWidth: 0,
+    MaskShapeHeight: 0,
+    MaskFollowTexture: true,
+    MaskOffsetX: 0,
+    MaskOffsetY: 0,
+    MaskScaleX: 100,
+    MaskScaleY: 100,
+    MaskScaleLocked: true,
+    MaskRotation: 0,
+    MaskMirrorH: false,
+    MaskMirrorV: false
 });
 
 const HIDE_KEYS = Object.freeze([
@@ -259,6 +299,13 @@ export function normalizeRenderParams(raw, partial = false) {
     }
     if (raw.MaskMode === "keep" || raw.MaskMode === "cut") result.MaskMode = raw.MaskMode;
     else if (!partial) result.MaskMode = "keep";
+    if (raw.MaskShape !== undefined) {
+        const shape = typeof raw.MaskShape === "string" ? raw.MaskShape.trim() : "";
+        result.MaskShape = MASK_SHAPES.includes(shape) ? shape : "";
+    }
+    else if (!partial) result.MaskShape = "";
+    if (raw.MaskPoints !== undefined) result.MaskPoints = normalizeMaskPoints(raw.MaskPoints);
+    else if (!partial) result.MaskPoints = [];
     for (const [key, [min, max]] of Object.entries(NUMBER_RANGES)) {
         let source = raw[key];
         if ((key === "ScaleX" || key === "ScaleY") && (source === undefined || source === null || source === "")) {

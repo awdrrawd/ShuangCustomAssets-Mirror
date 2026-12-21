@@ -80,18 +80,20 @@ Each layer can enable "Background removal" independently: it turns the solid bac
 
 ## Mask
 
-Each layer can have its own PNG mask:
+Each layer can have its own mask, adjustable like a normal texture:
 
-- Click the "Mask" button in the edit panel to open the mask subpage; return to the layer page to keep adjusting offset, scale and other parameters. The mask follows the texture's transforms.
-- Enter the URL of a transparent-background PNG in "Mask image" (its domain must be trusted, or use unrestricted mode like textures).
-- Two modes:
+- Click the "Mask" button in the edit panel to open the mask subpage; return to the layer page to keep adjusting offset, scale and other parameters.
+- The "Shape" row offers **Image / Custom / Upper body / Lower body / Thigh / Calf**:
+  - **Image**: enter a transparent PNG URL (trust its domain or use unrestricted mode) or use the first frame of an animated image.
+  - **Upper body / Lower body / Thigh / Calf**: read the `BodyUpper` / `BodyLower` body-part artwork directly from the current character in the game. It follows body size, pose and body mods; thigh/calf split automatically between standing and kneeling art. Full poses (Hogtied / All Fours) have no separate `BodyLower` image: the status shows "This part is unavailable in this pose", the layer is not drawn, and you can choose another source for that pose.
+  - **Custom**: starts with a rectangle. Click "Redraw shape", then click the character preview to add vertices; double-click or "Finish drawing" closes it. Drag blue vertices to reshape and right-click a vertex to remove it; "Redraw shape" starts over.
+- While on the mask page the left preview shows the mask edge outline plus a dashed box and round/square handles: drag to move, drag corner/edge handles to scale, drag the top round handle to rotate. The first edit or opening an image mask converts "Follow texture" to independent transform without changing the current look; click "Follow texture" to restore the old coupled behavior.
+- Independent transform provides numeric fields + `[-]`/`[+]` steppers for X/Y offset, scale X/Y (with aspect lock), rotation and horizontal/vertical mirroring; values are saved on the current edit target (global or per-action override).
+- Both modes work with every source:
   - **Keep inside mask**: only show the area covered by opaque mask pixels.
   - **Cut inside mask**: cut the area covered by opaque mask pixels out of the texture.
-- Masks use the **alpha channel**: opaque pixels define the mask shape, transparent pixels do not mask. Solid black-and-white images without transparency do not work by color ("Keep" keeps everything, "Cut" cuts everything).
-- Use a mask with the same size and aspect ratio as the texture; different sizes are stretched to the texture's target size.
-- The mask follows the texture's offset, scale, rotation, mirroring, layering transforms and per-pose overrides. Animated textures can use a static mask; animated masks use the first frame only.
-- While the mask is loading, failed, on an untrusted domain, or too large (side over 8192 or over 16,777,216 pixels), the layer is not drawn and the edit page status line explains why; "Hide guard" also keeps the original outfit.
-- Click "Clear mask" to remove the layer's mask; click "Back to edit panel" to return. Mask changes are saved with the layer's "Confirm".
+- Image masks use the **alpha channel**: solid black-and-white images have no effect. Use the same size/aspect ratio as the texture. While loading/failed/untrusted/too large (side over 8192 or over 16,777,216 pixels), the layer is not drawn and the status line explains why; "Hide guard" keeps the original outfit.
+- Click "Clear mask" to remove the layer's mask source and reset its independent transform; click "Back to edit panel" to return. Mask changes are saved with the layer's "Confirm".
 
 ## Scale %
 

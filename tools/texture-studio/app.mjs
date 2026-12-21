@@ -53,10 +53,29 @@ const RENDER_FIELDS = [
     ["mirrorV", "MirrorV"],
     ["removeBackground", "RemoveBackground"],
     ["maskUrl", "MaskURL"],
-    ["maskMode", "MaskMode"]
+    ["maskMode", "MaskMode"],
+    ["maskShape", "MaskShape"],
+    ["maskPoints", "MaskPoints"],
+    ["maskShapeWidth", "MaskShapeWidth"],
+    ["maskShapeHeight", "MaskShapeHeight"],
+    ["maskFollowTexture", "MaskFollowTexture"],
+    ["maskOffsetX", "MaskOffsetX"],
+    ["maskOffsetY", "MaskOffsetY"],
+    ["maskScaleX", "MaskScaleX"],
+    ["maskScaleY", "MaskScaleY"],
+    ["maskScaleLocked", "MaskScaleLocked"],
+    ["maskRotation", "MaskRotation"],
+    ["maskMirrorH", "MaskMirrorH"],
+    ["maskMirrorV", "MaskMirrorV"]
 ];
 
-const POSE_FIELDS = ["url", "offsetX", "offsetY", "scaleX", "scaleY", "scaleLocked", "rotation", "opacity", "visible", "mirrorH", "mirrorV", "removeBackground", "maskUrl", "maskMode"];
+const POSE_FIELDS = [
+    "url", "offsetX", "offsetY", "scaleX", "scaleY", "scaleLocked", "rotation", "opacity",
+    "visible", "mirrorH", "mirrorV", "removeBackground", "maskUrl", "maskMode",
+    "maskShape", "maskPoints", "maskShapeWidth", "maskShapeHeight", "maskFollowTexture",
+    "maskOffsetX", "maskOffsetY", "maskScaleX", "maskScaleY", "maskScaleLocked",
+    "maskRotation", "maskMirrorH", "maskMirrorV"
+];
 
 const state = {
     source: null,
@@ -93,6 +112,19 @@ const state = {
         actionSettings: {},
         maskUrl: "",
         maskMode: "keep",
+        maskShape: "",
+        maskPoints: [],
+        maskShapeWidth: 0,
+        maskShapeHeight: 0,
+        maskFollowTexture: true,
+        maskOffsetX: 0,
+        maskOffsetY: 0,
+        maskScaleX: 100,
+        maskScaleY: 100,
+        maskScaleLocked: true,
+        maskRotation: 0,
+        maskMirrorH: false,
+        maskMirrorV: false,
         layerIndex: 0,
         priority: DEFAULT_LAYER_PRIORITY,
         anchorX: DEFAULT_ANCHOR.x,
@@ -2066,6 +2098,19 @@ function currentTextureObject(includePoses) {
         RemoveBackground: state.sca.removeBackground,
         MaskURL: state.sca.maskUrl,
         MaskMode: state.sca.maskMode,
+        MaskShape: state.sca.maskShape,
+        MaskPoints: clonePlain(state.sca.maskPoints || []),
+        MaskShapeWidth: state.sca.maskShapeWidth,
+        MaskShapeHeight: state.sca.maskShapeHeight,
+        MaskFollowTexture: state.sca.maskFollowTexture,
+        MaskOffsetX: state.sca.maskOffsetX,
+        MaskOffsetY: state.sca.maskOffsetY,
+        MaskScaleX: state.sca.maskScaleX,
+        MaskScaleY: state.sca.maskScaleY,
+        MaskScaleLocked: state.sca.maskScaleLocked,
+        MaskRotation: state.sca.maskRotation,
+        MaskMirrorH: state.sca.maskMirrorH,
+        MaskMirrorV: state.sca.maskMirrorV,
         ActionSettings: actions
     });
 }
@@ -2213,6 +2258,19 @@ function loadImportedTexture(index, { stash = true } = {}) {
     state.sca.removeBackground = texture.RemoveBackground === true;
     state.sca.maskUrl = texture.MaskURL || "";
     state.sca.maskMode = texture.MaskMode === "cut" ? "cut" : "keep";
+    state.sca.maskShape = texture.MaskShape || "";
+    state.sca.maskPoints = clonePlain(texture.MaskPoints || []);
+    state.sca.maskShapeWidth = texture.MaskShapeWidth || 0;
+    state.sca.maskShapeHeight = texture.MaskShapeHeight || 0;
+    state.sca.maskFollowTexture = texture.MaskFollowTexture !== false;
+    state.sca.maskOffsetX = texture.MaskOffsetX ?? 0;
+    state.sca.maskOffsetY = texture.MaskOffsetY ?? 0;
+    state.sca.maskScaleX = texture.MaskScaleX ?? 100;
+    state.sca.maskScaleY = texture.MaskScaleY ?? 100;
+    state.sca.maskScaleLocked = texture.MaskScaleLocked !== false;
+    state.sca.maskRotation = texture.MaskRotation ?? 0;
+    state.sca.maskMirrorH = texture.MaskMirrorH === true;
+    state.sca.maskMirrorV = texture.MaskMirrorV === true;
     state.sca.layerIndex = index;
     const priority = config.overridePriority?.[LAYER_NAMES[index]];
     state.sca.priority = Number.isFinite(Number(priority))
