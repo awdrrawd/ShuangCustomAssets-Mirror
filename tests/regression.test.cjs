@@ -18,7 +18,7 @@ before(async () => {
         propertyCompat: 'assets/propertyValidationCompat', refreshWidget: 'assets/refreshWidget',
         tietieConstants: 'assets/customTietie/constants',
         utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
-        serverSync: 'assets/serverSync'
+        serverSync: 'assets/serverSync', focus: 'assets/textureFocus'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -488,6 +488,84 @@ test('clipboard completion cannot modify a dialog that has already closed', asyn
     context.navigator.clipboard.readText = async () => { context.DialogFocusItem = null; return JSON.stringify({ type: 'ShuangCustomAssets', textures: [] }); };
     await api.importer.importConfig(target, 'overwrite');
     assert.equal(JSON.stringify(target), original);
+});
+
+test('R135 stale DialogFocusItem resolves to the live texture item in Appearance', () => {
+    const { api, context, player } = session();
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const stale = { Asset: asset, Property: { Textures: [texture()] } };
+    const live = { Asset: asset, Property: { Textures: [texture()] } };
+    const headAsset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemHead' } };
+    const head = { Asset: headAsset, Property: { Textures: [] } };
+    context.DialogFocusItem = stale;
+    player.Appearance = [head, live];
+    assert.equal(api.focus.getLiveTextureItem(), live);
+    assert.equal(api.focus.getLiveTextureItem(stale), live);
+    assert.equal(api.focus.getLiveTextureItem(live), live);
+
+    // 同资产不同组的贴图不能误匹配到别的部位
+    const headStale = { Asset: headAsset, Property: { Textures: [] } };
+    context.DialogFocusItem = headStale;
+    assert.equal(api.focus.getLiveTextureItem(), head);
+
+    // 制作页预览外观同样会被 InventoryReplaceAppearance 重建
+    const previewLive = { Asset: asset, Property: { Textures: [texture()] } };
+    context.CurrentScreen = 'Crafting';
+    context.CraftingPreview = { Appearance: [previewLive] };
+    context.DialogFocusItem = stale;
+    player.Appearance = [];
+    assert.equal(api.focus.getLiveTextureItem(), previewLive);
+});
+
+test('R135 slot actions and cancel edit target the replacement item', () => {
+    const { api, context, player } = session();
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const stale = { Asset: asset, Property: { Textures: [texture()] } };
+    const live = { Asset: asset, Property: { Textures: [texture(), texture()], OverridePriority: { Layer1: 80 } } };
+    context.DialogFocusItem = stale;
+    player.Appearance = [live];
+
+    api.shared.state.deleteMode = true;
+    api.list.handleSlotAction(live, {}, 'delete', 0);
+    assert.equal(live.Property.Textures[0], null);
+    assert.equal(live.Property.Textures[1].TextureURL, 'https://example.com/image.png');
+
+    // 取消编辑时还原的是当前实际佩戴的道具，不是脱节的旧实例
+    Object.assign(api.shared.state, {
+        deleteMode: false, currentEditTexture: 0, originalEditTexture: texture(),
+        originalOverridePriority: { Layer1: 10 },
+    });
+    live.Property.Textures[0] = { ...texture(), OffsetX: 99 };
+    api.list.returnToListFromSubview();
+    assert.equal(live.Property.Textures[0].TextureURL, 'https://example.com/image.png');
+    assert.equal(live.Property.OverridePriority.Layer1, 10);
+    assert.equal(stale.Property.Textures[0].TextureURL, 'https://example.com/image.png');
+});
+
+test('R135 import and sync resolve the live item instead of the detached focus item', async () => {
+    const { api, context, player } = session();
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const stale = { Asset: asset, Property: { Textures: [texture()] } };
+    const live = { Asset: asset, Property: { Textures: [texture()] } };
+    live.Property.Textures[0].Alias = 'live';
+    stale.Property.Textures[0].Alias = 'stale';
+    context.DialogFocusItem = stale;
+    player.Appearance = [live];
+
+    let syncedAlias = null;
+    context.ChatRoomCharacterItemUpdate = (C, group) => {
+        syncedAlias = C.Appearance.find(i => i.Asset.Group.Name === group)?.Property?.Textures?.[0]?.Alias ?? null;
+    };
+    api.serverSync.syncItemToServer(stale);
+    assert.equal(syncedAlias, 'live');
+
+    context.navigator.clipboard.readText = async () => JSON.stringify({
+        type: 'ShuangCustomAssets',
+        textures: [{ ...texture(), Alias: 'imported' }],
+    });
+    await api.importer.importConfig(stale, 'overwrite');
+    assert.equal(live.Property.Textures[0].Alias, 'imported');
+    assert.equal(stale.Property.Textures[0].Alias, 'stale');
 });
 
 test('cancel restores priority and removes a new unconfirmed slot', () => {

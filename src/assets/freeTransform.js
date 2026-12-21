@@ -1,4 +1,5 @@
 import { state } from "./state.js";
+import { getLiveTextureItem } from "./textureFocus.js";
 
 const HANDLES = [[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]];
 const MIN_HANDLE_EXTENT = 32; // CSS pixels, independent of source size and character zoom.
@@ -6,13 +7,14 @@ const VIEW_MAX_AGE_MS = 250;
 let svg, target, drag, scopedCharacter, textureDraw;
 
 function active() {
-    return state.freeTransform && state.currentEditTexture >= 0 && !state.poseSwitchMode &&
-        (!state.poseEditing || (state.poseViewMode && state.tempTextureData?.PoseSettings?.[state.poseEditing]?.enabled)) &&
-        typeof CharacterGetCurrent === "function" && CharacterGetCurrent() && DialogFocusItem &&
-        (!DialogFocusItem.Property?.LockedBy || DialogCanUnlock(CharacterGetCurrent(), DialogFocusItem));
+    if (!state.freeTransform || state.currentEditTexture < 0 || state.poseSwitchMode ||
+        (state.poseEditing && !(state.poseViewMode && state.tempTextureData?.PoseSettings?.[state.poseEditing]?.enabled)) ||
+        typeof CharacterGetCurrent !== "function" || !CharacterGetCurrent()) return false;
+    const item = getLiveTextureItem();
+    return !!item && (!item.Property?.LockedBy || DialogCanUnlock(CharacterGetCurrent(), item));
 }
 function selected(C, item, layer) {
-    return active() && C === CharacterGetCurrent() && item === DialogFocusItem && layer === state.currentEditTexture;
+    return active() && C === CharacterGetCurrent() && layer === state.currentEditTexture && item === getLiveTextureItem();
 }
 function hasCurrentView() {
     return active() && state.transformView && Date.now()-state.transformView.time <= VIEW_MAX_AGE_MS;
@@ -144,7 +146,7 @@ function startDrag(event) {
 }
 function moveDrag(event) {
     if (!drag || drag.pointer !== event.pointerId) return;
-    if (!active() || target !== drag.target || drag.g.item !== DialogFocusItem || drag.pose !== state.poseEditing) { finishDrag(); return; }
+    if (!active() || target !== drag.target || drag.g.item !== getLiveTextureItem() || drag.pose !== state.poseEditing) { finishDrag(); return; }
     const point = eventPoint(event,drag.matrix);
     if (!point) return;
     Object.assign(target,transformValues(drag.g,drag.initial,drag.start,point,drag.handle));
@@ -183,7 +185,7 @@ function attributes(node, values) { for (const [key,value] of Object.entries(val
 export function updateTransformOverlay(editTarget) {
     target = editTarget;
     const g = state.transformGeometry, view = state.transformView;
-    if (!hasCurrentView() || !g || g.item !== DialogFocusItem || g.layer !== state.currentEditTexture) { hideTransformOverlay(); return; }
+    if (!hasCurrentView() || !g || g.item !== getLiveTextureItem() || g.layer !== state.currentEditTexture) { hideTransformOverlay(); return; }
     const sized = minimumGeometry(g,view.matrix);
     if (g.width < sized.minimumWidth-1 || g.height < sized.minimumHeight-1) {
         // Recover old zero/tiny scales on entering this tool, retaining the rendered center.

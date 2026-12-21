@@ -9,11 +9,13 @@ import { state, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
 import { Logger } from "@lib/utils.js";
+import { getLiveTextureItem } from "./textureFocus.js";
 
 /**
  * 导出配置到剪贴板
  */
 export function exportConfig(item) {
+    item = getLiveTextureItem(item);
     const textures = item.Property?.Textures || [];
     const usedCount = textures.filter(t => t != null).length;
     const overridePriority = (item.Property?.OverridePriority && typeof item.Property.OverridePriority === "object")
@@ -80,7 +82,9 @@ export function sanitizePriorityMap(raw, layerCount) {
 export function importConfig(item, mode) {
     const targetCharacter = CharacterGetCurrent();
     return Promise.resolve().then(() => navigator.clipboard.readText()).then(text => {
-        if (DialogFocusItem !== item || CharacterGetCurrent() !== targetCharacter) return;
+        const liveItem = getLiveTextureItem(item);
+        if (!liveItem || liveItem !== getLiveTextureItem() || CharacterGetCurrent() !== targetCharacter) return;
+        item = liveItem;
         try {
             const config = JSON.parse(text);
             if (config.type !== "ShuangCustomAssets") {

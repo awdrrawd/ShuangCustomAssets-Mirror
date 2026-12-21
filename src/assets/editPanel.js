@@ -38,6 +38,7 @@ import { getCorsImage, Logger, hideNumberInputSpinner } from "@lib/utils.js";
 import { getAnimatedImage } from "@lib/gifPlayer.js";
 import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
+import { getLiveTextureItem } from "./textureFocus.js";
 
 /**
  * 获取当前编辑目标对象（全局配置或姿势独立配置）
@@ -1017,7 +1018,7 @@ function canDragPreview(target, item) {
 
 /** Original 0.5 percent per pixel gesture; lock drives both axes from horizontal movement. */
 export function updateScaleDrag() {
-    const target = getEditTarget(), item = DialogFocusItem;
+    const target = getEditTarget(), item = getLiveTextureItem();
     if (!state.isScaleDragMode || !canDragPreview(target, item)) {
         state.scaleDrag = null;
         return;
@@ -1042,7 +1043,7 @@ export function updateScaleDrag() {
 
 /** Original delta-based movement: dragging anywhere in the preview moves the selected layer. */
 export function updateDragMove() {
-    const target = getEditTarget(), item = DialogFocusItem;
+    const target = getEditTarget(), item = getLiveTextureItem();
     if (!state.isDragMode || !canDragPreview(target, item)) {
         state.dragActive = false;
         state.dragMove = null;
@@ -1232,7 +1233,7 @@ export function createEditInputs(texture) {
     registerPoseHook();
 
     // 图层优先级：读取 item.Property.OverridePriority，与 BC 原生 Layering 界面同步
-    const item = DialogFocusItem;
+    const item = getLiveTextureItem();
     const layerName = LAYER_NAMES[state.currentEditTexture];
     const op = item?.Property?.OverridePriority;
     let priorityValue = 50;

@@ -17,6 +17,7 @@ import { createEditInputs, unregisterPoseHook } from "./editPanel.js";
 import { exportConfig, importConfig } from "./importExport.js";
 import { Logger } from "@lib/utils.js";
 import { extractDomain, addDomainToWhitelist, isPlayerBlocked, togglePlayerBlocked } from "./settings.js";
+import { getLiveTextureItem } from "./textureFocus.js";
 
 // 隐藏设置页布局：异常保护行 + 8 个分类行；说明改为悬浮提示，不再占用纵向空间
 const HIDE_GUARD_Y = 450;
@@ -327,7 +328,7 @@ export function handlePlayerBlockClick() {
 export function returnToListFromSubview() {
     // 未确认就离开详细调整：还原进入前的逐组覆盖，避免本地预览状态残留
     if (state.currentView === "hideDetail" && state.originalHideOverrides !== null) {
-        const item = DialogFocusItem;
+        const item = getLiveTextureItem();
         if (item?.Property) {
             item.Property.HideOverrides = JSON.parse(JSON.stringify(state.originalHideOverrides));
             const C = CharacterGetCurrent();
@@ -338,7 +339,7 @@ export function returnToListFromSubview() {
     }
 
     if (state.currentEditTexture >= 0) {
-        const item = DialogFocusItem;
+        const item = getLiveTextureItem();
         if (item) {
             if (!item.Property) item.Property = { Textures: [] };
             if (!item.Property.Textures) item.Property.Textures = [];
@@ -375,7 +376,7 @@ export function returnToListFromSubview() {
 
 /** Shared by Canvas buttons; always recheck item and lock permissions. */
 export function handleSlotAction(item, data, action, index) {
-    if (DialogFocusItem !== item || state.currentView !== "list" || state.currentEditTexture >= 0) return;
+    if (getLiveTextureItem(item) !== item || state.currentView !== "list" || state.currentEditTexture >= 0) return;
     const C = CharacterGetCurrent();
     if (item.Property?.LockedBy && (!C || !DialogCanUnlock(C, item))) return;
     if (!item.Property) item.Property = { ...DEFAULT_PROPS, Textures: [] };
