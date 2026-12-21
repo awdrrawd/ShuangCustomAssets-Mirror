@@ -23,7 +23,9 @@ function isMaskGeometryTarget(C, item, layer) {
 /** 记录当前编辑图层最近一次正常绘制的几何（覆盖层拿 anchorX/Y 和贴图宽高）。 */
 export function captureMaskGeometry(C, item, layer, geometry) {
     if (!geometry || !isMaskGeometryTarget(C, item, layer)) return;
-    state.maskTextureGeometry = { ...geometry, item, layer, time: Date.now() };
+    state.maskTextureGeometry = {
+        ...geometry, item, layer, time: Date.now(), drawOffsetX: 0, drawOffsetY: 0
+    };
 }
 
 /**
@@ -57,6 +59,8 @@ export function applyMaskDrawOffset(actualX, actualY, canvasOffset = 0, canvas =
     stored.anchorY += dy;
     stored.centerX += dx;
     stored.centerY += dy;
+    stored.drawOffsetX = (Number(stored.drawOffsetX) || 0) + dx;
+    stored.drawOffsetY = (Number(stored.drawOffsetY) || 0) + dy;
     return true;
 }
 
@@ -83,11 +87,18 @@ export function computeClientMaskLayout(target, maskInfo) {
     if (!target || !geometry) return null;
     const size = getMaskSourceSize(target, maskInfo);
     if (!(size.width > 0 && size.height > 0)) return null;
+    // 身体部位预设以游戏原图坐标为基准；GL atlas / Layering 平移发生在图层绘制阶段，
+    // 实际渲染会随 tempCanvas 一起偏移，覆盖层也要对 placement 叠加同一偏移。
+    const rawPlacement = maskInfo?.placement || null;
+    const placement = rawPlacement ? {
+        x: (Number(rawPlacement.x) || 0) + (Number(geometry.drawOffsetX) || 0),
+        y: (Number(rawPlacement.y) || 0) + (Number(geometry.drawOffsetY) || 0),
+    } : null;
     return {
         geometry,
         sourceWidth: size.width,
         sourceHeight: size.height,
-        layout: computeMaskLayout(target, geometry, size.width, size.height, maskInfo?.placement || null),
+        layout: computeMaskLayout(target, geometry, size.width, size.height, placement),
     };
 }
 

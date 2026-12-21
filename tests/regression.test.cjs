@@ -771,6 +771,18 @@ test('mask overlay geometry follows the actual GL atlas and layer draw offset', 
     assert.equal(api.shared.state.maskTextureGeometry.anchorY, 925);
     assert.equal(api.shared.state.maskTextureGeometry.centerX, 625);
     assert.equal(api.shared.state.maskTextureGeometry.centerY, 1100);
+    assert.equal(api.shared.state.maskTextureGeometry.drawOffsetX, 250);
+    assert.equal(api.shared.state.maskTextureGeometry.drawOffsetY, 0);
+
+    const bodyTarget = {
+        MaskShape: 'bodyUpper', MaskFollowTexture: false, MaskMode: 'keep',
+        MaskOffsetX: 0, MaskOffsetY: 0, MaskScaleX: 100, MaskScaleY: 100
+    };
+    const bodyInfo = api.maskTransform.computeClientMaskLayout(bodyTarget, {
+        width: 500, height: 462, placement: { x: 10, y: 900 }
+    });
+    assert.equal(bodyInfo.layout.centerX, 10 + 250 + 250);
+    assert.equal(bodyInfo.layout.centerY, 900 + 231);
 
     const translated = { ...geometry };
     api.maskTransform.captureMaskGeometry(player, selected, 0, translated);
