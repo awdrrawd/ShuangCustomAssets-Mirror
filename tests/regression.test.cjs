@@ -20,7 +20,7 @@ before(async () => {
         utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
         downloadQueue: 'lib/downloadQueue',
         serverSync: 'assets/serverSync', focus: 'assets/textureFocus', mask: 'lib/textureMask.mjs', maskContour: 'lib/maskContour.mjs',
-        maskPanel: 'assets/maskPanel', actionKeys: 'assets/actionKeys',
+        maskPanel: 'assets/maskPanel', readiness: 'assets/textureReadiness', actionKeys: 'assets/actionKeys',
         restraintRules: 'assets/restraintRules',
         restraintPanel: 'assets/restraintPanel',
         playScriptBridge: 'assets/playScriptBridge'
@@ -741,6 +741,40 @@ test('mask plan supports body presets and custom shapes, and layout maps indepen
     assert.equal(api.mask.findBodyShapeAssetUrl(character, 'bodyUpper'), upperUrl);
     assert.equal(api.mask.findBodyShapeAssetUrl({ DrawnAssets: new Set([upperUrl]) }, 'thigh'), '');
     assert.equal(api.mask.findBodyShapeAssetUrl(character, 'bodyLower'), lowerUrl);
+    const fullPose = { DrawPose: ['Hogtied'], DrawnAssets: new Set([upperUrl]) };
+    assert.equal(api.mask.findBodyShapeAssetUrl(fullPose, 'bodyLower'), '');
+    assert.equal(api.mask.findBodyShapeAssetUrl(fullPose, 'thigh'), '');
+    assert.equal(api.mask.findBodyShapeAssetUrl(fullPose, 'calf'), '');
+});
+
+test('missing body-part mask hides the entire texture layer in keep and cut modes', () => {
+    let fetches = 0;
+    const { api, player } = session({ fetch: () => { fetches++; throw new Error('unexpected request'); } });
+    const lowerMask = { MaskShape: 'bodyLower', MaskFollowTexture: false };
+    const maskTexture = { ...texture(), ...lowerMask, MaskMode: 'keep' };
+    const target = item([texture(), maskTexture]);
+    const upperUrl = 'https://cdn.example/Assets/Female3DCG/BodyUpper/Hogtied/Normal_White.png';
+    player.DrawPose = ['Hogtied'];
+    player.DrawnAssets = new Set([upperUrl]);
+
+    const maskInfo = api.readiness.getMaskImage(maskTexture, undefined, player);
+    assert.equal(maskInfo.plan.configured, true);
+    assert.equal(maskInfo.state, 'unavailable');
+    assert.equal(api.mask.findBodyShapeAssetUrl(player, 'bodyLower'), '');
+
+    for (const mode of ['keep', 'cut']) {
+        maskTexture.MaskMode = mode;
+        let draws = 0;
+        let blinks = 0;
+        api.renderer.renderTexture({}, () => {}, {
+            X: 0, Y: 0, C: player, CA: target, L: api.constants.LAYER_NAMES[1],
+            drawCanvas: () => { draws++; },
+            drawCanvasBlink: () => { blinks++; }
+        });
+        assert.equal(draws, 0, `${mode}: 整个贴图图层不应绘制`);
+        assert.equal(blinks, 0, `${mode}: 眨眼图层也不应绘制`);
+    }
+    assert.equal(fetches, 0, '部位不可用时不回退加载贴图或蒙版');
 });
 
 test('body lower part band detection separates thigh and calf for standing and kneeling art', () => {

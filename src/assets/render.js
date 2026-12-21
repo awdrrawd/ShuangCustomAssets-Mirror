@@ -257,8 +257,8 @@ function renderTextureVariant(ctx) {
     const warnEnabled = getDomainWarningEnabled();
     const textureAllowed = isUrlAllowed(params.TextureURL);
 
-    // 蒙版：图 URL / 自定义形状 / 当前角色的身体部位轮廓；未就绪/失败/不可用时本层不画，
-    // 避免画出「无蒙版的错误结果」
+    // 蒙版：图 URL / 自定义形状 / 当前角色的身体部位轮廓；未就绪/失败/不可用时不调用
+    // drawCanvas，整层贴图都不显示（不是只跳过蒙版，也不回退成无蒙版原图）
     const maskPlan = resolveMaskPlan(params);
     let maskInfo = null;
     if (maskPlan.configured) {
