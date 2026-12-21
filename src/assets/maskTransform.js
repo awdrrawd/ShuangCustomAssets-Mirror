@@ -11,13 +11,53 @@ import {
     normalizeMaskShape, normalizeMaskPoints, normalizeMaskShapeSize, MASK_GAME_VIEWPORT,
 } from "@lib/textureMask.mjs";
 
+let activeMaskDraw = null;
+
+function isMaskGeometryTarget(C, item, layer) {
+    if (!state.maskEditing || state.actionSwitchMode || state.currentEditTexture !== layer) return false;
+    if (typeof CharacterGetCurrent === "function" && C !== CharacterGetCurrent()) return false;
+    const live = getLiveTextureItem();
+    return !(live && item && live !== item);
+}
+
 /** 记录当前编辑图层最近一次正常绘制的几何（覆盖层拿 anchorX/Y 和贴图宽高）。 */
 export function captureMaskGeometry(C, item, layer, geometry) {
-    if (!state.maskEditing || state.actionSwitchMode || state.currentEditTexture !== layer || !geometry) return;
-    if (typeof CharacterGetCurrent === "function" && C !== CharacterGetCurrent()) return;
-    const live = getLiveTextureItem();
-    if (live && item && live !== item) return;
+    if (!geometry || !isMaskGeometryTarget(C, item, layer)) return;
     state.maskTextureGeometry = { ...geometry, item, layer, time: Date.now() };
+}
+
+/**
+ * 在绘制当前编辑图层的 tempCanvas 时标记范围；GL 扩展画布（如 ECHO 的 atlas 偏移）
+ * 或 Layering 的 TranslationX/Y 会在真正绘制时额外平移，覆盖层需要补同一偏移。
+ */
+export function withMaskDrawCapture(C, item, layer, canvas, drawX, drawY, draw) {
+    const previous = activeMaskDraw;
+    activeMaskDraw = isMaskGeometryTarget(C, item, layer)
+        ? { canvas, drawX: Number(drawX) || 0, drawY: Number(drawY) || 0, item, layer, applied: false }
+        : null;
+    try {
+        return draw();
+    } finally {
+        activeMaskDraw = previous;
+    }
+}
+
+/** 把本次图层绘制的实际偏移写回蒙版几何（优先 GL atlas 偏移，其次 2D DrawCanvas 坐标）。 */
+export function applyMaskDrawOffset(actualX, actualY, canvasOffset = 0, canvas = null) {
+    const active = activeMaskDraw;
+    if (!active || active.applied) return false;
+    if (canvas && active.canvas && canvas !== active.canvas) return false;
+    const dx = (Number(actualX) || 0) - active.drawX + (Number(canvasOffset) || 0);
+    const dy = (Number(actualY) || 0) - active.drawY;
+    active.applied = true;
+    if (!dx && !dy) return false;
+    const stored = state.maskTextureGeometry;
+    if (!stored || stored.item !== active.item || stored.layer !== active.layer) return false;
+    stored.anchorX += dx;
+    stored.anchorY += dy;
+    stored.centerX += dx;
+    stored.centerY += dy;
+    return true;
 }
 
 export function clearMaskGeometry() {

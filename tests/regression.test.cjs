@@ -20,7 +20,8 @@ before(async () => {
         utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
         downloadQueue: 'lib/downloadQueue',
         serverSync: 'assets/serverSync', focus: 'assets/textureFocus', mask: 'lib/textureMask.mjs', maskContour: 'lib/maskContour.mjs',
-        maskPanel: 'assets/maskPanel', readiness: 'assets/textureReadiness', actionKeys: 'assets/actionKeys',
+        maskPanel: 'assets/maskPanel', maskTransform: 'assets/maskTransform', maskOverlay: 'assets/maskOverlay',
+        readiness: 'assets/textureReadiness', actionKeys: 'assets/actionKeys',
         restraintRules: 'assets/restraintRules',
         restraintPanel: 'assets/restraintPanel',
         playScriptBridge: 'assets/playScriptBridge'
@@ -745,6 +746,41 @@ test('mask plan supports body presets and custom shapes, and layout maps indepen
     assert.equal(api.mask.findBodyShapeAssetUrl(fullPose, 'bodyLower'), '');
     assert.equal(api.mask.findBodyShapeAssetUrl(fullPose, 'thigh'), '');
     assert.equal(api.mask.findBodyShapeAssetUrl(fullPose, 'calf'), '');
+});
+
+test('mask overlay geometry follows the actual GL atlas and layer draw offset', () => {
+    const { api, player, context } = session();
+    const selected = item();
+    context.DialogFocusItem = selected;
+    const hooks = {};
+    api.maskOverlay.setupMaskOverlayHooks({ hookFunction: (name, priority, callback) => { hooks[name] = callback; } });
+    Object.assign(api.shared.state, {
+        maskEditing: true, actionSwitchMode: null, currentEditTexture: 0
+    });
+    const geometry = { anchorX: 125, anchorY: 925, centerX: 375, centerY: 1100, width: 500, height: 350 };
+    api.maskTransform.captureMaskGeometry(player, selected, 0, geometry);
+    const canvas = {};
+    api.maskTransform.withMaskDrawCapture(player, selected, 0, canvas, 60, 270, () => {
+        // 其他画布和已应用后的重复回调都不应再次平移几何
+        hooks.GLDraw2DCanvas([{}, {}, 60, 270, 250, 7, 9], () => {});
+        assert.equal(api.shared.state.maskTextureGeometry.anchorX, 125);
+        hooks.GLDraw2DCanvas([{}, canvas, 60, 270, 250, [], [], {}], () => {});
+        hooks.GLDraw2DCanvas([{}, canvas, 60, 270, 250, [], [], {}], () => {});
+    });
+    assert.equal(api.shared.state.maskTextureGeometry.anchorX, 375);
+    assert.equal(api.shared.state.maskTextureGeometry.anchorY, 925);
+    assert.equal(api.shared.state.maskTextureGeometry.centerX, 625);
+    assert.equal(api.shared.state.maskTextureGeometry.centerY, 1100);
+
+    const translated = { ...geometry };
+    api.maskTransform.captureMaskGeometry(player, selected, 0, translated);
+    api.maskTransform.withMaskDrawCapture(player, selected, 0, canvas, 60, 270, () => {
+        api.maskTransform.applyMaskDrawOffset(70, 290, 0, canvas);
+    });
+    assert.equal(api.shared.state.maskTextureGeometry.anchorX, 135);
+    assert.equal(api.shared.state.maskTextureGeometry.anchorY, 945);
+    assert.equal(api.shared.state.maskTextureGeometry.centerX, 385);
+    assert.equal(api.shared.state.maskTextureGeometry.centerY, 1120);
 });
 
 test('missing body-part mask hides the entire texture layer in keep and cut modes', () => {

@@ -1,5 +1,5 @@
 import { drawCapturedTexture, captureTextureGeometry, clearTextureGeometry } from "./freeTransform.js";
-import { captureMaskGeometry } from "./maskTransform.js";
+import { captureMaskGeometry, withMaskDrawCapture } from "./maskTransform.js";
 import { computeMaskLayout, MASK_SHAPE_CUSTOM, normalizeMaskPoints } from "@lib/textureMask.mjs";
 /**
  * 自定义贴图道具 - AfterDraw 渲染逻辑
@@ -475,7 +475,11 @@ function renderTextureVariant(ctx) {
     const drawX = X + offsetX - (bboxWidth - width) / 2;
     const drawY = Y + offsetY - (bboxHeight - height) / 2;
 
-    const callPrimary = () => { if (drawPrimary) drawPrimary(tempCanvas, drawX, drawY); };
+    const callPrimary = () => {
+        if (!drawPrimary) return;
+        withMaskDrawCapture(C, item, layerIndex, tempCanvas, drawX, drawY,
+            () => drawPrimary(tempCanvas, drawX, drawY));
+    };
     if (captureGeometry && geometry && drawPrimary) {
         // 自由变形捕获只作用在正常画布的绘制上，避免眨眼画布的偏移污染命中框
         drawCapturedTexture(C, item, layerIndex, geometry, tempCanvas, drawX, drawY, callPrimary);

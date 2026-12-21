@@ -12,7 +12,7 @@ import {
     normalizeMaskShape, MAX_MASK_SHAPE_DIM,
 } from "@lib/textureMask.mjs";
 import { traceAlphaContours } from "../lib/maskContour.mjs";
-import { computeClientMaskLayout, ensureMaskIndependent } from "./maskTransform.js";
+import { computeClientMaskLayout, ensureMaskIndependent, applyMaskDrawOffset } from "./maskTransform.js";
 
 const HANDLES = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
 const VIEW_MAX_AGE_MS = 300;
@@ -98,6 +98,18 @@ export function setupMaskOverlayHooks(hooks) {
         else if (!hasFreshView()) hideMaskOverlay(false);
         return result;
     });
+    // 与 freeTransform 同步：GL 扩展画布（如 ECHO 的 atlas 偏移）与 Layering 平移
+    // 会改变当前图层实际落点，覆盖层必须套用同一偏移，否则整块蒙版会横向/纵向错位。
+    hooks.hookFunction("GLDraw2DCanvas", 0, (args, next) => {
+        applyMaskDrawOffset(args?.[2], args?.[3], args?.[4], args?.[1]);
+        return next(args);
+    });
+    if (typeof DrawCanvas === "function") {
+        hooks.hookFunction("DrawCanvas", 0, (args, next) => {
+            applyMaskDrawOffset(args?.[2], args?.[3], 0, args?.[0]);
+            return next(args);
+        });
+    }
 }
 
 function createOverlay() {
