@@ -2492,7 +2492,9 @@ test('playScript bridge reports local restraint mode transitions through PlayScr
     assert.equal(events[0][0], liveItem);
     assert.equal(events[0][1], 'mode');
     assert.deepEqual(plain(events[0][2]), {
-        module: 'Restraint Rules', name: 'Old', index: 1, operator: 'B', op: 'enabled', id: 'r1',
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r1',
+        name: 'Old', index: 1, operator: 'B', op: 'enabled',
+        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r1',
     });
 
     click(1780, 472); // 编辑当前启用的第一行
@@ -2515,7 +2517,9 @@ test('playScript bridge reports local restraint mode transitions through PlayScr
     click(1087, 513); // 再次点击停用
     assert.equal(events.length, 4);
     assert.deepEqual(plain(events[3][2]), {
-        module: 'Restraint Rules', name: 'Released', index: 0, operator: 'B', op: 'disabled', previous: 'Second',
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: '',
+        name: 'Released', index: 0, operator: 'B', op: 'disabled',
+        blind: 0, gag: 0, eyes: '', mouth: '', previous: 'Second',
     });
     assert.equal('id' in events[3][2], false);
 
@@ -2553,6 +2557,8 @@ test('playScript bridge skips unavailable, stale and unchanged reports and repor
     const after = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
 
     assert.equal(api.playScriptBridge.reportRestraintModeChange(live, before, after).why, 'unavailable');
+    assert.deepEqual(JSON.parse(JSON.stringify(api.playScriptBridge.getPlayScriptBridgeStatus())),
+        { available: false, lastEvent: null });
     context.PlayScript = {
         ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
     };
@@ -2564,8 +2570,79 @@ test('playScript bridge skips unavailable, stale and unchanged reports and repor
     assert.equal(events[0][0], live);
     assert.equal(events[0][1], 'mode');
     assert.deepEqual(JSON.parse(JSON.stringify(events[0][2])), {
-        module: 'Restraint Rules', name: 'Renamed', index: 1, operator: 'B', op: 'updated', id: 'r1', previous: 'Old',
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r1',
+        name: 'Renamed', index: 1, operator: 'B', op: 'updated',
+        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r1', previous: 'Old',
     });
+});
+
+test('playScript bridge reports stable contract fields and records the last ItemEvent result', () => {
+    let shouldThrow = false;
+    let nextResult = { ok: false, fired: 0, why: 'nomarker' };
+    const fitted = [];
+    const { api, player } = session({
+        DrawButton() {},
+        DrawText() {},
+        DrawTextFit: (...args) => fitted.push(args),
+        PlayScript: {
+            ItemEvent: () => {
+                if (shouldThrow) throw new Error('boom');
+                return nextResult;
+            },
+        },
+    });
+    player.Nickname = 'B';
+    const live = {
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Property: {
+            Textures: [],
+            RestraintStates: [{
+                id: 'r1', name: 'Bound', allowPose: [],
+                blindLevel: 2, eyeExpression: 'Closed', gagLevel: 3, mouthExpression: 'Tongue',
+            }],
+            ActiveRestraintState: '',
+            SetPose: [], AllowActivePose: [], Effect: [],
+        },
+    };
+    player.Appearance = [live];
+    const before = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
+    live.Property.ActiveRestraintState = 'r1';
+    const after = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
+
+    const first = api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' });
+    assert.equal(first.why, 'nomarker');
+    let status = api.playScriptBridge.getPlayScriptBridgeStatus();
+    assert.equal(status.available, true);
+    assert.equal(typeof status.lastEvent.at, 'number');
+    assert.equal(status.lastEvent.op, 'enabled');
+    assert.equal(status.lastEvent.name, 'Bound');
+    assert.equal(status.lastEvent.ok, false);
+    assert.equal(status.lastEvent.fired, 0);
+    assert.equal(status.lastEvent.pkgId, '');
+    assert.equal(status.lastEvent.why, 'nomarker');
+
+    nextResult = { ok: true, fired: 1, pkgId: 'pkg-abcdef123' };
+    const second = api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' });
+    assert.equal(second.ok, true);
+    status = api.playScriptBridge.getPlayScriptBridgeStatus();
+    assert.equal(status.lastEvent.ok, true);
+    assert.equal(status.lastEvent.fired, 1);
+    assert.equal(status.lastEvent.pkgId, 'pkg-abcdef123');
+    assert.equal(status.lastEvent.why, '');
+    api.restraintPanel.drawRestraintList(live);
+    const diagnostic = fitted.find(args => String(args[0]).includes('[诊断]'));
+    assert.ok(diagnostic);
+    assert.match(diagnostic[0], /PS:enabled ok fired=1 pkg=pkg-abcd/);
+
+    shouldThrow = true;
+    assert.deepEqual(JSON.parse(JSON.stringify(
+        api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' }))),
+        { ok: false, why: 'error' });
+    status = api.playScriptBridge.getPlayScriptBridgeStatus();
+    assert.equal(status.lastEvent.ok, false);
+    assert.equal(status.lastEvent.fired, 0);
+    assert.equal(status.lastEvent.pkgId, '');
+    assert.equal(status.lastEvent.why, 'error');
 });
 
 test('playScript bridge reports remote wearer changes once through ChatRoomSyncItem', () => {
@@ -2615,7 +2692,9 @@ test('playScript bridge reports remote wearer changes once through ChatRoomSyncI
     assert.equal(events[0][0], current);
     assert.equal(events[0][1], 'mode');
     assert.deepEqual(plain(events[0][2]), {
-        module: 'Restraint Rules', name: 'New', index: 2, operator: 'C', op: 'switched', id: 'r2', previous: 'Old',
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r2',
+        name: 'New', index: 2, operator: 'C', op: 'switched',
+        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r2', previous: 'Old',
     });
 
     // 重复同步、仅颜色/其他字段变化不重复上报
@@ -2631,7 +2710,9 @@ test('playScript bridge reports remote wearer changes once through ChatRoomSyncI
     sync(9, () => { current = makeItem(''); player.Appearance = [current]; });
     assert.equal(events.length, 2);
     assert.deepEqual(plain(events[1][2]), {
-        module: 'Restraint Rules', name: 'Released', index: 0, operator: 'C', op: 'disabled', previous: 'Old',
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: '',
+        name: 'Released', index: 0, operator: 'C', op: 'disabled',
+        blind: 0, gag: 0, eyes: '', mouth: '', previous: 'Old',
     });
     assert.equal('id' in events[1][2], false);
 
@@ -2681,7 +2762,9 @@ test('importing an active restraint state notifies PlayScript once after applyin
     assert.equal(events.length, 1);
     assert.equal(events[0][0], target);
     assert.deepEqual(JSON.parse(JSON.stringify(events[0][2])), {
-        module: 'Restraint Rules', name: 'Imported', index: 1, operator: 'B', op: 'enabled', id: 'r1',
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r1',
+        name: 'Imported', index: 1, operator: 'B', op: 'enabled',
+        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r1',
     });
 });
 

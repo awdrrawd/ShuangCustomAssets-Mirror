@@ -12,6 +12,36 @@ import { sanitizeActiveRestraintState, sanitizeRestraintStates } from "./restrai
 import { characterDisplayName, withDisplayNames } from "./restraintNaming.js";
 
 const PLAYSCRIPT_EVENT_KIND = "mode";
+const RESTRAINT_MODULE_ID = "restraint";
+const EYE_CODES = Object.freeze({ Open: "open", Closed: "closed" });
+const MOUTH_CODES = Object.freeze({ Open: "open", Closed: "closed", Tongue: "tongue" });
+
+let lastPlayScriptEvent = null;
+
+/**
+ * 返回最近一次实际调用 PlayScript.ItemEvent 的结果，供动作限制列表页诊断显示。
+ * 未调用 ItemEvent 的跳过路径（未安装、物品脱节、无变化）不会写入这里。
+ */
+export function getPlayScriptBridgeStatus() {
+    const ps = typeof globalThis !== "undefined" ? globalThis.PlayScript : null;
+    return {
+        available: Boolean(ps && typeof ps.ItemEvent === "function"),
+        lastEvent: lastPlayScriptEvent ? { ...lastPlayScriptEvent } : null,
+    };
+}
+
+function recordPlayScriptEvent(result, data) {
+    const value = result && typeof result === "object" ? result : {};
+    lastPlayScriptEvent = {
+        at: Date.now(),
+        op: data.op || "",
+        name: data.name || "",
+        ok: value.ok === true,
+        fired: Number.isFinite(value.fired) ? value.fired : 0,
+        pkgId: typeof value.pkgId === "string" ? value.pkgId : "",
+        why: typeof value.why === "string" ? value.why : "",
+    };
+}
 
 function currentPlayer() {
     if (typeof Player !== "undefined" && Player) return Player;
@@ -66,6 +96,10 @@ export function getRestraintModeSnapshot(property) {
         id: state?.id ?? "",
         index: state ? index : -1,
         name: state?.name ?? "",
+        blindLevel: state?.blindLevel ?? 0,
+        gagLevel: state?.gagLevel ?? 0,
+        eyeExpression: state?.eyeExpression ?? "",
+        mouthExpression: state?.mouthExpression ?? "",
         signature: state ? JSON.stringify(state) : "",
     };
 }
@@ -134,20 +168,31 @@ export function reportRestraintModeChange(item, beforeSnapshot, afterSnapshot, o
     const previous = transition.previous;
     const hasActive = Boolean(current?.signature);
     const data = {
+        moduleId: RESTRAINT_MODULE_ID,
         module: t("restraint.title"),
+        stateId: hasActive ? current.id : "",
         name: hasActive ? current.name : t("restraint.play_script_disabled"),
         index: hasActive ? current.index + 1 : 0,
         operator: resolveOperatorName(options),
         op: transition.op,
+        blind: hasActive ? current.blindLevel : 0,
+        gag: hasActive ? current.gagLevel : 0,
+        eyes: hasActive ? EYE_CODES[current.eyeExpression] || "" : "",
+        mouth: hasActive ? MOUTH_CODES[current.mouthExpression] || "" : "",
     };
+    // 保留旧字段 id，避免已经写好占位符的剧本失效；新剧本请优先使用 stateId。
     if (hasActive && current.id) data.id = current.id;
     if (previous?.signature && previous.name) data.previous = previous.name;
 
     try {
-        return ps.ItemEvent(liveItem, PLAYSCRIPT_EVENT_KIND, data);
+        const result = ps.ItemEvent(liveItem, PLAYSCRIPT_EVENT_KIND, data);
+        recordPlayScriptEvent(result, data);
+        return result;
     } catch (error) {
         console.warn("[ShuangAssets] PlayScript.ItemEvent 调用失败", error);
-        return { ok: false, why: "error" };
+        const result = { ok: false, why: "error" };
+        recordPlayScriptEvent(result, data);
+        return result;
     }
 }
 

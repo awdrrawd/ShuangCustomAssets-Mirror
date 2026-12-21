@@ -33,7 +33,11 @@ import {
     poseLabel,
     withDisplayNames,
 } from "./restraintNaming.js";
-import { getRestraintModeSnapshot, reportRestraintModeChange } from "./playScriptBridge.js";
+import {
+    getPlayScriptBridgeStatus,
+    getRestraintModeSnapshot,
+    reportRestraintModeChange,
+} from "./playScriptBridge.js";
 
 const PAGE_SIZE = 6;
 const LIST_START_Y = 455;
@@ -335,6 +339,22 @@ function applyOptionClick(draft, row, values, field) {
     return false;
 }
 
+function playScriptDiagnosticText() {
+    try {
+        const status = getPlayScriptBridgeStatus();
+        const last = status.lastEvent;
+        if (!status.available && !last) return "PS:未安装";
+        if (!last) return "PS:就绪(未触发)";
+        const outcome = last.ok
+            ? `ok fired=${last.fired}`
+            : `fail fired=${last.fired}${last.why ? ` why=${last.why}` : ""}`;
+        const pkg = last.pkgId ? ` pkg=${last.pkgId.slice(0, 8)}` : "";
+        return `PS:${last.op || "?"} ${outcome}${pkg}`;
+    } catch {
+        return "PS:?";
+    }
+}
+
 function restraintDiagnosticText() {
     try {
         const C = typeof Player !== "undefined" ? Player : null;
@@ -364,7 +384,7 @@ function restraintDiagnosticText() {
         const pose = Array.isArray(C.ActivePose) ? C.ActivePose.join("+") : "";
         const screen = typeof CurrentScreen !== "undefined" ? CurrentScreen : "?";
         const errorText = debug.lastError ? ` 错:${debug.lastError}` : "";
-        return `[诊断] 屏:${screen} 外部:${externalMods} 效果:${effects} 失明:${blind}/缓${cachedBlind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")}(${eyeAsset}) 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}${errorText}`;
+        return `[诊断] 屏:${screen} 外部:${externalMods} 效果:${effects} 失明:${blind}/缓${cachedBlind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")}(${eyeAsset}) 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}${errorText} ${playScriptDiagnosticText()}`;
     } catch {
         return "";
     }
