@@ -1,6 +1,6 @@
 # 贴图蒙版（Texture Mask）设计稿
 
-> 状态：设计稿，未实现
+> 状态：设计稿，未实现；已按 BC R135 源码复核（2026-12-21，见第 11 节）
 > 分支：`docs/texture-mask-design`
 > 目标：给「自定义贴图」的每个图层增加一个可选的 PNG 蒙版，让一张贴图只显示在某形状内，或在该形状处被挖空。
 > 配置版本：实现时从 v7 升到 v8（字段可缺省，旧数据不需要迁移）。
@@ -58,7 +58,7 @@
 
 ### 2.4 静态蒙版，动图取第一帧
 
-- 蒙版走 `getCorsImage` 静态图片管线；GIF/APNG 蒙版只使用第一帧。
+- 蒙版优先走 `getCorsImage` 静态图片管线；若蒙版本身是多帧 GIF/APNG，先经 `getAnimatedImage` 判定并固定取第 0 帧（`resolveAnimatedFrame(entry, 0).canvas`），不要直接把动画 `<img>` 画进合成（浏览器可能画当前帧，不保证第 0 帧）。
 - 动图贴图 + 静态蒙版是支持的：每帧先合成蒙版，再变换。
 - 第一版不做逐帧蒙版。
 
@@ -124,17 +124,19 @@ flowchart LR
 
 1. `resolvePoseParams` 之后读取 `params.MaskURL` / `params.MaskMode`。
 2. 域名检查与现有 `TextureURL` 一致：`isUrlAllowed(params.MaskURL)`；不可信域名按失败处理（本层不画），并在编辑页显示原因。
-3. 蒙版地址走 `resolveTextureImageUrl` + `getCorsImage(maskUrl, () => queueOneShotRefresh(C), true)`：
+3. 蒙版地址走 `resolveTextureImageUrl` + 统一的 `resolveMaskPlan(params)`：
+   - 先经 `getAnimatedImage` 判定；多帧时用第 0 帧 canvas，否则走 `getCorsImage(maskUrl, () => queueOneShotRefresh(C), true)`；
    - 复用现有代理策略、超时、大小限制、失败缓存；
    - 未就绪时本帧直接返回，并注册一次补画回调。
 4. 贴图（含去背后的 cutout、动图当前帧）照现有逻辑画到每图层的 `tempCanvas`，变换（缩放、旋转、镜射、透明度、包围盒）保持不变。
 5. 在同一 `tempCanvas`、同一套 transform 里：
-   - 先把 `globalAlpha` 恢复为 `1`；
+   - 先把 `globalAlpha` 恢复为 `1`（否则 `displayOpacity` 会被乘两次）；
    - 设 `globalCompositeOperation = MaskMode === "cut" ? "destination-out" : "destination-in"`；
    - 用与贴图相同的 `-width / 2, -height / 2, width, height` 参数 `drawImage(maskImg, ...)`；
    - `restore()` 会恢复合成模式，不会污染后续图层。
 6. 之后照旧 `drawCanvas(tempCanvas, ...)` / `drawCanvasBlink(...)`。
 7. 去背（`RemoveBackground`）只作用于贴图源图；蒙版在去背之后叠。
+8. 眨眼画布（`drawCanvasBlink`）与 BC R135 的 layering 变换（`CommonDrawWithLayerTransforms` 包在 `drawCanvas` 外层）都直接复用这份 `tempCanvas`，蒙版自动跟随，不需要额外处理。
 
 这样蒙版和贴图共用同一个 canvas，几何完全一致，不需要额外的源尺寸 canvas。
 
@@ -144,7 +146,7 @@ flowchart LR
 - `currentParams` 追加：
   - `MaskURL`；
   - `MaskMode`；
-  - `getTextureRenderEpoch(maskUrl)`；
+  - `getTextureRenderEpoch(maskUrl)`（刷新/重试时清缓存并递增，否则同一 URL 重载后不会重绘）；
   - 蒙版自然尺寸（`naturalWidth × naturalHeight`），用于蒙版加载完成后触发一次重绘。
 - 蒙版图片由 `getCorsImage` 解码并缓存；同一 URL 被多个图层使用时只解码一份。
 - 限制：
@@ -227,7 +229,8 @@ flowchart LR
 - 深拷贝 `tempTextureData` 时新字段自动带上；
 - 显式规范化 `MaskURL = String(...).trim()`、`MaskMode = "cut" ? "cut" : "keep"`；
 - `inheritGlobalFields` 增加 `MaskURL` / `MaskMode`，保证新建姿势配置时继承全局；
-- `removeEditPanelInputs` / `positionEditPanelInputs` 同步管理蒙版输入框。
+- `removeEditPanelInputs` / `positionEditPanelInputs` 同步管理蒙版输入框；
+- **R135 前置**：编辑目标不能只认 `DialogFocusItem`（R135 外观同步会经 `InventoryReplaceAppearance` 重建 `Appearance`，旧实例会脱节）。统一通过 `getLiveTextureItem()` 从 `CharacterGetCurrent().Appearance` 取当前实际佩戴的同组同资产道具，蒙版读写、预览、自由变换与 `syncItemToServer` 都用它（必要时同时写旧对象），见第 11 节。
 
 ### 5.4 文案
 
@@ -274,29 +277,33 @@ flowchart LR
 
 按文件拆分，便于后续提交：
 
+0. `src/assets/customTexture.js` / `editPanel.js` / `freeTransform.js` / `serverSync.js`（R135 前置）
+   - 统一 `getLiveTextureItem()`，兼容 R135 `InventoryReplaceAppearance` 重建 `Appearance` 后 `DialogFocusItem` 脱节。
 1. `src/assets/constants.js`
    - `DEFAULT_TEXTURE.MaskURL/MaskMode`
    - `FIELD_MASK_URL`
    - 蒙版页需要的坐标常量。
 2. `src/assets/textureValidation.js`
    - 字段清洗与模式白名单。
-3. `src/assets/render.js`
-   - 蒙版加载、源尺寸合成、缓存 key、尺寸限制、失败跳过。
-4. `src/assets/textureReadiness.js`
-   - `getTextureStatus` 合并蒙版状态。
-5. `src/assets/editPanel.js`
+3. `src/lib/textureMask.mjs`（新增纯逻辑）
+   - `resolveMaskPlan(params)`：域名检查、URL 解析、`MaskMode` 归一化、合成模式映射，供渲染/状态/编辑页/刷新共用。
+4. `src/assets/render.js`
+   - 蒙版加载（含多帧蒙版取第 0 帧）、源尺寸合成、缓存 key、尺寸限制、失败跳过。
+5. `src/assets/textureReadiness.js`
+   - `getTextureStatus` 合并蒙版状态（与 `resolveMaskPlan` 共用同一份解析）。
+6. `src/assets/editPanel.js`
    - 蒙版按钮/子页、DOM 输入、点击处理、保存规范化、姿势继承。
-6. `src/assets/customTexture.js`
+7. `src/assets/customTexture.js`
    - Draw/Click 分发 `state.maskEditing`；退出时清理。
-7. `src/assets/state.js`
+8. `src/assets/state.js`
    - `maskEditing` 初始值与重置。
-8. `src/assets/importExport.js`
+9. `src/assets/importExport.js`
    - 导出 `version: 8`；严格清洗自动覆盖新字段。
-9. `src/assets/refreshWidget.js`
-   - 条目 `maskUrl`、重试清缓存、状态文案。
-10. `src/i18n/locales/*.js`
+10. `src/assets/refreshWidget.js`
+    - 条目 `maskUrl`、重试清缓存并递增 mask epoch、状态文案。
+11. `src/i18n/locales/*.js`
     - 七语言文案。
-11. `docs/usage-textures.md` / `docs/en/usage-textures.md`
+12. `docs/usage-textures.md` / `docs/en/usage-textures.md`
     - 用户说明与常见问题。
 
 ## 8. 测试计划
@@ -305,6 +312,7 @@ flowchart LR
 
 新增 `tests/texture-mask.test.cjs`：
 
+- `resolveMaskPlan`：域名检查、URL 解析、`MaskMode` 归一化、多帧蒙版取第 0 帧、超限判定。
 - `sanitizeRenderParams`：
   - `MaskURL` trim / 超长截断 / 非字符串丢弃；
   - `MaskMode` 只保留 `keep/cut`，非法值回退 `keep`；
@@ -322,7 +330,7 @@ flowchart LR
 
 ### 8.2 渲染测试
 
-canvas 合成函数抽成可测试的纯逻辑（例如 `src/lib/textureMask.mjs` 的 `normalizeMaskMode`、`computeMaskPlan`），Node 测试覆盖：
+canvas 合成函数抽成可测试的纯逻辑（例如 `src/lib/textureMask.mjs` 的 `resolveMaskPlan`），Node 测试覆盖：
 
 - `keep` + 半透明蒙版 → 只保留 alpha > 0 的像素；
 - `cut` + 半透明蒙版 → 对应区域被擦除；
@@ -349,7 +357,8 @@ canvas 合成函数抽成可测试的纯逻辑（例如 `src/lib/textureMask.mjs
 - 蒙版字段能跨玩家同步，旧客户端不会把它洗掉。
 - 编辑页能清楚看到蒙版状态和失败原因。
 - 不新增 canvas；未配置蒙版时零额外绘制，配置后仅在重绘时多一次同尺寸 `drawImage`。
-- 不新增 `PropertyData` 键，不破坏 R134 属性校验。
+- 不新增 `PropertyData` 键，不破坏 R134/R135 属性校验。
+- R135 下编辑/保存始终作用于当前实际佩戴的道具，`DialogFocusItem` 脱节不会丢配置。
 
 ## 10. 后续方向（不在本期）
 
@@ -360,3 +369,37 @@ canvas 合成函数抽成可测试的纯逻辑（例如 `src/lib/textureMask.mjs
 - 「遮罩层」：一个 SCA 图层遮住其他 SCA 图层，需要定义目标、顺序和循环检测。
 - 引用另一个 SCA 图层当蒙版，省去重复上传。
 - 蒙版预览叠加层（红色显示被裁掉区域）。
+
+## 11. BC R135 源码复核（2026-12-21）
+
+对照 R135 实际脚本（`R135/BondageClub/Scripts/`）复核结论：**原方案成立，渲染路线不变；补充一处前置兼容与一处实现修正。**
+
+### 11.1 原方案仍然成立
+
+- SCA 仍走 `DynamicAfterDraw`（`CommonDraw.js` 对每个 layer 调用 `AfterDraw`，传 `drawCanvas` / `drawCanvasBlink` / `PersistentData`）；R135 的 `drawCanvas` 仍经 `CommonDrawWithLayerTransforms` 包装，layering 变换在 `tempCanvas` 外层统一套用，蒙版已合成进 `tempCanvas`，自动跟随。
+- R135 `GLDraw.js` 相对 R134 无变化；`DrawImageEx` 的绘制选项对 SCA 自建 `tempCanvas` 无影响。
+- 眨眼、动图换帧、去背、旋转/镜射/非等比缩放均与现有 `render.js` 管线兼容（见 4.2 第 8 条）。
+
+### 11.2 原生蒙版路线在 R135 依然不可取
+
+- `AssetLayer.TextureMask`：R135 `CommonDraw.js` 仍用 `baseURLExpression + layerURL` 生成蒙版资源路径，并按 `Groups` + layer `Priority` 作用于整组图层。SCA 是 `HasImage=false` 的伪图层，没有真实资源文件，蒙版 URL 也无法按 `item.Property` 动态变化。
+- `DrawImageEx` 的 `TextureAlphaMask`：R135 `Drawing.js` 的 `DrawApplyTextureAlphaMask` 仍经 `DrawGetImage` 走 BC 自身加载管线（不走 SCA 代理/超时/状态），蒙版在源图坐标应用，`DrawCacheTextureAlphaMasks` 全局 Map 仍无清理/淘汰逻辑；`ImageCache.js` 新增的 `loaded()` Promise 不改变这些限制。
+
+### 11.3 R135 属性校验与资产变更
+
+- R135 `ValidationSanitizeProperties` 现在对所有道具执行（不再跳过 `ItemScript`）；`ItemPropertiesValidate` 会保留未注册的属性名，`PropertyData` / `PropertyDataEntry` 机制仍在。SCA 注册的 `Textures` 校验器继续生效；`MaskURL` / `MaskMode` 在 `Textures` 内由 `sanitizeRenderParams` / `sanitizeTexturePreservingUnknown` 接管，无需新增 `PropertyData` 键。
+- R135 `ItemPropertiesGetBundleProperties` 与 R134 一致，crafting 白名单兜底仍需要。
+- R135 `AssetAdd` 会为 `AllowEffect` 含 `Leash` 的资产自动补 `IsLeashed`；SCA 贴图资产没有 Leash，不受影响。
+
+### 11.4 R135 前置兼容：`DialogFocusItem` 脱节
+
+- R135 `Character.Appearance` 改为 getter/setter；`ServerAppearanceLoadFromBundle` 每次外观同步都调用 `InventoryReplaceAppearance` 重建 `Appearance` 数组和 Item 实例。
+- `DialogFocusItem` 只在打开对话框时赋值一次，之后可能指向已脱节的旧实例（tietie 已在 `8c01eec` 修复同类问题）。
+- SCA 当前 `customTexture.js` 的 Load/Draw/Click、`editPanel.js`、`freeTransform.js`、`serverSync.js` 都直接依赖 `DialogFocusItem`；蒙版编辑若沿用会一起踩坑。
+- 解决：实现蒙版前先统一 `getLiveTextureItem()`，按 `CharacterGetCurrent().Appearance` 找当前实际佩戴的同组同资产道具；编辑、预览、自由变换、保存同步、蒙版子页都以它为准（必要时同时写旧对象）。
+
+### 11.5 其它 R135 注意点
+
+- `DrawCharacter(C, X, Y, Zoom, options, legacyCanvas)` 第 5 参改为 options 对象，旧位置参数仍兼容。SCA `freeTransform.js` 的 `DrawCharacter` hook 只读 `args[0]`/`args[1]`，不受影响；后续若新增蒙版预览绘制，使用 `options.destCanvas`，不要依赖第 6 个位置参数。
+- R135 `DrawText` / `DrawRect` / `DrawEmptyRect` 等新增可选 `canvas` 参数，默认仍为 `MainCanvas`，不影响现有编辑页绘制。
+- 蒙版若为多帧动图，必须按 2.4 固定取第 0 帧，不能直接把动画 `<img>` 画进合成。
