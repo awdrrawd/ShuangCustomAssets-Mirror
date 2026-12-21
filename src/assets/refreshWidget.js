@@ -19,6 +19,8 @@ import {
     resolveCharacterParams,
     renderParamsEqual,
     resolveTextureImageUrl,
+    resolveMaskPlan,
+    getMaskImage,
     getTextureStatusFromParams,
     isTextureBlocked,
     getBlockedPlayers
@@ -576,6 +578,13 @@ function buildEntryRow(entry) {
     const line = el("div", "sca-rw-line");
     line.appendChild(el("span", `sca-rw-state sca-rw-state-${entry.state}`, statusLabel(entry.state)));
     if (entry.count > 1) line.appendChild(el("span", "sca-rw-count", t("refreshWidget.usage", [entry.count])));
+    const maskFailures = (entry.usages || []).filter(usage => usage.state === "failed"
+        && ["failed", "too_large", "untrusted"].includes(usage.maskState));
+    if (maskFailures.length > 0) {
+        const maskBadge = el("span", "sca-rw-state sca-rw-state-failed", t("refreshWidget.mask_failed"));
+        maskBadge.title = maskFailures[0].maskRawUrl || maskFailures[0].maskUrl || "";
+        line.appendChild(maskBadge);
+    }
     const url = el("div", "sca-rw-url", entry.url.replace(/^https?:\/\//, ""));
     url.title = usageTooltip(entry);
     info.append(line, url);
@@ -634,6 +643,11 @@ function collectTextureUsages() {
                 if (!renderParamsEqual(normalParams, blinkParams)) variants.push({ params: blinkParams, suffix: "Blink" });
                 for (const { params, suffix } of variants) {
                     if (!params.TextureURL) continue;
+                    const state = resolveEntryState(texture, character, params, blocked, loadingEnabled);
+                    const maskPlan = resolveMaskPlan(params);
+                    const probeMask = maskPlan.configured
+                        && !["blocked", "hidden", "disabled", "untrusted", "skipped"].includes(state);
+                    const mask = probeMask ? getMaskImage(params) : null;
                     result.push({
                         characterKey: String(memberNumber),
                         character,
@@ -645,7 +659,10 @@ function collectTextureUsages() {
                         texture,
                         rawUrl: params.TextureURL,
                         url: resolveTextureImageUrl(params.TextureURL),
-                        state: resolveEntryState(texture, character, params, blocked, loadingEnabled)
+                        maskRawUrl: maskPlan.rawUrl,
+                        maskUrl: maskPlan.url,
+                        maskState: mask?.state ?? "none",
+                        state
                     });
                 }
             }
@@ -674,6 +691,8 @@ function retryTextures(list) {
         for (const usage of entry.usages || [entry]) {
             if (usage.rawUrl) urls.add(usage.rawUrl);
             if (usage.url) urls.add(usage.url);
+            if (usage.maskRawUrl) urls.add(usage.maskRawUrl);
+            if (usage.maskUrl) urls.add(usage.maskUrl);
             if (usage.character) characters.add(usage.character);
         }
     }

@@ -19,7 +19,8 @@ before(async () => {
         tietieConstants: 'assets/customTietie/constants',
         utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
         downloadQueue: 'lib/downloadQueue',
-        serverSync: 'assets/serverSync', actionKeys: 'assets/actionKeys',
+        serverSync: 'assets/serverSync', focus: 'assets/textureFocus', mask: 'lib/textureMask.mjs',
+        maskPanel: 'assets/maskPanel', actionKeys: 'assets/actionKeys',
         restraintRules: 'assets/restraintRules',
         restraintPanel: 'assets/restraintPanel',
         playScriptBridge: 'assets/playScriptBridge'
@@ -29,7 +30,7 @@ before(async () => {
         plugins: [{ name: 'entry', resolveId: id => id === 'test-entry' ? id : null,
             transform: (source, id) => id.endsWith('editPanel.js') ? source.replaceAll('import.meta.url', JSON.stringify('http://localhost:8080/assets/app-test.js')) : null,
             load: id => id === 'test-entry' ? Object.entries(modules).map(([name, file]) =>
-                `export * as ${name} from ${JSON.stringify(path.resolve('src', file + '.js'))};`).join('\n') : null },
+                `export * as ${name} from ${JSON.stringify(path.resolve('src', /\.m?js$/.test(file) ? file : file + '.js'))};`).join('\n') : null },
         alias({ entries: [{ find: /^@lib\/(.*)/, replacement: path.resolve('src/lib/$1') }] }), resolve(), commonjs()]
     });
     code = (await bundle.generate({ format: 'cjs' })).output[0].code;
@@ -495,6 +496,171 @@ test('pose input is sanitized, legacy scale migrates, zero values remain valid',
     assert.equal(result.Rotation, 0);
 });
 
+test('mask fields are sanitized, defaulted and override per action', () => {
+    const { api } = session();
+    const value = api.validation.sanitizeTexture({
+        MaskURL: '  https://example.com/mask.png  ',
+        MaskMode: 'cut',
+        ActionSettings: {
+            'Yoked+Kneel': { enabled: true, MaskURL: ' https://example.com/pose.png ', MaskMode: 'keep' },
+            Hogtied: { enabled: true, OffsetX: 5 }
+        }
+    });
+    assert.equal(value.MaskURL, 'https://example.com/mask.png');
+    assert.equal(value.MaskMode, 'cut');
+    assert.equal(value.ActionSettings['Yoked+Kneel'].MaskURL, 'https://example.com/pose.png');
+    assert.equal(value.ActionSettings['Yoked+Kneel'].MaskMode, 'keep');
+    assert.equal(value.ActionSettings.Hogtied.MaskURL, undefined, '未设置的动作字段继续继承全局');
+    assert.equal(value.ActionSettings.Hogtied.MaskMode, undefined);
+
+    const base = api.renderer.resolvePoseParams(value, ['BaseUpper', 'BaseLower']);
+    assert.equal(base.MaskURL, 'https://example.com/mask.png');
+    assert.equal(base.MaskMode, 'cut');
+    const pose = api.renderer.resolvePoseParams(value, ['Yoked', 'Kneel']);
+    assert.equal(pose.MaskURL, 'https://example.com/pose.png');
+    assert.equal(pose.MaskMode, 'keep');
+    const inherited = api.renderer.resolvePoseParams(value, ['Hogtied']);
+    assert.equal(inherited.MaskURL, 'https://example.com/mask.png');
+    assert.equal(inherited.MaskMode, 'cut');
+
+    const legacy = api.validation.sanitizeTexture({
+        PoseSettings: { 'Yoked+Kneel': { enabled: true, MaskURL: 'https://example.com/legacy.png', MaskMode: 'cut' } }
+    });
+    assert.equal(legacy.PoseSettings, undefined);
+    assert.equal(legacy.ActionSettings['Yoked+Kneel'].MaskURL, 'https://example.com/legacy.png');
+    assert.equal(legacy.ActionSettings['Yoked+Kneel'].MaskMode, 'cut');
+
+    assert.equal(api.validation.sanitizeTexture({ MaskMode: 'weird' }).MaskMode, 'keep');
+    assert.equal(api.validation.sanitizeTexture({ MaskURL: 123 }).MaskURL, '');
+    assert.equal(api.validation.sanitizeTexture({ MaskURL: 'x'.repeat(1200) }).MaskURL.length, 1000);
+    assert.equal(api.validation.sanitizeTexture({}).MaskURL, '');
+    assert.equal(api.validation.sanitizeTexture({}).MaskMode, 'keep');
+
+    const preserved = api.validation.sanitizeTexturePreservingUnknown({
+        MaskURL: 'https://example.com/m.png', MaskMode: 'cut', FutureMaskField: true
+    });
+    assert.equal(preserved.MaskURL, 'https://example.com/m.png');
+    assert.equal(preserved.MaskMode, 'cut');
+    assert.equal(preserved.FutureMaskField, true);
+});
+
+test('mask plan resolves URL, domain, mode and size limits', () => {
+    const { api } = session();
+    const plan = api.mask.resolveMaskPlan(
+        { MaskURL: ' https://example.com/mask.png ', MaskMode: 'cut' },
+        { resolveUrl: url => 'resolved:' + url, isAllowed: () => true }
+    );
+    assert.equal(plan.configured, true);
+    assert.equal(plan.rawUrl, 'https://example.com/mask.png');
+    assert.equal(plan.url, 'resolved:https://example.com/mask.png');
+    assert.equal(plan.mode, 'cut');
+    assert.equal(plan.composite, 'destination-out');
+    assert.equal(plan.allowed, true);
+
+    const untrusted = api.mask.resolveMaskPlan(
+        { MaskURL: 'https://bad.example/mask.png', MaskMode: 'keep' },
+        { resolveUrl: url => 'resolved:' + url, isAllowed: () => false }
+    );
+    assert.equal(untrusted.configured, true);
+    assert.equal(untrusted.allowed, false);
+    assert.equal(untrusted.url, '');
+    assert.equal(untrusted.composite, 'destination-in');
+
+    const empty = api.mask.resolveMaskPlan({ MaskURL: '', MaskMode: 'weird' });
+    assert.equal(empty.configured, false);
+    assert.equal(empty.mode, 'keep');
+    assert.equal(empty.composite, 'destination-in');
+
+    assert.equal(api.mask.normalizeMaskMode('cut'), 'cut');
+    assert.equal(api.mask.normalizeMaskMode('nope'), 'keep');
+    assert.equal(api.mask.isMaskTooLarge(4096, 4096), false);
+    assert.equal(api.mask.isMaskTooLarge(4097, 4096), true);
+    assert.equal(api.mask.isMaskTooLarge(8192, 1), false);
+    assert.equal(api.mask.isMaskTooLarge(8193, 1), true);
+
+    assert.equal(api.mask.mergeMaskStatus('ready', 'ready', false), 'ready');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'loading', true), 'loading');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'failed', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'too_large', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'untrusted', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('failed', 'ready', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('loading', 'ready', true), 'loading');
+});
+
+test('mask subpage switches mode, clears mask and returns to edit panel', () => {
+    let hit = null;
+    const { api } = session({ MouseIn: (x, y) => hit && x === hit.x && y === hit.y });
+    const target = { MaskURL: 'https://example.com/mask.png', MaskMode: 'keep' };
+
+    hit = { x: api.constants.MASK_MODE_CUT_X, y: api.constants.MASK_MODE_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(target.MaskMode, 'cut');
+    assert.equal(api.shared.state._fieldsDirty, true);
+
+    api.shared.state._fieldsDirty = false;
+    hit = { x: api.constants.MASK_CLEAR_X, y: api.constants.MASK_CLEAR_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(target.MaskURL, '');
+    assert.equal(api.shared.state._fieldsDirty, true);
+
+    api.shared.state.maskEditing = true;
+    api.shared.state._fieldsDirty = false;
+    hit = { x: api.constants.MASK_BACK_X, y: api.constants.MASK_BACK_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(api.shared.state.maskEditing, false);
+    assert.equal(api.shared.state._fieldsDirty, true);
+});
+
+test('confirming a layer saves normalized mask fields', () => {
+    const { api, context, player } = session({ MouseIn: (x, y) => x === 1885 && y === 135 });
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const target = { Asset: asset, Property: { Textures: [texture()] } };
+    player.Appearance = [target];
+    context.DialogFocusItem = target;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        tempTextureData: {
+            ...api.constants.DEFAULT_TEXTURE,
+            TextureURL: 'https://example.com/image.png',
+            MaskURL: '  https://example.com/mask.png  ',
+            MaskMode: 'cut'
+        },
+        originalEditTexture: texture(),
+        originalOverridePriority: undefined,
+        tempPriority: 50,
+        actionEditing: null,
+        actionSwitchMode: false,
+        currentView: 'list',
+        maskEditing: false
+    });
+    api.editor.handleTextureEditClick(target, 0, {});
+    assert.equal(target.Property.Textures[0].MaskURL, 'https://example.com/mask.png');
+    assert.equal(target.Property.Textures[0].MaskMode, 'cut');
+
+    // 非法模式回退 keep
+    const target2 = { Asset: asset, Property: { Textures: [texture()] } };
+    player.Appearance = [target2];
+    context.DialogFocusItem = target2;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        tempTextureData: {
+            ...api.constants.DEFAULT_TEXTURE,
+            TextureURL: 'https://example.com/image.png',
+            MaskURL: 'https://example.com/mask.png',
+            MaskMode: 'bogus'
+        },
+        originalEditTexture: texture(),
+        originalOverridePriority: undefined,
+        tempPriority: 50,
+        actionEditing: null,
+        actionSwitchMode: false,
+        currentView: 'list',
+        maskEditing: false
+    });
+    api.editor.handleTextureEditClick(target2, 0, {});
+    assert.equal(target2.Property.Textures[0].MaskMode, 'keep');
+});
+
 test('background removal survives sanitization and action overrides', () => {
     const { api } = session();
     const value = api.validation.sanitizeTexture({
@@ -676,6 +842,84 @@ test('clipboard completion cannot modify a dialog that has already closed', asyn
     context.navigator.clipboard.readText = async () => { context.DialogFocusItem = null; return JSON.stringify({ type: 'ShuangCustomAssets', textures: [] }); };
     await api.importer.importConfig(target, 'overwrite');
     assert.equal(JSON.stringify(target), original);
+});
+
+test('R135 stale DialogFocusItem resolves to the live texture item in Appearance', () => {
+    const { api, context, player } = session();
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const stale = { Asset: asset, Property: { Textures: [texture()] } };
+    const live = { Asset: asset, Property: { Textures: [texture()] } };
+    const headAsset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemHead' } };
+    const head = { Asset: headAsset, Property: { Textures: [] } };
+    context.DialogFocusItem = stale;
+    player.Appearance = [head, live];
+    assert.equal(api.focus.getLiveTextureItem(), live);
+    assert.equal(api.focus.getLiveTextureItem(stale), live);
+    assert.equal(api.focus.getLiveTextureItem(live), live);
+
+    // 同资产不同组的贴图不能误匹配到别的部位
+    const headStale = { Asset: headAsset, Property: { Textures: [] } };
+    context.DialogFocusItem = headStale;
+    assert.equal(api.focus.getLiveTextureItem(), head);
+
+    // 制作页预览外观同样会被 InventoryReplaceAppearance 重建
+    const previewLive = { Asset: asset, Property: { Textures: [texture()] } };
+    context.CurrentScreen = 'Crafting';
+    context.CraftingPreview = { Appearance: [previewLive] };
+    context.DialogFocusItem = stale;
+    player.Appearance = [];
+    assert.equal(api.focus.getLiveTextureItem(), previewLive);
+});
+
+test('R135 slot actions and cancel edit target the replacement item', () => {
+    const { api, context, player } = session();
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const stale = { Asset: asset, Property: { Textures: [texture()] } };
+    const live = { Asset: asset, Property: { Textures: [texture(), texture()], OverridePriority: { Layer1: 80 } } };
+    context.DialogFocusItem = stale;
+    player.Appearance = [live];
+
+    api.shared.state.deleteMode = true;
+    api.list.handleSlotAction(live, {}, 'delete', 0);
+    assert.equal(live.Property.Textures[0], null);
+    assert.equal(live.Property.Textures[1].TextureURL, 'https://example.com/image.png');
+
+    // 取消编辑时还原的是当前实际佩戴的道具，不是脱节的旧实例
+    Object.assign(api.shared.state, {
+        deleteMode: false, currentEditTexture: 0, originalEditTexture: texture(),
+        originalOverridePriority: { Layer1: 10 },
+    });
+    live.Property.Textures[0] = { ...texture(), OffsetX: 99 };
+    api.list.returnToListFromSubview();
+    assert.equal(live.Property.Textures[0].TextureURL, 'https://example.com/image.png');
+    assert.equal(live.Property.OverridePriority.Layer1, 10);
+    assert.equal(stale.Property.Textures[0].TextureURL, 'https://example.com/image.png');
+});
+
+test('R135 import and sync resolve the live item instead of the detached focus item', async () => {
+    const { api, context, player } = session();
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const stale = { Asset: asset, Property: { Textures: [texture()] } };
+    const live = { Asset: asset, Property: { Textures: [texture()] } };
+    live.Property.Textures[0].Alias = 'live';
+    stale.Property.Textures[0].Alias = 'stale';
+    context.DialogFocusItem = stale;
+    player.Appearance = [live];
+
+    let syncedAlias = null;
+    context.ChatRoomCharacterItemUpdate = (C, group) => {
+        syncedAlias = C.Appearance.find(i => i.Asset.Group.Name === group)?.Property?.Textures?.[0]?.Alias ?? null;
+    };
+    api.serverSync.syncItemToServer(stale);
+    assert.equal(syncedAlias, 'live');
+
+    context.navigator.clipboard.readText = async () => JSON.stringify({
+        type: 'ShuangCustomAssets',
+        textures: [{ ...texture(), Alias: 'imported' }],
+    });
+    await api.importer.importConfig(stale, 'overwrite');
+    assert.equal(live.Property.Textures[0].Alias, 'imported');
+    assert.equal(stale.Property.Textures[0].Alias, 'stale');
 });
 
 test('cancel restores priority and removes a new unconfirmed slot', () => {

@@ -188,6 +188,19 @@ test("normalizeTexture mirrors SCA sanitization and legacy Scale migration", () 
     assert.equal(texture.ActionSettings["bad action"], undefined);
 });
 
+test("mask fields survive texture studio normalization and export", () => {
+    const texture = core.normalizeTexture({
+        MaskURL: "  https://example.com/mask.png  ",
+        MaskMode: "cut",
+        ActionSettings: { Hogtied: { enabled: true, MaskURL: "https://example.com/pose.png", MaskMode: "keep" } }
+    });
+    assert.equal(texture.MaskURL, "https://example.com/mask.png");
+    assert.equal(texture.MaskMode, "cut");
+    assert.equal(texture.ActionSettings.Hogtied.MaskURL, "https://example.com/pose.png");
+    assert.equal(texture.ActionSettings.Hogtied.MaskMode, "keep");
+    assert.equal(core.normalizeTexture({ MaskMode: "weird" }).MaskMode, "keep");
+    assert.equal(core.normalizeTexture({ MaskURL: 123 }).MaskURL, "");
+});
 test("buildConfig creates and updates v8 envelopes", () => {
     const fresh = core.buildConfig({
         texture: {

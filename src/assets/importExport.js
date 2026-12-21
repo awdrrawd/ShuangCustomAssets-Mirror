@@ -11,11 +11,13 @@ import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
 import { sanitizeRestraintStates, sanitizeActiveRestraintState, normalizeRestraintProperty, applyRestraintActivePose, applyRestraintFacialEffects, resolveRestraintItem } from "./restraintRules.js";
 import { getRestraintModeSnapshot, reportRestraintModeChange } from "./playScriptBridge.js";
 import { Logger } from "@lib/utils.js";
+import { getLiveTextureItem } from "./textureFocus.js";
 
 /**
  * 导出配置到剪贴板
  */
 export function exportConfig(item) {
+    item = getLiveTextureItem(item);
     const { item: targetItem } = resolveRestraintItem(item);
     if (targetItem !== item && targetItem.Property) item.Property = targetItem.Property;
     const textures = item.Property?.Textures || [];
@@ -87,7 +89,9 @@ export function sanitizePriorityMap(raw, layerCount) {
 export function importConfig(item, mode) {
     const targetCharacter = CharacterGetCurrent();
     return Promise.resolve().then(() => navigator.clipboard.readText()).then(text => {
-        if (DialogFocusItem !== item || CharacterGetCurrent() !== targetCharacter) return;
+        const liveItem = getLiveTextureItem(item);
+        if (!liveItem || liveItem !== getLiveTextureItem() || CharacterGetCurrent() !== targetCharacter) return;
+        item = liveItem;
         try {
             const { item: liveItem } = resolveRestraintItem(item);
             if (liveItem !== item && liveItem.Property) item.Property = liveItem.Property;

@@ -36,6 +36,7 @@ import {
 } from "./restraintPanel.js";
 import { normalizeRestraintProperty, resolveRestraintItem, applyRestraintActivePose, applyRestraintFacialEffects } from "./restraintRules.js";
 import { renderTexture } from "./render.js";
+import { getLiveTextureItem } from "./textureFocus.js";
 
 
 // 为 main.js 向后兼容重新导出
@@ -133,7 +134,7 @@ const extended = {
     ScriptHooks: {
         Load: (data, originalFunction) => {
             originalFunction();
-            const focusItem = DialogFocusItem;
+            const focusItem = getLiveTextureItem(DialogFocusItem);
             if (!focusItem) return;
             const { C: restraintC, item } = resolveRestraintItem(focusItem);
 
@@ -177,6 +178,8 @@ const extended = {
             state.deleteMode = false;
             state.currentEditTexture = -1;
             state.tempTextureData = null;
+            state.maskEditing = false;
+            state.returnToMaskAfterTrust = false;
             state.originalEditTexture = null;
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
@@ -197,7 +200,7 @@ const extended = {
 
         Draw: (data, originalFunction) => {
             originalFunction();
-            const item = DialogFocusItem;
+            const item = getLiveTextureItem(DialogFocusItem);
             if (!item) return;
 
             // 每帧同步编辑面板 DOM 输入框的创建/位置（含隐藏）：无论当前显示的是哪个子视图，
@@ -236,7 +239,7 @@ const extended = {
         },
 
         Click: (data, originalFunction) => {
-            const item = DialogFocusItem;
+            let item = getLiveTextureItem(DialogFocusItem);
             if (item?.Asset?.Name === ASSET_NAME && handlePlayerBlockClick()) return;
 
             // 权限模式图标（Icons/DialogPermissionMode.png，坐标 1775,25,90,90，
@@ -255,6 +258,7 @@ const extended = {
             }
 
             originalFunction();
+            item = getLiveTextureItem(item);
             if (!item) return;
 
             // 锁权限检查：道具被锁且当前玩家无权解锁时，阻止所有自定义操作
@@ -293,6 +297,8 @@ const extended = {
             state.deleteMode = false;
             state.currentEditTexture = -1;
             state.tempTextureData = null;
+            state.maskEditing = false;
+            state.returnToMaskAfterTrust = false;
             state.originalEditTexture = null;
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;

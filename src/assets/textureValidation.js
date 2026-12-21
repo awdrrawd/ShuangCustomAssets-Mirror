@@ -18,6 +18,9 @@ export function sanitizeRenderParams(raw, partial = false) {
     if (!isRecord(raw)) return partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {} };
     const result = partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {} };
     if (typeof raw.TextureURL === "string") result.TextureURL = raw.TextureURL.trim().slice(0, 1000);
+    if (typeof raw.MaskURL === "string") result.MaskURL = raw.MaskURL.trim().slice(0, 1000);
+    if (raw.MaskMode === "keep" || raw.MaskMode === "cut") result.MaskMode = raw.MaskMode;
+    else if (!partial) result.MaskMode = "keep";
     for (const [key, [min, max]] of Object.entries(NUMBER_FIELDS)) {
         const source = raw[key] ?? ((key === "ScaleX" || key === "ScaleY") ? raw.Scale : undefined);
         if (source === undefined || source === null || source === "") continue;

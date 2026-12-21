@@ -51,10 +51,12 @@ const RENDER_FIELDS = [
     ["visible", "Visible"],
     ["mirrorH", "MirrorH"],
     ["mirrorV", "MirrorV"],
-    ["removeBackground", "RemoveBackground"]
+    ["removeBackground", "RemoveBackground"],
+    ["maskUrl", "MaskURL"],
+    ["maskMode", "MaskMode"]
 ];
 
-const POSE_FIELDS = ["url", "offsetX", "offsetY", "scaleX", "scaleY", "scaleLocked", "rotation", "opacity", "visible", "mirrorH", "mirrorV", "removeBackground"];
+const POSE_FIELDS = ["url", "offsetX", "offsetY", "scaleX", "scaleY", "scaleLocked", "rotation", "opacity", "visible", "mirrorH", "mirrorV", "removeBackground", "maskUrl", "maskMode"];
 
 const state = {
     source: null,
@@ -89,6 +91,8 @@ const state = {
         mirrorV: false,
         removeBackground: false,
         actionSettings: {},
+        maskUrl: "",
+        maskMode: "keep",
         layerIndex: 0,
         priority: DEFAULT_LAYER_PRIORITY,
         anchorX: DEFAULT_ANCHOR.x,
@@ -2057,6 +2061,8 @@ function currentTextureObject(includePoses) {
         MirrorH: state.sca.mirrorH,
         MirrorV: state.sca.mirrorV,
         RemoveBackground: state.sca.removeBackground,
+        MaskURL: state.sca.maskUrl,
+        MaskMode: state.sca.maskMode,
         ActionSettings: actions
     });
 }
@@ -2202,6 +2208,8 @@ function loadImportedTexture(index, { stash = true } = {}) {
     state.sca.mirrorH = texture.MirrorH === true;
     state.sca.mirrorV = texture.MirrorV === true;
     state.sca.removeBackground = texture.RemoveBackground === true;
+    state.sca.maskUrl = texture.MaskURL || "";
+    state.sca.maskMode = texture.MaskMode === "cut" ? "cut" : "keep";
     state.sca.layerIndex = index;
     const priority = config.overridePriority?.[LAYER_NAMES[index]];
     state.sca.priority = Number.isFinite(Number(priority))
