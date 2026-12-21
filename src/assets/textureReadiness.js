@@ -9,7 +9,8 @@ import { resolveFixedAssetUrl } from "./cdnFallback.js";
 import { sanitizeRenderParams } from "./textureValidation.js";
 import { getCorsImage } from "@lib/utils.js";
 import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
-import { getAnimatedImage } from "@lib/gifPlayer.js";
+import { getAnimatedImage, resolveAnimatedFrame } from "@lib/gifPlayer.js";
+import { resolveMaskPlan as buildMaskPlan, isMaskTooLarge, mergeMaskStatus } from "@lib/textureMask.mjs";
 import { isUrlAllowed, getAnimatedImageEnabled } from "./settings.js";
 
 /**
@@ -51,6 +52,48 @@ export function resolveTextureImageUrl(url) {
         }
     }
     return url;
+}
+
+/** 解析当前参数对应的蒙版计划（域名检查 + URL 解析 + 模式归一化），供渲染/状态/刷新共用 */
+export function resolveMaskPlan(params) {
+    return buildMaskPlan(params, { resolveUrl: resolveTextureImageUrl, isAllowed: isUrlAllowed });
+}
+
+/**
+ * 读取蒙版图片当前状态。
+ * - 静态图复用 getCorsImage；多帧 GIF/APNG 固定取第 0 帧（resolveAnimatedFrame）
+ * - 未配置返回 none；域名不可信返回 untrusted；超限返回 too_large
+ * @param {object} params - resolvePoseParams 之后的渲染参数
+ * @param {() => void} [onReady] - 尚未加载完成时注册一次完成回调
+ * @returns {{ plan: object, state: "none"|"untrusted"|"loading"|"failed"|"too_large"|"ready", url?: string, image?: CanvasImageSource, width?: number, height?: number, animated?: boolean }}
+ */
+export function getMaskImage(params, onReady) {
+    const plan = resolveMaskPlan(params);
+    if (!plan.configured) return { plan, state: "none" };
+    if (!plan.allowed) return { plan, state: "untrusted" };
+    const url = plan.url;
+
+    // 先嗅探/解码动图：多帧蒙版固定取第 0 帧；静态图会种下字节给 getCorsImage 复用
+    const animation = getAnimatedImage(url, onReady, true);
+    if (!animation.loaded) return { plan, state: "loading", url };
+    if (animation.error) return { plan, state: "failed", url };
+    if (!animation.failed) {
+        const frame = animation.isAnimated ? resolveAnimatedFrame(animation, 0) : null;
+        const image = frame ? frame.canvas : animation.frames[0]?.canvas;
+        if (!image) return { plan, state: frame?.pending ? "loading" : "failed", url };
+        const width = animation.width || image.width;
+        const height = animation.height || image.height;
+        if (isMaskTooLarge(width, height)) return { plan, state: "too_large", url, width, height };
+        return { plan, state: "ready", url, image, width, height, animated: animation.isAnimated };
+    }
+
+    const entry = getCorsImage(url, onReady, true);
+    if (entry.failed) return { plan, state: "failed", url };
+    if (!entry.loaded || !entry.img.complete || entry.img.naturalWidth <= 0) return { plan, state: "loading", url };
+    const width = entry.img.naturalWidth;
+    const height = entry.img.naturalHeight;
+    if (isMaskTooLarge(width, height)) return { plan, state: "too_large", url, width, height };
+    return { plan, state: "ready", url, image: entry.img, width, height, animated: false };
 }
 
 /** 当前玩家屏蔽名单（贴图显示与列表预览共用同一份） */
@@ -97,24 +140,31 @@ export function getTextureStatus(texture, drawPose) {
 
     const imageUrl = resolveTextureImageUrl(params.TextureURL);
 
+    let textureStatus = "ready";
     const animation = getAnimatedImage(imageUrl, undefined, getAnimatedImageEnabled());
-    if (animation.error) return "failed";
-    if (!animation.loaded) return "loading";
-    if (!animation.failed) {
-        if (animation.isAnimated) return animation.frames.length > 0 ? "ready" : "failed";
-        return animation.frames[0] ? "ready" : "failed";
+    if (animation.error) {
+        textureStatus = "failed";
+    } else if (!animation.loaded) {
+        textureStatus = "loading";
+    } else if (!animation.failed) {
+        textureStatus = animation.isAnimated
+            ? (animation.frames.length > 0 ? "ready" : "failed")
+            : (animation.frames[0] ? "ready" : "failed");
+    } else {
+        // 内容不是动图（或动图解析器不可用）：交还给静态图片管线
+        const image = getCorsImage(imageUrl, undefined, true);
+        if (image.failed) textureStatus = "failed";
+        else if (!image.loaded || !image.img.complete || image.img.naturalWidth <= 0) textureStatus = "loading";
+        else if (params.RemoveBackground === true) {
+            // 去背处理中同样算 loading：否则 HideOnlyWhenReady 会在处理完成前就隐藏原服装
+            const cutout = getCutoutCanvas(imageUrl);
+            textureStatus = cutout.loaded ? "ready" : "loading";
+        }
     }
 
-    // 内容不是动图（或动图解析器不可用）：交还给静态图片管线
-    const image = getCorsImage(imageUrl, undefined, true);
-    if (image.failed) return "failed";
-    if (!image.loaded || !image.img.complete || image.img.naturalWidth <= 0) return "loading";
-    // 去背处理中同样算 loading：否则 HideOnlyWhenReady 会在处理完成前就隐藏原服装
-    if (params.RemoveBackground === true) {
-        const cutout = getCutoutCanvas(imageUrl);
-        if (!cutout.loaded) return "loading";
-    }
-    return "ready";
+    if (!params.MaskURL) return textureStatus;
+    const mask = getMaskImage(params);
+    return mergeMaskStatus(textureStatus, mask.state, mask.plan.configured);
 }
 
 /**

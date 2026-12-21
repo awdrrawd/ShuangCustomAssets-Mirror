@@ -16,4 +16,6 @@ Confirm saves edits; cancelling restores both texture properties and layer prior
 
 The edit panel's "Background removal" toggle removes a solid edge-connected background from static textures; tolerance/feather live in plugin settings. Animated images are not supported yet; see [editing](./usage-edit-panel.md).
 
+Each layer can also use a PNG mask to keep only the area inside the mask ("Keep inside mask") or cut it out ("Cut inside mask"). Masks use the alpha channel; solid black-and-white images have no effect. Use the same size and aspect ratio as the texture, otherwise the mask will be stretched. The mask follows the texture's offset, scale, rotation, mirroring and per-pose overrides; animated masks use the first frame only. See [editing](./usage-edit-panel.md#mask).
+
 See [editing](./usage-edit-panel.md), [import/export](./usage-import-export.md), and [persistence/loading](../architecture.md).

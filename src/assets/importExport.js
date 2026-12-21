@@ -23,7 +23,7 @@ export function exportConfig(item) {
         : {};
     const config = {
         type: "ShuangCustomAssets",
-        version: 7,
+        version: 8,
         textures: textures, // 保留 null 以维持槽位位置
         overridePriority: overridePriority, // 图层优先级（键为 LayerN，值为 -99~99）
     };

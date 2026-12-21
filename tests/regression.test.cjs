@@ -18,14 +18,15 @@ before(async () => {
         propertyCompat: 'assets/propertyValidationCompat', refreshWidget: 'assets/refreshWidget',
         tietieConstants: 'assets/customTietie/constants',
         utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
-        serverSync: 'assets/serverSync', focus: 'assets/textureFocus'
+        serverSync: 'assets/serverSync', focus: 'assets/textureFocus', mask: 'lib/textureMask.mjs',
+        maskPanel: 'assets/maskPanel'
     };
     const bundle = await rollup({
         input: 'test-entry',
         plugins: [{ name: 'entry', resolveId: id => id === 'test-entry' ? id : null,
             transform: (source, id) => id.endsWith('editPanel.js') ? source.replaceAll('import.meta.url', JSON.stringify('http://localhost:8080/assets/app-test.js')) : null,
             load: id => id === 'test-entry' ? Object.entries(modules).map(([name, file]) =>
-                `export * as ${name} from ${JSON.stringify(path.resolve('src', file + '.js'))};`).join('\n') : null },
+                `export * as ${name} from ${JSON.stringify(path.resolve('src', /\.m?js$/.test(file) ? file : file + '.js'))};`).join('\n') : null },
         alias({ entries: [{ find: /^@lib\/(.*)/, replacement: path.resolve('src/lib/$1') }] }), resolve(), commonjs()]
     });
     code = (await bundle.generate({ format: 'cjs' })).output[0].code;
@@ -342,6 +343,165 @@ test('pose input is sanitized, legacy scale migrates, zero values remain valid',
     assert.equal(result.Opacity, 0);
     assert.equal(value.ScaleX, 0);
     assert.equal(result.Rotation, 0);
+});
+
+test('mask fields are sanitized, defaulted and inherit per pose', () => {
+    const { api } = session();
+    const value = api.validation.sanitizeTexture({
+        MaskURL: '  https://example.com/mask.png  ',
+        MaskMode: 'cut',
+        PoseSettings: {
+            'Yoked+Kneel': { enabled: true, MaskURL: ' https://example.com/pose.png ', MaskMode: 'keep' },
+            Hogtied: { enabled: true, OffsetX: 5 }
+        }
+    });
+    assert.equal(value.MaskURL, 'https://example.com/mask.png');
+    assert.equal(value.MaskMode, 'cut');
+    assert.equal(value.PoseSettings['Yoked+Kneel'].MaskURL, 'https://example.com/pose.png');
+    assert.equal(value.PoseSettings['Yoked+Kneel'].MaskMode, 'keep');
+    assert.equal(value.PoseSettings.Hogtied.MaskURL, undefined, '未设置的姿势字段继续继承全局');
+    assert.equal(value.PoseSettings.Hogtied.MaskMode, undefined);
+
+    const base = api.renderer.resolvePoseParams(value, ['BaseUpper', 'BaseLower']);
+    assert.equal(base.MaskURL, 'https://example.com/mask.png');
+    assert.equal(base.MaskMode, 'cut');
+    const pose = api.renderer.resolvePoseParams(value, ['Yoked', 'Kneel']);
+    assert.equal(pose.MaskURL, 'https://example.com/pose.png');
+    assert.equal(pose.MaskMode, 'keep');
+    const inherited = api.renderer.resolvePoseParams(value, ['Hogtied']);
+    assert.equal(inherited.MaskURL, 'https://example.com/mask.png');
+    assert.equal(inherited.MaskMode, 'cut');
+
+    assert.equal(api.validation.sanitizeTexture({ MaskMode: 'weird' }).MaskMode, 'keep');
+    assert.equal(api.validation.sanitizeTexture({ MaskURL: 123 }).MaskURL, '');
+    assert.equal(api.validation.sanitizeTexture({ MaskURL: 'x'.repeat(1200) }).MaskURL.length, 1000);
+    assert.equal(api.validation.sanitizeTexture({}).MaskURL, '');
+    assert.equal(api.validation.sanitizeTexture({}).MaskMode, 'keep');
+
+    const preserved = api.validation.sanitizeTexturePreservingUnknown({
+        MaskURL: 'https://example.com/m.png', MaskMode: 'cut', FutureMaskField: true
+    });
+    assert.equal(preserved.MaskURL, 'https://example.com/m.png');
+    assert.equal(preserved.MaskMode, 'cut');
+    assert.equal(preserved.FutureMaskField, true);
+});
+
+test('mask plan resolves URL, domain, mode and size limits', () => {
+    const { api } = session();
+    const plan = api.mask.resolveMaskPlan(
+        { MaskURL: ' https://example.com/mask.png ', MaskMode: 'cut' },
+        { resolveUrl: url => 'resolved:' + url, isAllowed: () => true }
+    );
+    assert.equal(plan.configured, true);
+    assert.equal(plan.rawUrl, 'https://example.com/mask.png');
+    assert.equal(plan.url, 'resolved:https://example.com/mask.png');
+    assert.equal(plan.mode, 'cut');
+    assert.equal(plan.composite, 'destination-out');
+    assert.equal(plan.allowed, true);
+
+    const untrusted = api.mask.resolveMaskPlan(
+        { MaskURL: 'https://bad.example/mask.png', MaskMode: 'keep' },
+        { resolveUrl: url => 'resolved:' + url, isAllowed: () => false }
+    );
+    assert.equal(untrusted.configured, true);
+    assert.equal(untrusted.allowed, false);
+    assert.equal(untrusted.url, '');
+    assert.equal(untrusted.composite, 'destination-in');
+
+    const empty = api.mask.resolveMaskPlan({ MaskURL: '', MaskMode: 'weird' });
+    assert.equal(empty.configured, false);
+    assert.equal(empty.mode, 'keep');
+    assert.equal(empty.composite, 'destination-in');
+
+    assert.equal(api.mask.normalizeMaskMode('cut'), 'cut');
+    assert.equal(api.mask.normalizeMaskMode('nope'), 'keep');
+    assert.equal(api.mask.isMaskTooLarge(4096, 4096), false);
+    assert.equal(api.mask.isMaskTooLarge(4097, 4096), true);
+    assert.equal(api.mask.isMaskTooLarge(8192, 1), false);
+    assert.equal(api.mask.isMaskTooLarge(8193, 1), true);
+
+    assert.equal(api.mask.mergeMaskStatus('ready', 'ready', false), 'ready');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'loading', true), 'loading');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'failed', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'too_large', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'untrusted', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('failed', 'ready', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('loading', 'ready', true), 'loading');
+});
+
+test('mask subpage switches mode, clears mask and returns to edit panel', () => {
+    let hit = null;
+    const { api, context } = session({ MouseIn: (x, y) => hit && x === hit.x && y === hit.y });
+    const target = { MaskURL: 'https://example.com/mask.png', MaskMode: 'keep' };
+    context.MouseIn = (x, y) => hit && x === hit.x && y === hit.y;
+
+    hit = { x: api.constants.MASK_MODE_CUT_X, y: api.constants.MASK_MODE_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(target.MaskMode, 'cut');
+    assert.equal(api.shared.state._fieldsDirty, true);
+
+    api.shared.state._fieldsDirty = false;
+    hit = { x: api.constants.MASK_CLEAR_X, y: api.constants.MASK_CLEAR_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(target.MaskURL, '');
+    assert.equal(api.shared.state._fieldsDirty, true);
+
+    api.shared.state.maskEditing = true;
+    api.shared.state._fieldsDirty = false;
+    hit = { x: api.constants.MASK_BACK_X, y: api.constants.MASK_BACK_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(api.shared.state.maskEditing, false);
+    assert.equal(api.shared.state._fieldsDirty, true);
+});
+
+test('confirming a layer saves normalized mask fields', () => {
+    const { api, context, player } = session({ MouseIn: (x, y) => x === 1885 && y === 135 });
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const target = { Asset: asset, Property: { Textures: [texture()] } };
+    player.Appearance = [target];
+    context.DialogFocusItem = target;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        tempTextureData: {
+            ...api.constants.DEFAULT_TEXTURE,
+            TextureURL: 'https://example.com/image.png',
+            MaskURL: '  https://example.com/mask.png  ',
+            MaskMode: 'cut'
+        },
+        originalEditTexture: texture(),
+        originalOverridePriority: undefined,
+        tempPriority: 50,
+        poseEditing: null,
+        poseSwitchMode: false,
+        currentView: 'list',
+        maskEditing: false
+    });
+    api.editor.handleTextureEditClick(target, 0, {});
+    assert.equal(target.Property.Textures[0].MaskURL, 'https://example.com/mask.png');
+    assert.equal(target.Property.Textures[0].MaskMode, 'cut');
+
+    // 非法模式回退 keep
+    const target2 = { Asset: asset, Property: { Textures: [texture()] } };
+    player.Appearance = [target2];
+    context.DialogFocusItem = target2;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        tempTextureData: {
+            ...api.constants.DEFAULT_TEXTURE,
+            TextureURL: 'https://example.com/image.png',
+            MaskURL: 'https://example.com/mask.png',
+            MaskMode: 'bogus'
+        },
+        originalEditTexture: texture(),
+        originalOverridePriority: undefined,
+        tempPriority: 50,
+        poseEditing: null,
+        poseSwitchMode: false,
+        currentView: 'list',
+        maskEditing: false
+    });
+    api.editor.handleTextureEditClick(target2, 0, {});
+    assert.equal(target2.Property.Textures[0].MaskMode, 'keep');
 });
 
 test('background removal survives sanitization and pose overrides', () => {

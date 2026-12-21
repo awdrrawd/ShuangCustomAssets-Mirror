@@ -51,10 +51,12 @@ const RENDER_FIELDS = [
     ["visible", "Visible"],
     ["mirrorH", "MirrorH"],
     ["mirrorV", "MirrorV"],
-    ["removeBackground", "RemoveBackground"]
+    ["removeBackground", "RemoveBackground"],
+    ["maskUrl", "MaskURL"],
+    ["maskMode", "MaskMode"]
 ];
 
-const POSE_FIELDS = ["url", "offsetX", "offsetY", "scaleX", "scaleY", "scaleLocked", "rotation", "opacity", "visible", "mirrorH", "mirrorV", "removeBackground"];
+const POSE_FIELDS = ["url", "offsetX", "offsetY", "scaleX", "scaleY", "scaleLocked", "rotation", "opacity", "visible", "mirrorH", "mirrorV", "removeBackground", "maskUrl", "maskMode"];
 
 const state = {
     source: null,
@@ -88,6 +90,8 @@ const state = {
         mirrorH: false,
         mirrorV: false,
         removeBackground: false,
+        maskUrl: "",
+        maskMode: "keep",
         layerIndex: 0,
         priority: DEFAULT_LAYER_PRIORITY,
         anchorX: DEFAULT_ANCHOR.x,
@@ -2056,6 +2060,8 @@ function currentTextureObject(includePoses) {
         MirrorH: state.sca.mirrorH,
         MirrorV: state.sca.mirrorV,
         RemoveBackground: state.sca.removeBackground,
+        MaskURL: state.sca.maskUrl,
+        MaskMode: state.sca.maskMode,
         PoseSettings: poses
     });
 }
@@ -2201,6 +2207,8 @@ function loadImportedTexture(index, { stash = true } = {}) {
     state.sca.mirrorH = texture.MirrorH === true;
     state.sca.mirrorV = texture.MirrorV === true;
     state.sca.removeBackground = texture.RemoveBackground === true;
+    state.sca.maskUrl = texture.MaskURL || "";
+    state.sca.maskMode = texture.MaskMode === "cut" ? "cut" : "keep";
     state.sca.layerIndex = index;
     const priority = config.overridePriority?.[LAYER_NAMES[index]];
     state.sca.priority = Number.isFinite(Number(priority))
@@ -2233,8 +2241,8 @@ function importConfigText(text, name) {
     populateImportedLayerSelect();
     if (first >= 0) loadImportedTexture(first, { stash: false });
     else toast("配置里没有非空图层。", "warn");
-    if (Number(config.version) !== 7) {
-        toast(`配置版本 ${config.version ?? "未知"}；导出时会写成 v7。`, "warn", 6000);
+    if (Number(config.version) !== 8) {
+        toast(`配置版本 ${config.version ?? "未知"}；导出时会写成 v8。`, "warn", 6000);
     }
 }
 

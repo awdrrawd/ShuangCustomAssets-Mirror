@@ -16,7 +16,8 @@ import {
     MOVE_BTN_X, MOVE_BTN_Y, MOVE_BTN_W, MOVE_BTN_H,
     SCALE_DRAG_BTN_X, SCALE_DRAG_BTN_Y, SCALE_DRAG_BTN_W, SCALE_DRAG_BTN_H, SCALE_DRAG_SENSITIVITY,
     ASPECT_LOCK_BTN_X, ASPECT_LOCK_BTN_Y, ASPECT_LOCK_BTN_W, ASPECT_LOCK_BTN_H,
-    URL_BOX_X, URL_BOX_Y, URL_BOX_W, URL_BOX_H, FIELD_URL,
+    URL_BOX_X, URL_BOX_Y, URL_BOX_W, URL_BOX_H, FIELD_URL, FIELD_MASK_URL,
+    MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H,
     TEXTURE_REFRESH_INTERVAL, TEXTURE_DRAG_REFRESH_INTERVAL,
     stepperPress,
     POSE_LABELS, getPoseKey, POSE_BAR_Y, POSE_TOGGLE_H, POSE_BUTTON_Y,
@@ -39,6 +40,7 @@ import { getAnimatedImage } from "@lib/gifPlayer.js";
 import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
 import { getLiveTextureItem } from "./textureFocus.js";
+import { drawMaskEditPage, handleMaskEditClick } from "./maskPanel.js";
 
 /**
  * 获取当前编辑目标对象（全局配置或姿势独立配置）
@@ -81,7 +83,9 @@ function inheritGlobalFields() {
         Opacity: g?.Opacity ?? 100,
         MirrorH: g?.MirrorH === true,
         MirrorV: g?.MirrorV === true,
-        RemoveBackground: g?.RemoveBackground === true
+        RemoveBackground: g?.RemoveBackground === true,
+        MaskURL: g?.MaskURL || "",
+        MaskMode: g?.MaskMode === "cut" ? "cut" : "keep"
     };
 }
 
@@ -187,6 +191,7 @@ export function handlePoseBarClick() {
     // "批量配置"按钮：进入姿势选择页面
     if (MouseIn(POSE_SWITCH_X, POSE_BUTTON_Y,
             POSE_SWITCH_W, POSE_TOGGLE_H)) {
+        state.maskEditing = false;
         state.poseSwitchMode = "select";
         return true;
     }
@@ -686,6 +691,15 @@ export function createEditPanelDomInputs() {
         state._fieldsDirty = true;
     });
 
+    // 蒙版网址：蒙版子页使用，与贴图网址共用坐标（同一时间只显示一个）
+    const maskInput = ElementCreateInput(FIELD_MASK_URL, "text", "", "https://");
+    maskInput.addEventListener("input", () => {
+        const target = getEditTarget();
+        if (!target) return;
+        target.MaskURL = maskInput.value.trim();
+        state._fieldsDirty = true;
+    });
+
     // 数值字段（X偏移/Y偏移/缩放X/缩放Y/透明度/旋转/图层优先级）：type=number
     for (const field of [...STEPPER_FIELDS, ...BAR_FIELDS]) {
         const input = ElementCreateInput(field.id, "number", String(field.def), "");
@@ -715,11 +729,14 @@ export function createEditPanelDomInputs() {
  * 在 drawTextureEditPanel 中每帧调用
  */
 export function positionEditPanelInputs() {
-    const showing = state.currentEditTexture >= 0 && state.poseSwitchMode !== "select";
+    const showing = state.currentEditTexture >= 0 && state.poseSwitchMode !== "select"
+        && state.currentView === "list";
+    const maskShowing = showing && state.maskEditing && !state.poseSwitchMode;
+    const editShowing = showing && !maskShowing;
 
     const urlInput = document.getElementById(FIELD_URL);
     if (urlInput) {
-        if (showing) {
+        if (editShowing) {
             ElementPosition(FIELD_URL, URL_BOX_X + URL_BOX_W / 2, URL_BOX_Y + URL_BOX_H / 2, URL_BOX_W, URL_BOX_H);
             if (document.activeElement !== urlInput) {
                 const val = getEditTarget()?.TextureURL || "";
@@ -730,10 +747,23 @@ export function positionEditPanelInputs() {
         }
     }
 
+    const maskInput = document.getElementById(FIELD_MASK_URL);
+    if (maskInput) {
+        if (maskShowing) {
+            ElementPosition(FIELD_MASK_URL, URL_BOX_X + URL_BOX_W / 2, URL_BOX_Y + URL_BOX_H / 2, URL_BOX_W, URL_BOX_H);
+            if (document.activeElement !== maskInput) {
+                const val = getEditTarget()?.MaskURL || "";
+                if (maskInput.value !== val) maskInput.value = val;
+            }
+        } else {
+            ElementPosition(FIELD_MASK_URL, -999, -999, 0, 0);
+        }
+    }
+
     for (const field of [...STEPPER_FIELDS, ...BAR_FIELDS]) {
         const input = document.getElementById(field.id);
         if (!input) continue;
-        if (showing) {
+        if (editShowing) {
             ElementPosition(field.id, STEPPER_INPUT_X + STEPPER_INPUT_W / 2, field.y + STEPPER_INPUT_H / 2,
                 STEPPER_INPUT_W, STEPPER_INPUT_H);
             if (document.activeElement !== input) {
@@ -755,7 +785,7 @@ export function positionEditPanelInputs() {
 export function removeEditPanelInputs() {
     if (!state._editInputsReady) return;
     state._editInputsReady = false;
-    const ids = [FIELD_URL, ...STEPPER_FIELDS.map(f => f.id), ...BAR_FIELDS.map(f => f.id)];
+    const ids = [FIELD_URL, FIELD_MASK_URL, ...STEPPER_FIELDS.map(f => f.id), ...BAR_FIELDS.map(f => f.id)];
     for (const id of ids) {
         const el = document.getElementById(id);
         if (el) el.remove();
@@ -906,6 +936,13 @@ export function drawRemoveBackgroundButton() {
     const enabled = getEditTarget()?.RemoveBackground === true;
     DrawButton(1435, 560, 170, 40, t("editPanel.remove_background"),
         enabled ? "#4CAF50" : "White", null, t("editPanel.remove_background_help"), false);
+}
+
+/** 绘制「蒙版」入口按钮（背景移除右侧）：已配置蒙版时绿色，点击进入蒙版子页 */
+export function drawMaskButton() {
+    const configured = !!getEditTarget()?.MaskURL;
+    DrawButton(MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H, t("editPanel.mask"),
+        configured ? "#4CAF50" : "White", null, null, false);
 }
 
 /**
@@ -1219,6 +1256,8 @@ export function setPreviewPose(poseName) {
 
 export function createEditInputs(texture) {
     state._fieldsDirty = false;
+    state.maskEditing = false;
+    state.returnToMaskAfterTrust = false;
     // 重置姿势编辑状态：进入新图层编辑时默认当前姿势视角
     state.poseEditing = null;
     state.poseViewMode = true;
@@ -1358,6 +1397,12 @@ export function drawTextureEditPanel(item, textureIndex, data) {
         }
     }
 
+    if (state.maskEditing && !state.poseSwitchMode) {
+        drawMaskEditPage(getEditTarget());
+        drawPoseBar();
+        return;
+    }
+
     // 底部：特殊配置页面用组合选择器，正常编辑用姿势信息栏
     if (state.poseSwitchMode === "special") {
         drawComboSelector();
@@ -1415,6 +1460,7 @@ export function drawTextureEditPanel(item, textureIndex, data) {
     // 镜射（水平/垂直）：紧跟在"旋转"字段下方的一整行，右侧两个切换按钮
     drawMirrorRow();
     drawRemoveBackgroundButton();
+    drawMaskButton();
 
     // 确认保存 / 删除此贴图（仅正常编辑模式，特殊配置页面有自己的"保存并返回"按钮）
     if (!state.poseSwitchMode) {
@@ -1450,6 +1496,11 @@ export function handleTextureEditClick(item, textureIndex, data) {
         if (handlePoseBarClick()) {
             return;
         }
+    }
+
+    if (state.maskEditing) {
+        handleMaskEditClick(item, textureIndex, getEditTarget());
+        return;
     }
 
     // 可信域名按钮（与贴图 URL 同一行，固定位置，不随其他字段变化）
@@ -1511,6 +1562,15 @@ export function handleTextureEditClick(item, textureIndex, data) {
         return;
     }
 
+    // 蒙版：进入蒙版子页
+    if (!state.poseSwitchMode && MouseIn(MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H)) {
+        if (item.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return;
+        resetDragState();
+        hideTransformOverlay();
+        state.maskEditing = true;
+        return;
+    }
+
     // 删除此贴图（仅正常编辑模式）：清空槽位而非移除，保持其他槽位的渲染优先级不变
     if (!state.poseSwitchMode && MouseIn(1885, 245, 90, 90)) {
         item.Property.Textures[textureIndex] = null;
@@ -1555,6 +1615,8 @@ export function handleTextureEditClick(item, textureIndex, data) {
         finalTexture.MirrorH = state.tempTextureData?.MirrorH === true;
         finalTexture.MirrorV = state.tempTextureData?.MirrorV === true;
         finalTexture.RemoveBackground = state.tempTextureData?.RemoveBackground === true;
+        finalTexture.MaskURL = String(state.tempTextureData?.MaskURL?.trim() || "");
+        finalTexture.MaskMode = state.tempTextureData?.MaskMode === "cut" ? "cut" : "keep";
         // Preserve Visible
         const existing = item.Property.Textures[textureIndex];
         finalTexture.Visible = (existing && existing.Visible !== undefined) ? existing.Visible : true;

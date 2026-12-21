@@ -18,6 +18,8 @@ import { ASSET_NAME, MAX_TEXTURE_COUNT } from "./constants.js";
 import {
     resolvePoseParams,
     resolveTextureImageUrl,
+    resolveMaskPlan,
+    getMaskImage,
     getTextureStatus,
     isTextureBlocked,
     getBlockedPlayers
@@ -511,6 +513,11 @@ function buildEntryRow(entry) {
     const line = el("div", "sca-rw-line");
     line.appendChild(el("span", "sca-rw-layer", t("refreshWidget.layer", [entry.layerIndex + 1])));
     line.appendChild(el("span", `sca-rw-state sca-rw-state-${entry.state}`, statusLabel(entry.state)));
+    if (entry.state === "failed" && ["failed", "too_large", "untrusted"].includes(entry.maskState)) {
+        const maskBadge = el("span", "sca-rw-state sca-rw-state-failed", t("refreshWidget.mask_failed"));
+        maskBadge.title = entry.maskRawUrl || entry.maskUrl || "";
+        line.appendChild(maskBadge);
+    }
     const url = el("div", "sca-rw-url", entry.url.replace(/^https?:\/\//, ""));
     url.title = entry.url;
     info.append(line, url);
@@ -561,6 +568,11 @@ function collectRoomTextures() {
                 if (!texture) continue;
                 const params = resolvePoseParams(texture, character.DrawPose);
                 if (!params.TextureURL) continue;
+                const state = resolveEntryState(texture, character, params, blocked, loadingEnabled);
+                const maskPlan = resolveMaskPlan(params);
+                const probeMask = maskPlan.configured
+                    && !["blocked", "hidden", "disabled", "untrusted"].includes(state);
+                const mask = probeMask ? getMaskImage(params) : null;
                 result.push({
                     characterKey: String(memberNumber),
                     character,
@@ -571,7 +583,10 @@ function collectRoomTextures() {
                     texture,
                     rawUrl: params.TextureURL,
                     url: resolveTextureImageUrl(params.TextureURL),
-                    state: resolveEntryState(texture, character, params, blocked, loadingEnabled)
+                    maskRawUrl: maskPlan.rawUrl,
+                    maskUrl: maskPlan.url,
+                    maskState: mask?.state ?? "none",
+                    state
                 });
             }
         }
@@ -596,6 +611,8 @@ function retryTextures(list) {
     for (const entry of list) {
         if (entry.rawUrl) urls.add(entry.rawUrl);
         if (entry.url) urls.add(entry.url);
+        if (entry.maskRawUrl) urls.add(entry.maskRawUrl);
+        if (entry.maskUrl) urls.add(entry.maskUrl);
         characters.add(entry.character);
     }
     for (const url of urls) {

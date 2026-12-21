@@ -30,6 +30,8 @@ export const DEFAULT_TEXTURE = {
     MirrorH: false,  // 水平镜射
     MirrorV: false,  // 垂直镜射
     RemoveBackground: false, // 自动移除与图片边缘连通的纯色背景（仅静态图）
+    MaskURL: "",     // 蒙版图 URL，空 = 无蒙版
+    MaskMode: "keep", // "keep" 只保留蒙版内 | "cut" 挖掉蒙版内
     // === 姿势设置 ===
     // 每个姿势可独立开启，开启后其设置覆盖全局
     // 未设置的字段自动回退到全局值
@@ -342,6 +344,28 @@ export const FIELD_ROTATION = "CustomTextureRotation";
 export const FIELD_PRIORITY = "CustomTexturePriority";
 // 贴图网址输入框（真实 DOM <input type="text">，可直接输入，见 item1）
 export const FIELD_URL = "CustomTextureURLInput";
+// 蒙版网址输入框（蒙版子页，复用 URL 输入框坐标）
+export const FIELD_MASK_URL = "CustomTextureMaskURLInput";
+
+// === 蒙版子页 UI 坐标 ===
+export const MASK_BTN_X = 1620;      // 编辑图层页「蒙版」按钮 X（背景移除右侧）
+export const MASK_BTN_Y = 560;
+export const MASK_BTN_W = 170;
+export const MASK_BTN_H = 40;
+export const MASK_MODE_KEEP_X = 1220; // 「只保留蒙版内」按钮 X
+export const MASK_MODE_CUT_X = 1470;  // 「挖掉蒙版内」按钮 X
+export const MASK_MODE_Y = 500;
+export const MASK_MODE_W = 230;
+export const MASK_MODE_H = 40;
+export const MASK_STATUS_Y = 590;     // 蒙版状态行 Y
+export const MASK_HINT_START_Y = 650; // 三行提示起始 Y
+export const MASK_HINT_STEP = 35;
+export const MASK_CLEAR_X = 1435;     // 「清除蒙版」按钮
+export const MASK_CLEAR_Y = 760;
+export const MASK_BACK_X = 1600;      // 「返回编辑面板」按钮
+export const MASK_BACK_Y = 760;
+export const MASK_ACTION_W = 150;
+export const MASK_ACTION_H = 40;
 
 // === 步进按钮（+/-）配置 ===
 // 在每个数值框两侧放置加减按钮，支持长按加速；数值框本体为 canvas 绘制，点击弹出 prompt() 直接输入精确值

@@ -1,6 +1,6 @@
 # 贴图蒙版（Texture Mask）设计稿
 
-> 状态：设计稿，未实现；已按 BC R135 源码复核（2026-12-21，见第 11 节）
+> 状态：已实现（配置版本 v8）；已按 BC R135 源码复核（2026-12-21，见第 11 节）
 > 分支：`docs/texture-mask-design`
 > 目标：给「自定义贴图」的每个图层增加一个可选的 PNG 蒙版，让一张贴图只显示在某形状内，或在该形状处被挖空。
 > 配置版本：实现时从 v7 升到 v8（字段可缺省，旧数据不需要迁移）。
@@ -310,7 +310,7 @@ flowchart LR
 
 ### 8.1 纯逻辑测试
 
-新增 `tests/texture-mask.test.cjs`：
+新增蒙版回归用例（当前位于 `tests/regression.test.cjs`，纯逻辑模块在 `src/lib/textureMask.mjs`）：
 
 - `resolveMaskPlan`：域名检查、URL 解析、`MaskMode` 归一化、多帧蒙版取第 0 帧、超限判定。
 - `sanitizeRenderParams`：

@@ -9,6 +9,8 @@ export const state = {
     deleteMode: false,
     currentEditTexture: -1,
     tempTextureData: null,
+    maskEditing: false, // 是否处于图层蒙版子页
+    returnToMaskAfterTrust: false, // 添加可信域名确认后是否返回蒙版子页
     currentListPage: 0,
     currentView: "list", // "list" | "hide" | "hideDetail" | "addDomainConfirm" | "tutorial"
     hideDetailCategory: 0, // 详细调整：当前分类索引

@@ -8,7 +8,7 @@
  */
 
 export const CONFIG_TYPE = "ShuangCustomAssets";
-export const CONFIG_VERSION = 7;
+export const CONFIG_VERSION = 8;
 export const MAX_TEXTURES = 18;
 export const MAX_URL_LENGTH = 1000;
 export const MAX_ALIAS_LENGTH = 200;
@@ -66,7 +66,9 @@ const DEFAULT_RENDER = Object.freeze({
     Opacity: 100,
     MirrorH: false,
     MirrorV: false,
-    RemoveBackground: false
+    RemoveBackground: false,
+    MaskURL: "",
+    MaskMode: "keep"
 });
 
 const HIDE_KEYS = Object.freeze([
@@ -252,6 +254,11 @@ export function normalizeRenderParams(raw, partial = false) {
     if (typeof raw.TextureURL === "string") {
         result.TextureURL = raw.TextureURL.trim().slice(0, MAX_URL_LENGTH);
     }
+    if (typeof raw.MaskURL === "string") {
+        result.MaskURL = raw.MaskURL.trim().slice(0, MAX_URL_LENGTH);
+    }
+    if (raw.MaskMode === "keep" || raw.MaskMode === "cut") result.MaskMode = raw.MaskMode;
+    else if (!partial) result.MaskMode = "keep";
     for (const [key, [min, max]] of Object.entries(NUMBER_RANGES)) {
         let source = raw[key];
         if ((key === "ScaleX" || key === "ScaleY") && (source === undefined || source === null || source === "")) {

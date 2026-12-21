@@ -1,6 +1,6 @@
 # SCA 贴图工坊
 
-Standalone browser workbench for the ShuangCustomAssets texture layers. It edits the source image, aligns it against BC's 500 × 1000 character canvas with SCA's exact render formula, and exports a v7 SCA JSON config.
+Standalone browser workbench for the ShuangCustomAssets texture layers. It edits the source image, aligns it against BC's 500 × 1000 character canvas with SCA's exact render formula, and exports a v8 SCA JSON config (preserving `MaskURL` / `MaskMode` on import/export).
 
 ## Run
 

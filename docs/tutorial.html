@@ -1192,7 +1192,7 @@
       </div>
 
       <h3>JSON 里有什么</h3>
-      <p>当前格式版本为 <code>v7</code>。核心字段：<code>TextureURL</code>、<code>OffsetX/Y</code>、<code>ScaleX/Y</code>、<code>Rotation</code>、<code>Opacity</code>、<code>MirrorH/V</code>、<code>Visible</code>、<code>RemoveBackground</code>、<code>PoseSettings</code>、<code>overridePriority</code>、<code>hide*</code>、<code>hideOnlyWhenReady</code>、<code>hideOverrides</code>。</p>
+      <p>当前格式版本为 <code>v8</code>。核心字段：<code>TextureURL</code>、<code>OffsetX/Y</code>、<code>ScaleX/Y</code>、<code>Rotation</code>、<code>Opacity</code>、<code>MirrorH/V</code>、<code>Visible</code>、<code>RemoveBackground</code>、<code>MaskURL</code>、<code>MaskMode</code>、<code>PoseSettings</code>、<code>overridePriority</code>、<code>hide*</code>、<code>hideOnlyWhenReady</code>、<code>hideOverrides</code>。</p>
       <div class="callout tip">
         <strong class="label">版本兼容</strong>
         <p>导入旧配置时缺失字段自动用默认值；旧版 <code>hideBody=true</code> 会迁移成「头部 + 上半身 + 下半身」全部开启。追加导入不修改隐藏开关。</p>

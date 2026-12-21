@@ -78,6 +78,21 @@ Each layer can enable "Background removal" independently: it turns the solid bac
 - Complex backgrounds, gradients, shadows or hair edges are better handled by manual cutout in the texture studio and uploaded as a transparent PNG.
 - Per-pose overrides can also override this toggle.
 
+## Mask
+
+Each layer can have its own PNG mask:
+
+- Click the "Mask" button in the edit panel to open the mask subpage; return to the layer page to keep adjusting offset, scale and other parameters. The mask follows the texture's transforms.
+- Enter the URL of a transparent-background PNG in "Mask image" (its domain must be trusted, or use unrestricted mode like textures).
+- Two modes:
+  - **Keep inside mask**: only show the area covered by opaque mask pixels.
+  - **Cut inside mask**: cut the area covered by opaque mask pixels out of the texture.
+- Masks use the **alpha channel**: opaque pixels define the mask shape, transparent pixels do not mask. Solid black-and-white images without transparency do not work by color ("Keep" keeps everything, "Cut" cuts everything).
+- Use a mask with the same size and aspect ratio as the texture; different sizes are stretched to the texture's target size.
+- The mask follows the texture's offset, scale, rotation, mirroring, layering transforms and per-pose overrides. Animated textures can use a static mask; animated masks use the first frame only.
+- While the mask is loading, failed, on an untrusted domain, or too large (side over 8192 or over 16,777,216 pixels), the layer is not drawn and the edit page status line explains why; "Hide guard" also keeps the original outfit.
+- Click "Clear mask" to remove the layer's mask; click "Back to edit panel" to return. Mask changes are saved with the layer's "Confirm".
+
 ## Scale %
 
 Controls the texture size as a percentage. 100% = original size.

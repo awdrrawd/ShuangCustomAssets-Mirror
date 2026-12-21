@@ -169,7 +169,21 @@ test("normalizeTexture mirrors SCA sanitization and legacy Scale migration", () 
     assert.equal(texture.PoseSettings.Hogtied.enabled, false);
 });
 
-test("buildConfig creates and updates v7 envelopes", () => {
+test("mask fields survive texture studio normalization and export", () => {
+    const texture = core.normalizeTexture({
+        MaskURL: "  https://example.com/mask.png  ",
+        MaskMode: "cut",
+        PoseSettings: { Hogtied: { enabled: true, MaskURL: "https://example.com/pose.png", MaskMode: "keep" } }
+    });
+    assert.equal(texture.MaskURL, "https://example.com/mask.png");
+    assert.equal(texture.MaskMode, "cut");
+    assert.equal(texture.PoseSettings.Hogtied.MaskURL, "https://example.com/pose.png");
+    assert.equal(texture.PoseSettings.Hogtied.MaskMode, "keep");
+    assert.equal(core.normalizeTexture({ MaskMode: "weird" }).MaskMode, "keep");
+    assert.equal(core.normalizeTexture({ MaskURL: 123 }).MaskURL, "");
+});
+
+test("buildConfig creates and updates v8 envelopes", () => {
     const fresh = core.buildConfig({
         texture: {
             TextureURL: "https://example.com/a.png",
@@ -180,7 +194,7 @@ test("buildConfig creates and updates v7 envelopes", () => {
         priority: 60
     });
     assert.equal(fresh.type, "ShuangCustomAssets");
-    assert.equal(fresh.version, 7);
+    assert.equal(fresh.version, 8);
     assert.equal(fresh.textures.length, 1);
     assert.equal(fresh.textures[0].OffsetX, 5);
     assert.equal(fresh.overridePriority.Layer3, 60);
@@ -189,7 +203,7 @@ test("buildConfig creates and updates v7 envelopes", () => {
 
     const base = {
         type: "ShuangCustomAssets",
-        version: 7,
+        version: 8,
         textures: [{ TextureURL: "a" }, { TextureURL: "b" }, null],
         overridePriority: { Layer1: 10 },
         hideClothing: true,

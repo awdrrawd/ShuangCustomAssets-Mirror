@@ -49,6 +49,7 @@ export function drawAddDomainConfirm() {
  */
 export function handleAddDomainConfirmClick(item, data) {
     const baseY = 440 + 35 * 11 + 10;
+    const returnToMask = state.returnToMaskAfterTrust === true;
     // 确认添加
     if (MouseIn(1250, baseY, 200, 50)) {
         if (state.pendingDomainToAdd) {
@@ -60,6 +61,10 @@ export function handleAddDomainConfirmClick(item, data) {
         }
         state.pendingDomainToAdd = null;
         state.currentView = "list";
+        if (returnToMask) {
+            state.returnToMaskAfterTrust = false;
+            state.maskEditing = true;
+        }
         // 刷新预览
         const C = CharacterGetCurrent();
         if (C) CharacterRefresh(C, false, false);
@@ -69,6 +74,10 @@ export function handleAddDomainConfirmClick(item, data) {
     if (MouseIn(1500, baseY, 200, 50)) {
         state.pendingDomainToAdd = null;
         state.currentView = "list";
+        if (returnToMask) {
+            state.returnToMaskAfterTrust = false;
+            state.maskEditing = true;
+        }
         return;
     }
 }
@@ -365,6 +374,8 @@ export function returnToListFromSubview() {
     }
     state.currentEditTexture = -1;
     state.tempTextureData = null;
+    state.maskEditing = false;
+    state.returnToMaskAfterTrust = false;
     state.originalEditTexture = null;
     state.originalOverridePriority = undefined;
     state.pendingDomainToAdd = null;

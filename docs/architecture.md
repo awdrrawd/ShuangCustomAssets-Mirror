@@ -14,7 +14,7 @@ To verify late startup, first save a disposable appearance and Craft with the ne
 
 ## Account backup
 
-`Player.ExtensionSettings.ShuangCustomAssets.appearanceBackup` and `Player.ExtensionSettings.ShuangCustomAssetsCraft` are versioned backups; appearanceBackup shares the existing preference key. They store only this plugin's equipped appearance bundles and crafted items indexed by their original Craft slots. It preserves item properties, locking/crafting metadata and pose configurations; it does not change the exported texture configuration version (v7).
+`Player.ExtensionSettings.ShuangCustomAssets.appearanceBackup` and `Player.ExtensionSettings.ShuangCustomAssetsCraft` are versioned backups; appearanceBackup shares the existing preference key. They store only this plugin's equipped appearance bundles and crafted items indexed by their original Craft slots. It preserves item properties, locking/crafting metadata and pose configurations; it does not change the exported texture configuration version (v8).
 
 - Hook `LoginResponse` before the game validates the incoming appearance/Craft data. Copy raw custom items before BC can clear them.
 - Wait for asset registration and a logged-in player before restoring. Already logged-in players are handled immediately when registration finishes.
@@ -41,6 +41,12 @@ Animated WebP that would exceed the 64-megapixel decoded cache is no longer reje
 A retry calls `resetCorsImage` (`utils.js`), `resetAnimatedImage` (`gifPlayer.js`) and `resetCutout` (`backgroundRemoval.js`) for the raw and resolved URL. Reset marks the old entry complete, clears waiters and timers, closes a streaming `ImageDecoder` if present, and deletes the cache entry; in-flight GIF tasks check that the cache still holds their entry before decoding or mutating it, so a stale task cannot overwrite the new one. `invalidateTextureRenderCache(url)` then bumps a per-URL epoch that `render.js` includes in its layer canvas cache key, so a layer that already drew successfully is rebuilt even though its URL and parameters did not change. Finally `queueOneShotRefresh` re-runs `CharacterAppearanceBuildCanvas` for the affected characters only. Retry-all selects only `loading` and `fail…
 
 Hidden, blocked, untrusted-domain and globally-disabled rows are not retryable: retrying cannot fix their cause. Status polling runs every 1.2 seconds while the widget is visible and preserves the list scroll position. Classification is per viewer, like the hide guard, because trust and block settings are local.
+
+## Texture mask
+
+Each texture has optional `MaskURL` and `MaskMode` (`keep` / `cut`) fields, defaulting to `""` / `"keep"`. `src/lib/textureMask.mjs` owns the pure logic: mode normalization, composite operation (`destination-in` / `destination-out`), URL/domain plan (`resolveMaskPlan`), size limits (8192 px per side, 16,777,216 pixels) and status merging. `textureReadiness.getMaskImage` resolves the mask image through the same domain check, fixed-asset URL resolver and proxy/static caches as textures; static masks use `getCorsImage`, while multi-frame GIF/APNG/WebP masks are pinned to frame 0 via `resolveAnimatedFrame(entry, 0)`.
+
+`render.js` draws the mask into the existing per-layer `tempCanvas` with the same transform as the texture, after background removal and with `globalAlpha` reset to 1. It adds no canvas; blink drawing, animated frame changes, rotation/mirroring and BC R135 layering transforms follow automatically. When a mask is configured but loading, failed, untrusted or oversized the layer is skipped; `getTextureStatus` merges mask state so `HideOnlyWhenReady` keeps the original outfit until both texture and mask are ready. The layer cache key includes the mask URL/mode/dimensions and mask render epoch; the refresh widget retries both texture and mask URLs. Config export version is v8; older imports without mask fields default cleanly, and unknown fields are preserved on receive.
 
 ## Background removal
 

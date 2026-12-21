@@ -6,7 +6,7 @@ import { drawCapturedTexture, captureTextureGeometry, clearTextureGeometry } fro
 
 import { LAYER_NAMES, UNTRUSTED_DOMAIN_IMAGE_URL } from "./constants.js";
 import { updateHideArray } from "./hideArray.js";
-import { resolvePoseParams, getBlockedPlayers, isTextureBlocked, resolveTextureImageUrl } from "./textureReadiness.js";
+import { resolvePoseParams, getBlockedPlayers, isTextureBlocked, resolveTextureImageUrl, getMaskImage } from "./textureReadiness.js";
 import { getCorsImage } from "@lib/utils.js";
 import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
 import { getAnimatedImage, getGifFrameState, resolveAnimatedFrame, STREAM_RETRY_MS } from "@lib/gifPlayer.js";
@@ -67,10 +67,20 @@ export function renderTexture(data, originalFunction, drawData) {
 
     // 域名警告处理（检查解析后的 URL，支持姿势级切换不同图片源）
     const warnEnabled = getDomainWarningEnabled();
+    const textureAllowed = isUrlAllowed(params.TextureURL);
+
+    // 蒙版：未就绪/失败/未信任/尺寸过大时本层不画，避免画出「无蒙版的错误结果」
+    let maskInfo = null;
+    if (params.MaskURL) {
+        maskInfo = getMaskImage(params, () => queueOneShotRefresh(C));
+        if (maskInfo.state !== "ready") return;
+        // 不可信域名显示的警告图不套蒙版
+        if (!textureAllowed) maskInfo = null;
+    }
 
     let imageUrl, offsetX, offsetY, scaleX, scaleY, rotation, displayOpacity, mirrorH, mirrorV;
 
-    if (isUrlAllowed(params.TextureURL)) {
+    if (textureAllowed) {
         // 不限制模式 或 域名在白名单中：正常显示
         imageUrl = params.TextureURL;
         offsetX = params.OffsetX || 0;
@@ -190,7 +200,7 @@ export function renderTexture(data, originalFunction, drawData) {
 
     const width = Math.round(sourceWidth * scaleX);
     const height = Math.round(sourceHeight * scaleY);
-    const geometry = isUrlAllowed(params.TextureURL) ? {
+    const geometry = textureAllowed ? {
         anchorX: X, anchorY: Y, sourceWidth, sourceHeight, width, height,
         centerX: X + offsetX + width / 2, centerY: Y + offsetY + height / 2,
         rotation, params
@@ -218,7 +228,10 @@ export function renderTexture(data, originalFunction, drawData) {
     // 把目前该显示的 GIF 帧索引也纳入缓存 key：帧没换就不会跟 rotation/opacity 等其他参数一样触发重绘，
     // 帧真正换了（由该 GIF 自己的每帧延迟决定，而不是固定的轮询间隔）才会重绘一次，
     // 不会有「每隔固定时间就强制刷新」的持续开销
-    const currentParams = `${getTextureRenderEpoch(imageUrl)}_${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}_${cutoutToken}`;
+    const maskKey = maskInfo
+        ? `${getTextureRenderEpoch(maskInfo.url || maskInfo.plan.rawUrl)}_${maskInfo.url}_${maskInfo.plan.mode}_${maskInfo.width}x${maskInfo.height}`
+        : "";
+    const currentParams = `${getTextureRenderEpoch(imageUrl)}_${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}_${cutoutToken}_${maskKey}`;
 
     let tempCanvas = data.PersistentData?.[layerCanvasKey];
     const paramsChanged = data.PersistentData?.[layerParamsKey] !== currentParams;
@@ -259,6 +272,12 @@ export function renderTexture(data, originalFunction, drawData) {
         // 镜射：以图片中心为轴翻转，翻转后用负偏移绘制，等价于 translate(-width/2,-height/2) 再 drawImage(0,0,...)
         ctx.scale(mirrorH ? -1 : 1, mirrorV ? -1 : 1);
         ctx.drawImage(img, -width / 2, -height / 2, width, height);
+        if (maskInfo) {
+            // 蒙版与贴图共用同一 canvas/transform：自动跟随缩放、旋转、镜射与偏移
+            ctx.globalAlpha = 1;
+            ctx.globalCompositeOperation = maskInfo.plan.composite;
+            ctx.drawImage(maskInfo.image, -width / 2, -height / 2, width, height);
+        }
         ctx.restore();
         data.PersistentData[layerParamsKey] = currentParams;
     }
