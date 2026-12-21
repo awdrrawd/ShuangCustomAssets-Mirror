@@ -4,7 +4,7 @@ import { drawCapturedTexture, captureTextureGeometry, clearTextureGeometry } fro
  * 提取自 extended.AfterDraw hook，每图层渲染自定义贴图
  */
 
-import { LAYER_NAMES, UNTRUSTED_DOMAIN_IMAGE_URL } from "./constants.js";
+import { ASSET_NAME, LAYER_NAMES, UNTRUSTED_DOMAIN_IMAGE_URL } from "./constants.js";
 import { updateHideArray } from "./hideArray.js";
 import {
     resolvePoseParams, resolveCharacterParams, renderParamsEqual,
@@ -19,6 +19,91 @@ import { isUrlAllowed, isDomainInWhitelist, getDomainWarningEnabled, getAnimated
 
 // 列表预览等既有调用方仍从 render 取用；实际实现已移到 textureReadiness，避免重复逻辑
 export { resolvePoseParams, resolveCharacterParams } from "./textureReadiness.js";
+
+/** 读取道具当前的原始图层优先级基线（数字=全图层，对象=逐层，缺失则留空使用默认） */
+function readBaseLayerPriorities(item) {
+    const op = item?.Property?.OverridePriority;
+    const base = {};
+    if (typeof op === "number") {
+        for (const name of LAYER_NAMES) base[name] = op;
+    } else if (op && typeof op === "object") {
+        for (const name of LAYER_NAMES) {
+            if (typeof op[name] === "number") base[name] = op[name];
+        }
+    }
+    return base;
+}
+
+function hasActionLayerPriority(texture) {
+    const settings = texture?.ActionSettings;
+    if (!settings || typeof settings !== "object") return false;
+    return Object.values(settings).some(entry => entry && typeof entry === "object"
+        && typeof entry.LayerPriority === "number");
+}
+
+/** 计算当前动作下该道具的临时 OverridePriority；没有动作覆盖时返回 null */
+function buildActionPriorityOverride(character, item) {
+    const textures = item?.Property?.Textures;
+    if (!Array.isArray(textures)) return null;
+    const op = item.Property.OverridePriority;
+    const next = op && typeof op === "object" ? { ...op } : { ...readBaseLayerPriorities(item) };
+    let changed = false;
+    for (let i = 0; i < LAYER_NAMES.length && i < textures.length; i++) {
+        const texture = textures[i];
+        if (!texture || !hasActionLayerPriority(texture)) continue;
+        const params = resolveCharacterParams(texture, character, { blink: false });
+        const value = params.LayerPriority;
+        if (typeof value !== "number" || !Number.isFinite(value)) continue;
+        const layerName = LAYER_NAMES[i];
+        if (next[layerName] === value) continue;
+        next[layerName] = value;
+        changed = true;
+    }
+    return changed ? next : null;
+}
+
+/**
+ * BC 只在 CharacterAppearanceSortLayers 里读取 item.Property.OverridePriority 决定层序。
+ * 排序期间临时替换成本姿势/表情解析出的优先级，排完立即还原，避免把动态值写进道具或同步到服务器。
+ */
+export function withActionLayerPriorities(character, callback) {
+    const restores = [];
+    const items = Array.isArray(character?.DrawAppearance) ? character.DrawAppearance : [];
+    try {
+        for (const item of items) {
+            if (item?.Asset?.Name !== ASSET_NAME || !item.Property) continue;
+            let next;
+            try { next = buildActionPriorityOverride(character, item); } catch { next = null; }
+            if (!next) continue;
+            const original = item.Property.OverridePriority;
+            const had = Object.prototype.hasOwnProperty.call(item.Property, "OverridePriority");
+            try { item.Property.OverridePriority = next; } catch { continue; }
+            restores.push(() => {
+                if (had) item.Property.OverridePriority = original;
+                else delete item.Property.OverridePriority;
+            });
+        }
+        return callback();
+    } finally {
+        for (let i = restores.length - 1; i >= 0; i--) {
+            try { restores[i](); } catch { /* 还原失败不影响后续渲染 */ }
+        }
+    }
+}
+
+/**
+ * 注册图层排序钩子：让动作级 LayerPriority 在 BC 排序外观图层前生效。
+ * @param {{ hookFunction: Function }} HookManager
+ */
+export function setupLayerPriorityHooks(HookManager) {
+    if (!HookManager || typeof HookManager.hookFunction !== "function") return;
+    try {
+        HookManager.hookFunction("CharacterAppearanceSortLayers", 0, (args, next) =>
+            withActionLayerPriorities(args?.[0], () => next(args)));
+    } catch (error) {
+        console.warn("[ShuangAssets] 注册图层优先级钩子失败", error);
+    }
+}
 
 /**
  * 渲染单个图层的自定义贴图（由 extended.AfterDraw hook 调用）

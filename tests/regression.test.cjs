@@ -661,6 +661,83 @@ test('confirming a layer saves normalized mask fields', () => {
     assert.equal(target2.Property.Textures[0].MaskMode, 'keep');
 });
 
+test('action layer priority is per-action, editable and restored after BC sorting', () => {
+    const { api, player, context } = session();
+    const field = api.constants.BAR_FIELDS.find(f => f.id === api.constants.FIELD_PRIORITY);
+    const target = {
+        ...texture(),
+        ActionSettings: {
+            'Yoked+Kneel': { enabled: true, LayerPriority: 50 },
+            Hogtied: { enabled: true, LayerPriority: 50 }
+        }
+    };
+    Object.assign(api.shared.state, {
+        tempTextureData: target, tempPriority: 50, actionEditing: 'Yoked+Kneel', _fieldsDirty: false
+    });
+    assert.equal(api.editor.getFieldValue(field), 50);
+    api.editor.setFieldValue(field, 20);
+    assert.equal(target.ActionSettings['Yoked+Kneel'].LayerPriority, 20);
+    assert.equal(target.ActionSettings.Hogtied.LayerPriority, 50);
+    assert.equal(api.shared.state.tempPriority, 50);
+    assert.equal(api.shared.state._fieldsDirty, true);
+    assert.equal(api.editor.getFieldValue(field), 20);
+    api.shared.state.actionEditing = 'Hogtied';
+    assert.equal(api.editor.getFieldValue(field), 50);
+    api.shared.state.actionEditing = null;
+    api.editor.setFieldValue(field, 30);
+    assert.equal(api.shared.state.tempPriority, 30);
+    assert.equal(target.ActionSettings['Yoked+Kneel'].LayerPriority, 20);
+    assert.equal(target.ActionSettings.Hogtied.LayerPriority, 50);
+
+    const cleaned = api.validation.sanitizeTexture(target);
+    assert.equal(cleaned.ActionSettings['Yoked+Kneel'].LayerPriority, 20);
+    assert.equal(cleaned.LayerPriority, undefined);
+    player.DrawPose = ['Yoked', 'Kneel'];
+    assert.equal(api.renderer.resolveCharacterParams(cleaned, player).LayerPriority, 20);
+    player.DrawPose = ['Hogtied'];
+    assert.equal(api.renderer.resolveCharacterParams(cleaned, player).LayerPriority, 50);
+    player.DrawPose = ['BaseUpper', 'BaseLower'];
+    assert.equal(api.renderer.resolveCharacterParams(cleaned, player).LayerPriority, undefined);
+
+    // 为当前姿势新建独特配置时继承当前全局优先级
+    player.DrawPose = ['Yoked', 'Kneel'];
+    context.MouseIn = (x, y, w, h) => x === api.constants.POSE_ACTIVE_TOGGLE_X
+        && w === api.constants.POSE_ACTIVE_TOGGLE_W && h === api.constants.POSE_TOGGLE_H;
+    Object.assign(api.shared.state, {
+        tempTextureData: { ...api.constants.DEFAULT_TEXTURE, ActionSettings: {} },
+        tempPriority: 77, actionEditing: null, poseViewMode: true
+    });
+    api.editor.handlePoseBarClick();
+    assert.equal(api.shared.state.tempTextureData.ActionSettings['Yoked+Kneel'].LayerPriority, 77);
+    assert.equal(api.shared.state.actionEditing, 'Yoked+Kneel');
+
+    // 排序钩子只在排序期间替换 OverridePriority，结束后还原原对象
+    const priorityMap = { Layer1: 50, Layer2: 60 };
+    const item = {
+        Asset: { Name: api.constants.ASSET_NAME },
+        Property: {
+            OverridePriority: priorityMap,
+            Textures: [
+                { ...texture(), ActionSettings: { 'Yoked+Kneel': { enabled: true, LayerPriority: 20 } } },
+                { ...texture() }
+            ]
+        }
+    };
+    player.DrawPose = ['Yoked', 'Kneel'];
+    player.DrawAppearance = [item];
+    let seen;
+    const hooks = {};
+    api.renderer.setupLayerPriorityHooks({ hookFunction: (name, priority, callback) => { hooks[name] = callback; } });
+    const result = hooks.CharacterAppearanceSortLayers([player], () => {
+        seen = { ...item.Property.OverridePriority };
+        return 'sorted';
+    });
+    assert.equal(result, 'sorted');
+    assert.deepEqual(seen, { Layer1: 20, Layer2: 60 });
+    assert.equal(item.Property.OverridePriority, priorityMap);
+    assert.deepEqual(item.Property.OverridePriority, { Layer1: 50, Layer2: 60 });
+});
+
 test('background removal survives sanitization and action overrides', () => {
     const { api } = session();
     const value = api.validation.sanitizeTexture({

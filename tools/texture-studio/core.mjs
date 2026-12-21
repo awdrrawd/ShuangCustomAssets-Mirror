@@ -268,6 +268,11 @@ export function normalizeRenderParams(raw, partial = false) {
         const number = Number(source);
         if (Number.isFinite(number)) result[key] = clamp(Math.trunc(number), min, max);
     }
+    // 动作级图层优先级（仅 ActionSettings 条目允许，全局仍走 overridePriority）
+    if (partial && raw.LayerPriority !== undefined && raw.LayerPriority !== null && raw.LayerPriority !== "") {
+        const number = Number(raw.LayerPriority);
+        if (Number.isFinite(number)) result.LayerPriority = clamp(Math.trunc(number), -99, 99);
+    }
     for (const key of BOOLEAN_FIELDS) {
         if (typeof raw[key] === "boolean") result[key] = raw[key];
     }

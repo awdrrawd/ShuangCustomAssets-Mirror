@@ -7,6 +7,10 @@ const NUMBER_FIELDS = {
     OffsetX: [-10000, 10000], OffsetY: [-10000, 10000],
     ScaleX: [0, 2000], ScaleY: [0, 2000], Rotation: [-360, 360], Opacity: [0, 100]
 };
+/** 动作配置专用：图层优先级可按动作覆盖（全局仍存于道具的 OverridePriority） */
+const ACTION_NUMBER_FIELDS = {
+    LayerPriority: [-99, 99]
+};
 const BOOLEAN_FIELDS = ["Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground"];
 const LEGACY_POSE_KEY_PATTERN = /^[A-Za-z]+(?:\+[A-Za-z]+)*$/;
 /** 旧字段：已迁移到 ScaleX/ScaleY，严格清洗会丢弃；保留未知字段时也不能把它带回来 */
@@ -21,7 +25,8 @@ export function sanitizeRenderParams(raw, partial = false) {
     if (typeof raw.MaskURL === "string") result.MaskURL = raw.MaskURL.trim().slice(0, 1000);
     if (raw.MaskMode === "keep" || raw.MaskMode === "cut") result.MaskMode = raw.MaskMode;
     else if (!partial) result.MaskMode = "keep";
-    for (const [key, [min, max]] of Object.entries(NUMBER_FIELDS)) {
+    const numericFields = partial ? { ...NUMBER_FIELDS, ...ACTION_NUMBER_FIELDS } : NUMBER_FIELDS;
+    for (const [key, [min, max]] of Object.entries(numericFields)) {
         const source = raw[key] ?? ((key === "ScaleX" || key === "ScaleY") ? raw.Scale : undefined);
         if (source === undefined || source === null || source === "") continue;
         const number = Number(source);

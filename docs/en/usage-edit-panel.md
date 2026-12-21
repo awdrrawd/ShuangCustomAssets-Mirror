@@ -124,8 +124,9 @@ Controls the render order of this layer on the character (−99 to 99).
 - Smaller value = further back (bottom), larger value = further front (top)
 - Syncs with BC's native Layering interface
 - `[-]` `[+]` buttons step by 1
+- In the global view this edits the layer's global priority; editing it inside a pose/action's unique config overrides only that action (e.g. priority 20 for one pose while other poses inherit the global value). Creating a unique config inherits the current global priority.
 
-> This is independent of the layer index. The layer index determines edit order; priority determines render order.
+> This is independent of the layer index. The layer index determines edit order; priority determines render order. Action-level priority is applied temporarily while sorting that character only; it is never written into the item as a dynamic value or synced to the server.
 
 ## Confirm & Cancel
 

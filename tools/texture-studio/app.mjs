@@ -2044,6 +2044,9 @@ function currentTextureObject(includePoses) {
             for (const [lower, upper] of RENDER_FIELDS) {
                 if (pose[lower] !== undefined) clean[upper] = pose[lower];
             }
+            if (Number.isFinite(Number(pose.LayerPriority))) {
+                clean.LayerPriority = clamp(Math.trunc(Number(pose.LayerPriority)), -99, 99);
+            }
             actions[key] = clean;
         }
     }

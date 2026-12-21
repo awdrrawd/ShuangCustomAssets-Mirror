@@ -188,6 +188,18 @@ test("normalizeTexture mirrors SCA sanitization and legacy Scale migration", () 
     assert.equal(texture.ActionSettings["bad action"], undefined);
 });
 
+test("action layer priority survives texture studio normalization", () => {
+    const texture = core.normalizeTexture({
+        ActionSettings: {
+            "Yoked+Kneel": { enabled: true, LayerPriority: 20 },
+            "Expression:Eyes:Shy": { enabled: true, LayerPriority: 999 }
+        }
+    });
+    assert.equal(texture.ActionSettings["Yoked+Kneel"].LayerPriority, 20);
+    assert.equal(texture.ActionSettings["Expression:Eyes:Shy"].LayerPriority, 99);
+    assert.equal(texture.LayerPriority, undefined);
+});
+
 test("mask fields survive texture studio normalization and export", () => {
     const texture = core.normalizeTexture({
         MaskURL: "  https://example.com/mask.png  ",

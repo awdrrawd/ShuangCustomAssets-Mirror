@@ -72,6 +72,12 @@ export function getEditTarget() {
     return state.tempTextureData;
 }
 
+/** 当前正在编辑的动作配置条目（未编辑动作时为 null） */
+function getActionEditTarget() {
+    if (!state.actionEditing) return null;
+    return state.tempTextureData?.ActionSettings?.[state.actionEditing] || null;
+}
+
 /**
  * 切换姿势编辑目标后调用：数值框/BAR 滑桿本身是 canvas 绘制，每帧都直接从 getEditTarget()
  * 读取当前值，不需要额外同步任何 DOM 显示值；这里只需要标记为已变更以触发一次预览刷新
@@ -101,7 +107,8 @@ function inheritGlobalFields(enabled = false) {
         MirrorV: g?.MirrorV === true,
         RemoveBackground: g?.RemoveBackground === true,
         MaskURL: g?.MaskURL || "",
-        MaskMode: g?.MaskMode === "cut" ? "cut" : "keep"
+        MaskMode: g?.MaskMode === "cut" ? "cut" : "keep",
+        LayerPriority: Number.isFinite(state.tempPriority) ? state.tempPriority : 50
     };
 }
 
@@ -1031,7 +1038,12 @@ function tryStartBarDrag() {
  * @returns {number}
  */
 export function getFieldValue(field) {
-    if (field.prop === null) return state.tempPriority;
+    if (field.prop === null) {
+        const actionTarget = getActionEditTarget();
+        const actionPriority = actionTarget?.LayerPriority;
+        if (typeof actionPriority === "number" && Number.isFinite(actionPriority)) return actionPriority;
+        return state.tempPriority;
+    }
     const target = getEditTarget();
     const v = target ? target[field.prop] : undefined;
     return typeof v === "number" && !isNaN(v) ? v : field.def;
@@ -1049,7 +1061,13 @@ export function setFieldValue(field, value) {
     if (field.max !== null) value = Math.min(field.max, value);
 
     if (field.prop === null) {
-        if (state.tempPriority !== value) {
+        const actionTarget = getActionEditTarget();
+        if (actionTarget) {
+            if (actionTarget.LayerPriority !== value) {
+                actionTarget.LayerPriority = value;
+                state._fieldsDirty = true;
+            }
+        } else if (state.tempPriority !== value) {
             state.tempPriority = value;
             state._fieldsDirty = true;
         }
@@ -1751,12 +1769,15 @@ export function drawTextureEditPanel(item, textureIndex, data) {
             }
             item.Property.Textures[textureIndex] = renderData;
 
-            // 图层优先级：写入 item.Property.OverridePriority，与 BC 原生 Layering 界面同步
+            // 图层优先级：全局值写入 item.Property.OverridePriority，与 BC 原生 Layering 界面同步；
+            // 动作独立配置的 LayerPriority 随 ActionSettings 一起保存，不覆盖全局 Map
             const layerName = LAYER_NAMES[textureIndex];
-            if (typeof item.Property.OverridePriority !== "object" || item.Property.OverridePriority === null) {
-                item.Property.OverridePriority = {};
+            if (!state.actionEditing) {
+                if (typeof item.Property.OverridePriority !== "object" || item.Property.OverridePriority === null) {
+                    item.Property.OverridePriority = {};
+                }
+                item.Property.OverridePriority[layerName] = state.tempPriority;
             }
-            item.Property.OverridePriority[layerName] = state.tempPriority;
 
             // 标记需要刷新（不直接调用 CharacterRefresh，由下方节流逻辑统一处理）
             state._pendingTextureRefresh = true;

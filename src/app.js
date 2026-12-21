@@ -22,6 +22,7 @@ import { setupPropertyValidationCompat, setupCraftingPropertyCompat, registerSca
 import { overlayCraftingProperties } from "./assets/serverSync.js";
 import { setupRefreshWidget } from "./assets/refreshWidget.js";
 import { setupRestraintHooks } from "./assets/restraintRules.js";
+import { setupLayerPriorityHooks } from "./assets/render.js";
 import { setupPlayScriptBridgeHooks } from "./assets/playScriptBridge.js";
 
 // 暴露给控制台，方便排查时打开过程日志：ShuangAssets.Logger.debugEnabled = true
@@ -56,6 +57,8 @@ function init() {
             setupRefreshWidget(HookManager);
             // 注册动作限制运行期钩子（加载时同步原生效果/表情，刷新时自动落到允许姿势）
             setupRestraintHooks(HookManager);
+            // 让动作独立设置的图层优先级在 BC 排序图层时生效
+            setupLayerPriorityHooks(HookManager);
             // 注册 PlayScript 道具事件桥接（可选；远端修改以穿戴者客户端确认后上报）
             setupPlayScriptBridgeHooks(HookManager);
             // 注册扩展设置页面（玩家登录后可用）
