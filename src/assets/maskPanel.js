@@ -11,6 +11,11 @@ import {
     STEPPER_BTN_W, STEPPER_BTN_H, STEPPER_MINUS_X, STEPPER_PLUS_X,
     MASK_MODE_KEEP_X, MASK_MODE_CUT_X, MASK_MODE_Y, MASK_MODE_W, MASK_MODE_H,
     MASK_SHAPE_Y, MASK_SHAPE_START_X, MASK_SHAPE_BTN_W, MASK_SHAPE_BTN_H, MASK_SHAPE_GAP,
+    MASK_PARTS_BTN_X, MASK_PARTS_BTN_Y, MASK_PARTS_BTN_W, MASK_PARTS_BTN_H,
+    MASK_PART_GRID_X, MASK_PART_GRID_Y, MASK_PART_BTN_W, MASK_PART_BTN_H,
+    MASK_PART_GRID_COLS, MASK_PART_GRID_GAP_X, MASK_PART_GRID_GAP_Y,
+    MASK_PARTS_DONE_X, MASK_PARTS_DONE_Y, MASK_PARTS_DONE_W, MASK_PARTS_DONE_H,
+    MASK_PARTS_HINT_Y, MASK_PARTS_HINT2_Y, MASK_PARTS_STATUS_Y,
     MASK_URL_BOX_Y, MASK_TRUST_X, MASK_TRUST_Y, MASK_TRUST_W, MASK_TRUST_H,
     MASK_CUSTOM_BTN_X, MASK_CUSTOM_BTN_Y, MASK_CUSTOM_BTN_W, MASK_CUSTOM_BTN_H,
     MASK_FOLLOW_X, MASK_FOLLOW_Y, MASK_FOLLOW_W, MASK_FOLLOW_H,
@@ -23,11 +28,14 @@ import {
 import { getMaskImage } from "./textureReadiness.js";
 import { isDomainInWhitelist, extractDomain } from "./settings.js";
 import {
-    MASK_SHAPE_IMAGE, MASK_SHAPE_CUSTOM, MASK_SHAPE_BODY_UPPER, MASK_SHAPE_BODY_LOWER,
-    MASK_SHAPE_THIGH, MASK_SHAPE_CALF, normalizeMaskShape, resolveMaskPlan
+    MASK_SHAPE_IMAGE, MASK_SHAPE_CUSTOM, MASK_SHAPE_BODY_PARTS, MASK_SHAPE_BODY_UPPER,
+    MASK_SHAPE_BODY_LOWER, MASK_SHAPE_THIGH, MASK_SHAPE_CALF,
+    MASK_PART_HEAD, MASK_PART_ARMS_LEFT, MASK_PART_ARMS_RIGHT,
+    MASK_PART_HANDS_LEFT, MASK_PART_HANDS_RIGHT, MASK_PART_FEET,
+    MASK_BODY_SHAPES, normalizeMaskShape, normalizeMaskParts, resolveMaskParts, resolveMaskPlan
 } from "@lib/textureMask.mjs";
 import {
-    ensureMaskIndependent, applyBodyMaskPreset, initializeDefaultCustomMask, clearMaskConfig
+    ensureMaskIndependent, applyMaskPartsPreset, initializeDefaultCustomMask, clearMaskConfig
 } from "./maskTransform.js";
 import {
     updateMaskOverlay, hideMaskOverlay, beginMaskShapeDraw, cancelMaskShapeDraw,
@@ -47,10 +55,20 @@ const MASK_STATUS_KEYS = {
 const SHAPE_BUTTONS = [
     { shape: MASK_SHAPE_IMAGE, labelKey: "editPanel.mask_shape_image" },
     { shape: MASK_SHAPE_CUSTOM, labelKey: "editPanel.mask_shape_custom" },
-    { shape: MASK_SHAPE_BODY_UPPER, labelKey: "editPanel.mask_shape_body_upper" },
-    { shape: MASK_SHAPE_BODY_LOWER, labelKey: "editPanel.mask_shape_body_lower" },
-    { shape: MASK_SHAPE_THIGH, labelKey: "editPanel.mask_shape_thigh" },
-    { shape: MASK_SHAPE_CALF, labelKey: "editPanel.mask_shape_calf" }
+    { shape: MASK_SHAPE_BODY_PARTS, labelKey: "editPanel.mask_shape_body_parts" }
+];
+
+const BODY_PART_OPTIONS = [
+    { key: MASK_PART_HEAD, labelKey: "editPanel.mask_part_head" },
+    { key: MASK_SHAPE_BODY_UPPER, labelKey: "editPanel.mask_shape_body_upper" },
+    { key: MASK_SHAPE_BODY_LOWER, labelKey: "editPanel.mask_shape_body_lower" },
+    { key: MASK_SHAPE_THIGH, labelKey: "editPanel.mask_shape_thigh" },
+    { key: MASK_SHAPE_CALF, labelKey: "editPanel.mask_shape_calf" },
+    { key: MASK_PART_ARMS_LEFT, labelKey: "editPanel.mask_part_arms_left" },
+    { key: MASK_PART_ARMS_RIGHT, labelKey: "editPanel.mask_part_arms_right" },
+    { key: MASK_PART_HANDS_LEFT, labelKey: "editPanel.mask_part_hands_left" },
+    { key: MASK_PART_HANDS_RIGHT, labelKey: "editPanel.mask_part_hands_right" },
+    { key: MASK_PART_FEET, labelKey: "editPanel.mask_part_feet" }
 ];
 
 function maskStatusText(mask) {
@@ -74,7 +92,28 @@ function shapeButtonX(index) {
 }
 
 function currentShape(target) {
-    return normalizeMaskShape(target?.MaskShape);
+    const shape = normalizeMaskShape(target?.MaskShape);
+    return MASK_BODY_SHAPES.includes(shape) ? MASK_SHAPE_BODY_PARTS : shape;
+}
+
+function selectedParts(target) {
+    return resolveMaskParts(target);
+}
+
+function partLabel(key) {
+    const option = BODY_PART_OPTIONS.find(item => item.key === key);
+    return option ? t(option.labelKey) : key;
+}
+
+function partGridRect(index) {
+    const col = index % MASK_PART_GRID_COLS;
+    const row = Math.floor(index / MASK_PART_GRID_COLS);
+    return {
+        x: MASK_PART_GRID_X + col * (MASK_PART_BTN_W + MASK_PART_GRID_GAP_X),
+        y: MASK_PART_GRID_Y + row * (MASK_PART_BTN_H + MASK_PART_GRID_GAP_Y),
+        w: MASK_PART_BTN_W,
+        h: MASK_PART_BTN_H
+    };
 }
 
 function drawMaskStepperButton(x, y, icon) {
@@ -96,23 +135,51 @@ function maskHints(target, shape) {
     if (shape === MASK_SHAPE_CUSTOM) {
         return [t(isMaskShapeDrawing() ? "editPanel.mask_hint_draw" : "editPanel.mask_hint_custom")];
     }
-    if (shape !== MASK_SHAPE_IMAGE) {
-        return [t("editPanel.mask_hint_body"), t("editPanel.mask_hint_body_full")];
+    if (shape === MASK_SHAPE_BODY_PARTS) {
+        const parts = selectedParts(target);
+        const selected = parts.length
+            ? t("editPanel.mask_parts_selected", [parts.map(partLabel).join(" + ")])
+            : t("editPanel.mask_parts_none");
+        return [selected, t("editPanel.mask_hint_parts_align")];
     }
     return [t("editPanel.mask_hint_alpha"), t("editPanel.mask_hint_size")];
+}
+
+function drawMaskPartsSelector(target) {
+    const selected = selectedParts(target);
+    for (let i = 0; i < BODY_PART_OPTIONS.length; i++) {
+        const option = BODY_PART_OPTIONS[i];
+        const rect = partGridRect(i);
+        DrawButton(rect.x, rect.y, rect.w, rect.h, t(option.labelKey),
+            selected.includes(option.key) ? "#4CAF50" : "White", null, null, false);
+    }
+    DrawText(t("editPanel.mask_hint_parts"), 1500, MASK_PARTS_HINT_Y, "Yellow", "Black");
+    DrawText(t("editPanel.mask_hint_parts_align"), 1500, MASK_PARTS_HINT2_Y, "Yellow", "Black");
+    const character = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
+    const mask = getMaskImage(target, undefined, character);
+    DrawText(maskStatusText(mask), 1500, MASK_PARTS_STATUS_Y, maskStatusColor(mask.state), "Black");
+    DrawButton(MASK_PARTS_DONE_X, MASK_PARTS_DONE_Y, MASK_PARTS_DONE_W, MASK_PARTS_DONE_H,
+        t("editPanel.mask_parts_done"), "White", null, null, false);
 }
 
 /** 绘制蒙版子页（贴图 URL 与普通变换输入框由 positionEditPanelInputs 隐藏） */
 export function drawMaskEditPage(target) {
     maybeAutoConvertMask(target);
     const shape = currentShape(target);
-    DrawText(t("editPanel.mask"), 1500, 360, "White", "Gray");
+    const selectingParts = state.maskPartSelecting && shape === MASK_SHAPE_BODY_PARTS;
+    DrawText(t(selectingParts ? "editPanel.mask_parts_choose" : "editPanel.mask"),
+        1500, 360, "White", "Gray");
 
     for (let i = 0; i < SHAPE_BUTTONS.length; i++) {
         const item = SHAPE_BUTTONS[i];
         const active = shape === item.shape;
         DrawButton(shapeButtonX(i), MASK_SHAPE_Y, MASK_SHAPE_BTN_W, MASK_SHAPE_BTN_H,
             t(item.labelKey), active ? "#4CAF50" : "White", null, null, false);
+    }
+    if (selectingParts) {
+        drawMaskPartsSelector(target);
+        updateMaskOverlay(target);
+        return;
     }
 
     if (shape === MASK_SHAPE_IMAGE) {
@@ -131,6 +198,9 @@ export function drawMaskEditPage(target) {
         DrawButton(MASK_CUSTOM_BTN_X, MASK_CUSTOM_BTN_Y, MASK_CUSTOM_BTN_W, MASK_CUSTOM_BTN_H,
             t(drawingNow ? "editPanel.mask_finish_draw" : "editPanel.mask_redraw"),
             drawingNow ? "#4CAF50" : "White", null, null, false);
+    } else if (shape === MASK_SHAPE_BODY_PARTS) {
+        DrawButton(MASK_PARTS_BTN_X, MASK_PARTS_BTN_Y, MASK_PARTS_BTN_W, MASK_PARTS_BTN_H,
+            t("editPanel.mask_parts_button"), "White", null, null, false);
     }
 
     const mode = target?.MaskMode === "cut" ? "cut" : "keep";
@@ -187,7 +257,17 @@ export function handleMaskEditClick(item, textureIndex, target) {
         if (!MouseIn(shapeButtonX(i), MASK_SHAPE_Y, MASK_SHAPE_BTN_W, MASK_SHAPE_BTN_H)) continue;
         state.maskAutoConvertPending = false;
         const nextShape = SHAPE_BUTTONS[i].shape;
-        if (shape === nextShape) return true;
+        if (nextShape === MASK_SHAPE_BODY_PARTS) {
+            cancelMaskShapeDraw();
+            if (shape !== MASK_SHAPE_BODY_PARTS) {
+                const remembered = normalizeMaskParts(target.MaskParts);
+                applyMaskPartsPreset(target, remembered.length ? remembered : [MASK_SHAPE_BODY_UPPER]);
+            }
+            state.maskPartSelecting = true;
+            return true;
+        }
+        if (shape === nextShape && !state.maskPartSelecting) return true;
+        state.maskPartSelecting = false;
         cancelMaskShapeDraw();
         if (nextShape === MASK_SHAPE_IMAGE) {
             target.MaskShape = MASK_SHAPE_IMAGE;
@@ -195,9 +275,32 @@ export function handleMaskEditClick(item, textureIndex, target) {
             state._fieldsDirty = true;
         } else if (nextShape === MASK_SHAPE_CUSTOM) {
             initializeDefaultCustomMask(target);
-        } else {
-            applyBodyMaskPreset(target, nextShape);
         }
+        return true;
+    }
+
+    if (state.maskPartSelecting && shape === MASK_SHAPE_BODY_PARTS) {
+        for (let i = 0; i < BODY_PART_OPTIONS.length; i++) {
+            const rect = partGridRect(i);
+            if (!MouseIn(rect.x, rect.y, rect.w, rect.h)) continue;
+            const option = BODY_PART_OPTIONS[i];
+            const current = selectedParts(target);
+            const next = current.includes(option.key)
+                ? current.filter(key => key !== option.key)
+                : [...current, option.key];
+            applyMaskPartsPreset(target, next);
+            return true;
+        }
+        if (MouseIn(MASK_PARTS_DONE_X, MASK_PARTS_DONE_Y, MASK_PARTS_DONE_W, MASK_PARTS_DONE_H)) {
+            state.maskPartSelecting = false;
+            return true;
+        }
+        return true;
+    }
+
+    if (shape === MASK_SHAPE_BODY_PARTS
+        && MouseIn(MASK_PARTS_BTN_X, MASK_PARTS_BTN_Y, MASK_PARTS_BTN_W, MASK_PARTS_BTN_H)) {
+        state.maskPartSelecting = true;
         return true;
     }
 
@@ -216,6 +319,7 @@ export function handleMaskEditClick(item, textureIndex, target) {
             state.returnToMaskAfterTrust = true;
             state.currentView = "addDomainConfirm";
             state.maskEditing = false;
+            state.maskPartSelecting = false;
             return true;
         }
     }
@@ -272,6 +376,7 @@ export function handleMaskEditClick(item, textureIndex, target) {
     if (MouseIn(MASK_CLEAR_X, MASK_CLEAR_Y, MASK_ACTION_W, MASK_ACTION_H)) {
         cancelMaskShapeDraw();
         state.maskAutoConvertPending = false;
+        state.maskPartSelecting = false;
         clearMaskConfig(target);
         hideMaskOverlay(true);
         const input = typeof document !== "undefined" ? document.getElementById(FIELD_MASK_URL) : null;
@@ -283,6 +388,7 @@ export function handleMaskEditClick(item, textureIndex, target) {
         cancelMaskShapeDraw();
         state.maskAutoConvertPending = false;
         state.maskEditing = false;
+        state.maskPartSelecting = false;
         state._fieldsDirty = true;
         hideMaskOverlay(true);
         return true;

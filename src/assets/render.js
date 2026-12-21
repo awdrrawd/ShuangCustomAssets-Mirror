@@ -181,18 +181,22 @@ export function renderTexture(data, originalFunction, drawData) {
 
 function buildMaskCacheKey(params, maskInfo, layout) {
     const source = maskInfo.sourceUrl || maskInfo.url || "";
-    const epoch = getTextureRenderEpoch(source);
+    const epochSources = Array.isArray(maskInfo.sourceUrls) && maskInfo.sourceUrls.length
+        ? maskInfo.sourceUrls
+        : [source];
+    const epoch = epochSources.map(url => getTextureRenderEpoch(url)).join(",");
     const mode = maskInfo.plan.mode;
     const points = maskInfo.plan.shape === MASK_SHAPE_CUSTOM
         ? JSON.stringify(normalizeMaskPoints(params?.MaskPoints))
         : "";
+    const bodyParts = Array.isArray(maskInfo.plan.parts) ? maskInfo.plan.parts.join("+") : "";
     const layoutKey = [
         layout?.independent ? 1 : 0, layout?.width, layout?.height,
         layout?.centerX, layout?.centerY, layout?.rotation,
         layout?.mirrorH ? 1 : 0, layout?.mirrorV ? 1 : 0,
         params?.OffsetX, params?.OffsetY, params?.MirrorH ? 1 : 0, params?.MirrorV ? 1 : 0,
     ].join("_");
-    return `${epoch}_${source}_${mode}_${maskInfo.plan.shape || "image"}_${maskInfo.width}x${maskInfo.height}_${layoutKey}_${points}`;
+    return `${epoch}_${source}_${mode}_${maskInfo.plan.shape || "image"}_${bodyParts}_${maskInfo.width}x${maskInfo.height}_${layoutKey}_${points}`;
 }
 
 function drawCustomMaskPath(ctx2d, params, maskInfo, layout) {

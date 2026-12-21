@@ -8,7 +8,8 @@ import { getMaskImage } from "./textureReadiness.js";
 import { getLiveTextureItem } from "./textureFocus.js";
 import {
     computeMaskLayout, computeIndependentMaskFields, getBodyShapeInitialFields,
-    normalizeMaskShape, normalizeMaskPoints, normalizeMaskShapeSize, MASK_GAME_VIEWPORT,
+    normalizeMaskShape, normalizeMaskParts, normalizeMaskPoints, normalizeMaskShapeSize,
+    MASK_GAME_VIEWPORT, MASK_SHAPE_BODY_PARTS, MASK_BODY_SHAPES,
 } from "@lib/textureMask.mjs";
 
 let activeMaskDraw = null;
@@ -133,13 +134,18 @@ export function ensureMaskIndependent(target) {
     return true;
 }
 
-/** 应用身体部位预设的初始变换（位置对齐 500x1000 角色画布里的该部位）。 */
-export function applyBodyMaskPreset(target, shape) {
+/**
+ * 应用多选身体部位预设的初始变换：100% 缩放、0 偏移，位置直接由游戏各部位原图坐标决定。
+ * 单个旧预设仍写入旧 shape 字段以保持配置兼容；多选或新部位写入 bodyParts + MaskParts。
+ */
+export function applyMaskPartsPreset(target, parts) {
     if (!target) return;
-    const normalized = normalizeMaskShape(shape);
-    if (!normalized || normalized === "custom") return;
-    target.MaskShape = normalized;
-    Object.assign(target, getBodyShapeInitialFields(normalized));
+    const normalizedParts = normalizeMaskParts(parts);
+    target.MaskParts = normalizedParts;
+    target.MaskShape = normalizedParts.length === 1 && MASK_BODY_SHAPES.includes(normalizedParts[0])
+        ? normalizedParts[0]
+        : MASK_SHAPE_BODY_PARTS;
+    Object.assign(target, getBodyShapeInitialFields(target.MaskShape));
     state._fieldsDirty = true;
 }
 
@@ -151,6 +157,7 @@ export function initializeDefaultCustomMask(target) {
     const left = MASK_GAME_VIEWPORT.anchorX;
     const top = MASK_GAME_VIEWPORT.anchorY + 125;
     target.MaskShape = "custom";
+    target.MaskParts = [];
     target.MaskFollowTexture = false;
     target.MaskPoints = [[0, 0], [width, 0], [width, height], [0, height]];
     target.MaskShapeWidth = width;
@@ -171,6 +178,7 @@ export function clearMaskConfig(target) {
     if (!target) return;
     target.MaskURL = "";
     target.MaskShape = "";
+    target.MaskParts = [];
     target.MaskPoints = [];
     target.MaskShapeWidth = 0;
     target.MaskShapeHeight = 0;

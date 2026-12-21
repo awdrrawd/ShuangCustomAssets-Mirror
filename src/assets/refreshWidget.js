@@ -662,6 +662,7 @@ function collectTextureUsages() {
                         maskRawUrl: maskPlan.rawUrl,
                         maskUrl: maskPlan.url,
                         maskSourceUrl: mask?.sourceUrl || "",
+                        maskSourceUrls: Array.isArray(mask?.sourceUrls) ? [...mask.sourceUrls] : [],
                         maskState: mask?.state ?? "none",
                         state
                     });
@@ -694,7 +695,9 @@ function retryTextures(list) {
             if (usage.url) urls.add(usage.url);
             if (usage.maskRawUrl) urls.add(usage.maskRawUrl);
             if (usage.maskUrl) urls.add(usage.maskUrl);
-            if (usage.maskSourceUrl) urls.add(usage.maskSourceUrl);
+            if (Array.isArray(usage.maskSourceUrls)) {
+                for (const url of usage.maskSourceUrls) if (url) urls.add(url);
+            } else if (usage.maskSourceUrl) urls.add(usage.maskSourceUrl);
             if (usage.character) characters.add(usage.character);
         }
     }

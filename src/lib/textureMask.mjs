@@ -12,19 +12,31 @@ export const MAX_MASK_SHAPE_DIM = 8192;
 export const MASK_MODE_KEEP = "keep";
 export const MASK_MODE_CUT = "cut";
 
-/** 蒙版来源：图片 URL / 自定义多边形 / 直接读取游戏身体部位轮廓 */
+/** 蒙版来源：图片 URL / 自定义多边形 / 身体部位（可多选合并）/ 旧单部位字段 */
 export const MASK_SHAPE_IMAGE = "";
 export const MASK_SHAPE_CUSTOM = "custom";
+export const MASK_SHAPE_BODY_PARTS = "bodyParts";
 export const MASK_SHAPE_BODY_UPPER = "bodyUpper";
 export const MASK_SHAPE_BODY_LOWER = "bodyLower";
 export const MASK_SHAPE_THIGH = "thigh";
 export const MASK_SHAPE_CALF = "calf";
-export const MASK_SHAPES = Object.freeze([
-    MASK_SHAPE_IMAGE, MASK_SHAPE_CUSTOM, MASK_SHAPE_BODY_UPPER,
-    MASK_SHAPE_BODY_LOWER, MASK_SHAPE_THIGH, MASK_SHAPE_CALF,
-]);
+/** 旧版单部位 shape 字段；继续兼容读取与单独使用，但新多选界面统一写入 bodyParts + MaskParts */
 export const MASK_BODY_SHAPES = Object.freeze([
     MASK_SHAPE_BODY_UPPER, MASK_SHAPE_BODY_LOWER, MASK_SHAPE_THIGH, MASK_SHAPE_CALF,
+]);
+export const MASK_PART_HEAD = "head";
+export const MASK_PART_ARMS_LEFT = "armsLeft";
+export const MASK_PART_ARMS_RIGHT = "armsRight";
+export const MASK_PART_HANDS_LEFT = "handsLeft";
+export const MASK_PART_HANDS_RIGHT = "handsRight";
+export const MASK_PART_FEET = "feet";
+/** 可多选身体部位全集（顺序即序列化/显示顺序） */
+export const MASK_BODY_PART_KEYS = Object.freeze([
+    MASK_PART_HEAD, MASK_SHAPE_BODY_UPPER, MASK_SHAPE_BODY_LOWER, MASK_SHAPE_THIGH, MASK_SHAPE_CALF,
+    MASK_PART_ARMS_LEFT, MASK_PART_ARMS_RIGHT, MASK_PART_HANDS_LEFT, MASK_PART_HANDS_RIGHT, MASK_PART_FEET,
+]);
+export const MASK_SHAPES = Object.freeze([
+    MASK_SHAPE_IMAGE, MASK_SHAPE_CUSTOM, MASK_SHAPE_BODY_PARTS, ...MASK_BODY_SHAPES,
 ]);
 
 /** 游戏身体图片按 500x1000 角色画布绘制；SCA 资产锚点 (125, 225)。 */
@@ -50,6 +62,31 @@ export function normalizeMaskMode(mode) {
 export function normalizeMaskShape(shape) {
     const value = typeof shape === "string" ? shape.trim() : "";
     return MASK_SHAPES.includes(value) ? value : MASK_SHAPE_IMAGE;
+}
+
+/** 多选身体部位：去重、过滤未知键，按固定顺序输出；空数组表示未选择任何部位。 */
+export function normalizeMaskParts(raw) {
+    if (!Array.isArray(raw)) return [];
+    const selected = new Set();
+    for (const value of raw) {
+        if (typeof value !== "string") continue;
+        const key = value.trim();
+        if (MASK_BODY_PART_KEYS.includes(key)) selected.add(key);
+    }
+    return MASK_BODY_PART_KEYS.filter(key => selected.has(key));
+}
+
+export function isBodyMaskShape(shape) {
+    const normalized = normalizeMaskShape(shape);
+    return normalized === MASK_SHAPE_BODY_PARTS || MASK_BODY_SHAPES.includes(normalized);
+}
+
+/** 解析当前渲染参数选中的身体部位；旧单部位 shape 当作单元素数组兼容。 */
+export function resolveMaskParts(params) {
+    const shape = normalizeMaskShape(params?.MaskShape);
+    if (shape === MASK_SHAPE_BODY_PARTS) return normalizeMaskParts(params?.MaskParts);
+    if (MASK_BODY_SHAPES.includes(shape)) return [shape];
+    return [];
 }
 
 /** 自定义蒙版顶点：单多边形，坐标位于自定义源画布内（左上角为原点）。 */
@@ -94,6 +131,25 @@ export function isMaskShapeIndependent(params) {
         || params?.MaskFollowTexture === false;
 }
 
+/** 单个身体部位对应需要读取的游戏 AssetGroup 名。 */
+export function getBodyPartGroupName(part) {
+    switch (part) {
+        case MASK_PART_HEAD: return "Head";
+        case MASK_SHAPE_BODY_UPPER: return "BodyUpper";
+        case MASK_PART_ARMS_LEFT: return "ArmsLeft";
+        case MASK_PART_ARMS_RIGHT: return "ArmsRight";
+        case MASK_PART_HANDS_LEFT: return "HandsLeft";
+        case MASK_PART_HANDS_RIGHT: return "HandsRight";
+        case MASK_SHAPE_BODY_LOWER:
+        case MASK_SHAPE_THIGH:
+        case MASK_SHAPE_CALF:
+        case MASK_PART_FEET:
+            return "BodyLower";
+        default:
+            return "";
+    }
+}
+
 /** keep = 只保留蒙版内（destination-in）；cut = 挖掉蒙版内（destination-out）。 */
 export function getMaskCompositeOperation(mode) {
     return normalizeMaskMode(mode) === MASK_MODE_CUT ? "destination-out" : "destination-in";
@@ -121,19 +177,26 @@ export function resolveMaskPlan(params, options = {}) {
     const mode = normalizeMaskMode(params?.MaskMode);
     const composite = getMaskCompositeOperation(mode);
     const shape = normalizeMaskShape(params?.MaskShape);
+    const parts = resolveMaskParts(params);
+    if (shape === MASK_SHAPE_BODY_PARTS) {
+        if (!parts.length) {
+            return { configured: false, source: "body", shape, parts, rawUrl, url: "", mode, composite, allowed: true, invalid: true };
+        }
+        return { configured: true, source: "body", shape, parts, rawUrl, url: "", mode, composite, allowed: true };
+    }
     if (shape !== MASK_SHAPE_IMAGE) {
         const source = shape === MASK_SHAPE_CUSTOM ? "custom" : "body";
         if (shape === MASK_SHAPE_CUSTOM && !isCustomShapeReady(params)) {
-            return { configured: false, source, shape, rawUrl, url: "", mode, composite, allowed: true, invalid: true };
+            return { configured: false, source, shape, parts: [], rawUrl, url: "", mode, composite, allowed: true, invalid: true };
         }
-        return { configured: true, source, shape, rawUrl, url: "", mode, composite, allowed: true };
+        return { configured: true, source, shape, parts, rawUrl, url: "", mode, composite, allowed: true };
     }
     if (!rawUrl) {
-        return { configured: false, source: "image", shape: "", rawUrl: "", url: "", mode, composite, allowed: true };
+        return { configured: false, source: "image", shape: "", parts: [], rawUrl: "", url: "", mode, composite, allowed: true };
     }
     const allowed = Boolean(isAllowed(rawUrl));
     const url = allowed ? resolveUrl(rawUrl) : "";
-    return { configured: true, source: "image", shape: "", rawUrl, url, mode, composite, allowed };
+    return { configured: true, source: "image", shape: "", parts: [], rawUrl, url, mode, composite, allowed };
 }
 
 /**
@@ -233,8 +296,8 @@ export function computeIndependentMaskFields(input = {}) {
  * 因此默认 0 偏移、100% 缩放就贴合当前姿势的身体部位。
  */
 export function getBodyShapeInitialFields(shape) {
-    const normalized = normalizeMaskShape(shape);
-    if (!MASK_BODY_SHAPES.includes(normalized)) {
+    const normalized = typeof shape === "string" ? shape.trim() : "";
+    if (normalized !== MASK_SHAPE_BODY_PARTS && !MASK_BODY_PART_KEYS.includes(normalized)) {
         return {
             MaskFollowTexture: false, MaskOffsetX: 0, MaskOffsetY: 0,
             MaskScaleX: 100, MaskScaleY: 100, MaskScaleLocked: true,
@@ -255,26 +318,28 @@ export function getBodyShapeInitialFields(shape) {
 }
 
 /** 读不到游戏角色实例时的身体部位原图坐标回退值（500x1000 可见画布 + CanvasUpperOverflow）。 */
-export function getBodyShapeFallbackPlacement(shape, overflow = 700) {
-    const normalized = normalizeMaskShape(shape);
-    const lower = normalized === MASK_SHAPE_BODY_LOWER || normalized === MASK_SHAPE_THIGH || normalized === MASK_SHAPE_CALF;
+export function getBodyGroupFallbackPlacement(groupName, overflow = 700) {
     return {
         x: 0,
-        y: finiteNumber(overflow, 700) + (lower ? MASK_GAME_VIEWPORT.bodyLowerTop : MASK_GAME_VIEWPORT.bodyUpperTop),
+        y: finiteNumber(overflow, 700) + (groupName === "BodyLower" ? MASK_GAME_VIEWPORT.bodyLowerTop : MASK_GAME_VIEWPORT.bodyUpperTop),
     };
 }
 
-/** 身体部位预设实际读取的 AssetGroup 名。 */
+/** 身体部位预设实际读取的 AssetGroup 名（支持旧 shape 值，也支持单个 part key）。 */
 export function getBodyShapeGroupName(shape) {
-    const normalized = normalizeMaskShape(shape);
-    if (normalized === MASK_SHAPE_BODY_UPPER) return "BodyUpper";
-    if (normalized === MASK_SHAPE_BODY_LOWER || normalized === MASK_SHAPE_THIGH || normalized === MASK_SHAPE_CALF) return "BodyLower";
-    return "";
+    const raw = typeof shape === "string" ? shape.trim() : "";
+    if (!raw || raw === MASK_SHAPE_IMAGE || raw === MASK_SHAPE_CUSTOM || raw === MASK_SHAPE_BODY_PARTS) return "";
+    return getBodyPartGroupName(raw);
 }
 
-/** 从角色已绘制的资源列表里找出该 AssetGroup 的实际图片地址。 */
-export function findBodyShapeAssetUrl(character, shape) {
+/** 单个身体部位/旧 shape 的默认绘制原点（缺少 Appearance 上下文时回退）。 */
+export function getBodyShapeFallbackPlacement(shape, overflow = 700) {
     const groupName = getBodyShapeGroupName(shape);
+    return getBodyGroupFallbackPlacement(groupName || "BodyUpper", overflow);
+}
+
+/** 从角色已绘制的资源列表里找出指定 AssetGroup 的实际图片地址。 */
+export function findBodyGroupAssetUrl(character, groupName) {
     if (!groupName) return "";
     const drawn = character?.DrawnAssets;
     const iterable = drawn && typeof drawn !== "string" && typeof drawn[Symbol.iterator] === "function";
@@ -285,6 +350,11 @@ export function findBodyShapeAssetUrl(character, shape) {
     return values.find(value => typeof value === "string"
         && segment.test(value)
         && /\.(?:png|webp|jpe?g)(?:[?#].*)?$/i.test(value)) || "";
+}
+
+/** 从角色已绘制资源里找单个身体部位/旧 shape 的原图地址。 */
+export function findBodyShapeAssetUrl(character, shape) {
+    return findBodyGroupAssetUrl(character, getBodyShapeGroupName(shape));
 }
 
 /** 读取姿势当前是否让下半身图片折叠（跪姿时小腿隐藏）。 */
@@ -343,5 +413,6 @@ export function computeBodyLowerPartBands(rgba, width, height, options = {}) {
         ankle,
         thigh: { start: crotch, end: folded ? bottom + 1 : knee },
         calf: { start: folded ? bottom + 1 : knee, end: folded ? bottom + 1 : Math.min(bottom + 1, ankle) },
+        feet: { start: folded ? bottom + 1 : ankle, end: bottom + 1 },
     };
 }

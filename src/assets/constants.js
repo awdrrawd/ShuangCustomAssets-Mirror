@@ -32,7 +32,8 @@ export const DEFAULT_TEXTURE = {
     RemoveBackground: false, // 自动移除与图片边缘连通的纯色背景（仅静态图）
     MaskURL: "",     // 蒙版图 URL，空 = 无蒙版
     MaskMode: "keep", // "keep" 只保留蒙版内 | "cut" 挖掉蒙版内
-    MaskShape: "",    // ""=图片 | custom=自定义多边形 | bodyUpper/bodyLower/thigh/calf=游戏身体轮廓
+    MaskShape: "",    // ""=图片 | custom=自定义多边形 | bodyParts=多选身体部位 | 旧值 bodyUpper/bodyLower/thigh/calf
+    MaskParts: [],    // 多选身体部位 key 列表（bodyParts 时生效，多个部位轮廓合并成一个蒙版）
     MaskPoints: [],   // 自定义多边形顶点（源画布局部坐标 [[x,y], ...]）
     MaskShapeWidth: 0, // 自定义形状源画布宽高（固定后拖顶点不会改变旋转/缩放中心）
     MaskShapeHeight: 0,
@@ -427,6 +428,25 @@ export const MASK_SHAPE_START_X = 1100;
 export const MASK_SHAPE_BTN_W = 126;
 export const MASK_SHAPE_BTN_H = 36;
 export const MASK_SHAPE_GAP = 8;
+/** 身体部位多选页：5×2 网格，按当前角色原图坐标自动对齐 */
+export const MASK_PARTS_BTN_X = 1220;
+export const MASK_PARTS_BTN_Y = 445;
+export const MASK_PARTS_BTN_W = 220;
+export const MASK_PARTS_BTN_H = 40;
+export const MASK_PART_GRID_X = 1100;
+export const MASK_PART_GRID_Y = 450;
+export const MASK_PART_BTN_W = 150;
+export const MASK_PART_BTN_H = 44;
+export const MASK_PART_GRID_COLS = 5;
+export const MASK_PART_GRID_GAP_X = 10;
+export const MASK_PART_GRID_GAP_Y = 10;
+export const MASK_PARTS_DONE_X = 1400;
+export const MASK_PARTS_DONE_Y = 690;
+export const MASK_PARTS_DONE_W = 200;
+export const MASK_PARTS_DONE_H = 40;
+export const MASK_PARTS_HINT_Y = 585;
+export const MASK_PARTS_HINT2_Y = 610;
+export const MASK_PARTS_STATUS_Y = 642;
 export const MASK_URL_BOX_Y = 445;
 export const MASK_TRUST_X = 1730;
 export const MASK_TRUST_Y = 445;

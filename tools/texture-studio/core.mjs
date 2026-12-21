@@ -45,7 +45,11 @@ export const POSE_KEYS = Object.freeze([
 
 export const MAX_MASK_POINTS = 256;
 export const MAX_MASK_SHAPE_DIM = 8192;
-const MASK_SHAPES = Object.freeze(["", "custom", "bodyUpper", "bodyLower", "thigh", "calf"]);
+const MASK_BODY_PARTS = Object.freeze([
+    "head", "bodyUpper", "bodyLower", "thigh", "calf",
+    "armsLeft", "armsRight", "handsLeft", "handsRight", "feet"
+]);
+const MASK_SHAPES = Object.freeze(["", "custom", "bodyParts", "bodyUpper", "bodyLower", "thigh", "calf"]);
 
 const NUMBER_RANGES = Object.freeze({
     OffsetX: [-10000, 10000],
@@ -67,6 +71,17 @@ const BOOLEAN_FIELDS = Object.freeze([
     "Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground",
     "MaskFollowTexture", "MaskScaleLocked", "MaskMirrorH", "MaskMirrorV"
 ]);
+
+function normalizeMaskParts(raw) {
+    if (!Array.isArray(raw)) return [];
+    const selected = new Set();
+    for (const value of raw.slice(0, 64)) {
+        if (typeof value !== "string") continue;
+        const key = value.trim();
+        if (MASK_BODY_PARTS.includes(key)) selected.add(key);
+    }
+    return MASK_BODY_PARTS.filter(key => selected.has(key));
+}
 
 function normalizeMaskPoints(raw) {
     if (!Array.isArray(raw)) return [];
@@ -97,6 +112,7 @@ const DEFAULT_RENDER = Object.freeze({
     MaskURL: "",
     MaskMode: "keep",
     MaskShape: "",
+    MaskParts: [],
     MaskPoints: [],
     MaskShapeWidth: 0,
     MaskShapeHeight: 0,
@@ -304,6 +320,8 @@ export function normalizeRenderParams(raw, partial = false) {
         result.MaskShape = MASK_SHAPES.includes(shape) ? shape : "";
     }
     else if (!partial) result.MaskShape = "";
+    if (raw.MaskParts !== undefined) result.MaskParts = normalizeMaskParts(raw.MaskParts);
+    else if (!partial) result.MaskParts = [];
     if (raw.MaskPoints !== undefined) result.MaskPoints = normalizeMaskPoints(raw.MaskPoints);
     else if (!partial) result.MaskPoints = [];
     for (const [key, [min, max]] of Object.entries(NUMBER_RANGES)) {

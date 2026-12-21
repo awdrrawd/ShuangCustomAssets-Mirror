@@ -17,8 +17,8 @@ import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
 import { getAnimatedImage, resolveAnimatedFrame } from "@lib/gifPlayer.js";
 import {
     resolveMaskPlan as buildMaskPlan, isMaskTooLarge, mergeMaskStatus,
-    normalizeMaskShapeSize, findBodyShapeAssetUrl, computeBodyLowerPartBands,
-    getBodyShapeGroupName, getBodyShapeFallbackPlacement
+    normalizeMaskShapeSize, normalizeMaskParts, findBodyGroupAssetUrl, computeBodyLowerPartBands,
+    getBodyPartGroupName, getBodyGroupFallbackPlacement, MASK_SHAPE_THIGH, MASK_SHAPE_CALF, MASK_PART_FEET
 } from "@lib/textureMask.mjs";
 import { isUrlAllowed, getAnimatedImageEnabled, isCharacterTextureLoadAllowed } from "./settings.js";
 
@@ -193,6 +193,14 @@ function maskPointsEqual(a, b) {
     return true;
 }
 
+function maskPartsEqual(a, b) {
+    const left = normalizeMaskParts(a);
+    const right = normalizeMaskParts(b);
+    if (left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
+    return true;
+}
+
 /** 比较两份已解析参数是否实际改变画面（用于决定眨眼是否需要独立渲染） */
 export function renderParamsEqual(a, b) {
     const fields = [
@@ -201,7 +209,9 @@ export function renderParamsEqual(a, b) {
         "MaskShapeHeight", "MaskFollowTexture", "MaskOffsetX", "MaskOffsetY", "MaskScaleX", "MaskScaleY",
         "MaskScaleLocked", "MaskRotation", "MaskMirrorH", "MaskMirrorV"
     ];
-    return fields.every(field => a?.[field] === b?.[field]) && maskPointsEqual(a?.MaskPoints, b?.MaskPoints);
+    return fields.every(field => a?.[field] === b?.[field])
+        && maskPointsEqual(a?.MaskPoints, b?.MaskPoints)
+        && maskPartsEqual(a?.MaskParts, b?.MaskParts);
 }
 
 /**
@@ -229,9 +239,11 @@ export function resolveMaskPlan(params) {
     return buildMaskPlan(params, { resolveUrl: resolveTextureImageUrl, isAllowed: isUrlAllowed });
 }
 
-/** 身体部位轮廓蒙版缓存：同一角色姿势/体型的相同游戏源图与部位只裁剪一次。 */
+/** 身体部位蒙版缓存：单部位裁剪结果与多部位叠加结果都按角色当前姿势/体型源图缓存。 */
 const BODY_SHAPE_MASK_CACHE = new Map();
+const BODY_UNION_MASK_CACHE = new Map();
 const BODY_SHAPE_MASK_CACHE_LIMIT = 24;
+const BODY_UNION_MASK_CACHE_LIMIT = 16;
 
 function absoluteMaskAssetUrl(url) {
     if (!url || typeof url !== "string") return "";
@@ -246,12 +258,9 @@ function absoluteMaskAssetUrl(url) {
     }
 }
 
-/**
- * 从游戏当前绘制清单里读取身体部位原图（BodyUpper/BodyLower）。
- * 部位预设按角色当前体型/姿势/模组身体自动取图；全身姿势没有 BodyLower 时由调用方报不可用。
- */
-function loadBodyShapeSource(character, shape, onReady) {
-    const rawUrl = findBodyShapeAssetUrl(character, shape);
+/** 读取指定身体部位 AssetGroup 的当前游戏原图；缺失/加载中/失败/超限分别返回状态。 */
+function loadBodyGroupSource(character, groupName, onReady) {
+    const rawUrl = findBodyGroupAssetUrl(character, groupName);
     if (!rawUrl) return { url: "", state: "unavailable" };
     const url = absoluteMaskAssetUrl(rawUrl);
     const entry = getCorsImage(url, onReady, false);
@@ -263,9 +272,8 @@ function loadBodyShapeSource(character, shape, onReady) {
     return { url, state: "ready", image: entry.img, width, height };
 }
 
-/** 读取该身体部位原图在当前姿势/角色上的绘制原点；优先沿用游戏自身坐标（含姿势位移）。 */
-function resolveBodyGroupPlacement(character, shape) {
-    const groupName = getBodyShapeGroupName(shape);
+/** 读取指定身体部位 AssetGroup 在当前角色/姿势上的绘制原点；优先沿用游戏自身坐标。 */
+function resolveBodyGroupPlacement(character, groupName) {
     try {
         const appearance = Array.isArray(character?.Appearance) ? character.Appearance : [];
         const item = appearance.find(entry => entry?.Asset?.Group?.Name === groupName);
@@ -281,21 +289,64 @@ function resolveBodyGroupPlacement(character, shape) {
         // 缺少游戏绘制上下文时回退到标准 500x1000 画布定位
     }
     const overflow = typeof CanvasUpperOverflow === "number" ? CanvasUpperOverflow : 700;
-    return getBodyShapeFallbackPlacement(shape, overflow);
+    return getBodyGroupFallbackPlacement(groupName, overflow);
 }
 
-function getBodyShapeMaskCanvas(sourceUrl, image, shape) {
+function readAlphaBounds(canvas) {
+    try {
+        const ctx = canvas.getContext("2d");
+        const width = canvas.width;
+        const height = canvas.height;
+        const pixels = ctx.getImageData(0, 0, width, height).data;
+        let left = width, top = height, right = -1, bottom = -1;
+        for (let y = 0; y < height; y++) {
+            const row = y * width * 4;
+            for (let x = 0; x < width; x++) {
+                if (pixels[row + x * 4 + 3] <= 0) continue;
+                if (x < left) left = x;
+                if (x > right) right = x;
+                if (y < top) top = y;
+                if (y > bottom) bottom = y;
+            }
+        }
+        if (right < left || bottom < top) return null;
+        return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+    } catch (_) {
+        // 跨域读不到像素时保留完整部位画布，仍按游戏坐标对齐
+        return null;
+    }
+}
+
+function cropAlphaCanvas(canvas, bounds) {
+    if (!bounds || (bounds.x === 0 && bounds.y === 0
+        && bounds.width === canvas.width && bounds.height === canvas.height)) return canvas;
+    const cropped = document.createElement("canvas");
+    cropped.width = bounds.width;
+    cropped.height = bounds.height;
+    const ctx = cropped.getContext("2d");
+    if (!ctx) return canvas;
+    ctx.drawImage(canvas, bounds.x, bounds.y, bounds.width, bounds.height,
+        0, 0, bounds.width, bounds.height);
+    return cropped;
+}
+
+function touchLru(map, key, limit) {
+    const value = map.get(key);
+    if (!value) return null;
+    map.delete(key);
+    map.set(key, value);
+    while (map.size > limit) map.delete(map.keys().next().value);
+    return value;
+}
+
+/** 获取单个部位（含大腿/小腿/脚 band）的源图或同尺寸裁剪画布；不修改原图。 */
+function getBodyPartMaskCanvas(sourceUrl, image, part) {
     const width = image.naturalWidth || image.width;
     const height = image.naturalHeight || image.height;
-    if (shape !== "thigh" && shape !== "calf") return image;
-    const key = `${sourceUrl}|${shape}|${width}x${height}`;
-    const cached = BODY_SHAPE_MASK_CACHE.get(key);
-    if (cached) {
-        // 保持最近使用的条目在队尾，便于淘汰最旧的裁剪结果
-        BODY_SHAPE_MASK_CACHE.delete(key);
-        BODY_SHAPE_MASK_CACHE.set(key, cached);
-        return cached;
-    }
+    if (part !== MASK_SHAPE_THIGH && part !== MASK_SHAPE_CALF && part !== MASK_PART_FEET) return image;
+    const key = `${sourceUrl}|${part}|${width}x${height}`;
+    const cached = touchLru(BODY_SHAPE_MASK_CACHE, key, BODY_SHAPE_MASK_CACHE_LIMIT);
+    if (cached) return cached;
     if (typeof document === "undefined") return image;
     const canvas = document.createElement("canvas");
     canvas.width = width;
@@ -312,8 +363,9 @@ function getBodyShapeMaskCanvas(sourceUrl, image, shape) {
         bands = null;
     }
     if (bands) {
-        const region = shape === "thigh" ? bands.thigh : bands.calf;
-        if (region.start >= region.end) {
+        const region = part === MASK_SHAPE_THIGH ? bands.thigh
+            : part === MASK_SHAPE_CALF ? bands.calf : bands.feet;
+        if (!region || region.start >= region.end) {
             ctx.clearRect(0, 0, width, height);
         } else {
             ctx.clearRect(0, 0, width, region.start);
@@ -321,11 +373,130 @@ function getBodyShapeMaskCanvas(sourceUrl, image, shape) {
         }
     }
     BODY_SHAPE_MASK_CACHE.set(key, canvas);
-    if (BODY_SHAPE_MASK_CACHE.size > BODY_SHAPE_MASK_CACHE_LIMIT) {
-        const oldest = BODY_SHAPE_MASK_CACHE.keys().next().value;
-        if (oldest !== undefined) BODY_SHAPE_MASK_CACHE.delete(oldest);
+    while (BODY_SHAPE_MASK_CACHE.size > BODY_SHAPE_MASK_CACHE_LIMIT) {
+        BODY_SHAPE_MASK_CACHE.delete(BODY_SHAPE_MASK_CACHE.keys().next().value);
     }
     return canvas;
+}
+
+/**
+ * 解析并合并多个身体部位蒙版。
+ * 每个部位读取当前角色实际绘制的 AssetGroup 原图，按游戏坐标绘制到同一角色画布范围的
+ * 临时 canvas 上（source-over 叠加透明轮廓），因此多个部位自然对齐且交集/并集不会靠硬编码。
+ */
+function loadBodyPartsMask(character, plan, onReady) {
+    const parts = Array.isArray(plan?.parts) ? plan.parts : [];
+    if (!parts.length) return { state: "unavailable" };
+    const groups = [];
+    const partGroups = new Map();
+    for (const part of parts) {
+        const groupName = getBodyPartGroupName(part);
+        if (!groupName) return { state: "unavailable" };
+        partGroups.set(part, groupName);
+        if (!groups.includes(groupName)) groups.push(groupName);
+    }
+
+    const rawUrls = new Map();
+    for (const groupName of groups) {
+        const rawUrl = findBodyGroupAssetUrl(character, groupName);
+        if (!rawUrl) return { state: "unavailable" };
+        rawUrls.set(groupName, absoluteMaskAssetUrl(rawUrl));
+    }
+
+    const sources = new Map();
+    const sourceUrls = [];
+    let loading = false;
+    let failed = false;
+    let tooLarge = false;
+    let tooLargeW = 0;
+    let tooLargeH = 0;
+    for (const groupName of groups) {
+        const url = rawUrls.get(groupName);
+        if (!sourceUrls.includes(url)) sourceUrls.push(url);
+        const source = loadBodyGroupSource(character, groupName, onReady);
+        if (source.state === "unavailable") return { state: "unavailable" };
+        if (source.state === "failed") failed = true;
+        else if (source.state === "too_large") {
+            tooLarge = true;
+            tooLargeW = source.width || 0;
+            tooLargeH = source.height || 0;
+        } else if (source.state === "loading") loading = true;
+        else if (source.state === "ready") {
+            sources.set(groupName, {
+                ...source,
+                placement: resolveBodyGroupPlacement(character, groupName)
+            });
+        }
+    }
+    const sourceKey = sourceUrls.join("|");
+    if (failed) return { state: "failed", url: sourceKey, sourceUrl: sourceKey, sourceUrls };
+    if (tooLarge) return { state: "too_large", url: sourceKey, sourceUrl: sourceKey, sourceUrls, width: tooLargeW, height: tooLargeH };
+    if (loading) return { state: "loading", url: sourceKey, sourceUrl: sourceKey, sourceUrls };
+
+    const entries = parts.map(part => {
+        const groupName = partGroups.get(part);
+        const source = sources.get(groupName);
+        return { part, groupName, ...source };
+    });
+    const cacheKey = entries.map(entry =>
+        `${entry.part}:${entry.groupName}:${entry.url}:${entry.width}x${entry.height}:${entry.placement.x},${entry.placement.y}`
+    ).join("|");
+    const cached = touchLru(BODY_UNION_MASK_CACHE, cacheKey, BODY_UNION_MASK_CACHE_LIMIT);
+    if (cached) return cached;
+
+    const minX = Math.min(...entries.map(entry => entry.placement.x));
+    const minY = Math.min(...entries.map(entry => entry.placement.y));
+    const maxX = Math.max(...entries.map(entry => entry.placement.x + entry.width));
+    const maxY = Math.max(...entries.map(entry => entry.placement.y + entry.height));
+    const width = Math.max(1, Math.round(maxX - minX));
+    const height = Math.max(1, Math.round(maxY - minY));
+    if (isMaskTooLarge(width, height)) {
+        return { state: "too_large", url: sourceKey, sourceUrl: sourceKey, sourceUrls, width, height };
+    }
+
+    let canvas = null;
+    let outX = minX;
+    let outY = minY;
+    let outWidth = width;
+    let outHeight = height;
+    if (typeof document !== "undefined") {
+        canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return { state: "failed", url: sourceKey, sourceUrl: sourceKey, sourceUrls, width, height };
+        ctx.clearRect(0, 0, width, height);
+        for (const entry of entries) {
+            const partCanvas = getBodyPartMaskCanvas(entry.url, entry.image, entry.part);
+            ctx.drawImage(partCanvas, entry.placement.x - minX, entry.placement.y - minY);
+        }
+        const bounds = readAlphaBounds(canvas);
+        if (bounds) {
+            canvas = cropAlphaCanvas(canvas, bounds);
+            outX += bounds.x;
+            outY += bounds.y;
+            outWidth = bounds.width;
+            outHeight = bounds.height;
+        }
+    }
+
+    const result = {
+        state: "ready",
+        url: sourceKey,
+        sourceUrl: sourceKey,
+        sourceUrls,
+        image: canvas ?? entries[0]?.image ?? null,
+        width: outWidth,
+        height: outHeight,
+        placement: { x: outX, y: outY }
+    };
+    if (typeof document !== "undefined") {
+        BODY_UNION_MASK_CACHE.set(cacheKey, result);
+        while (BODY_UNION_MASK_CACHE.size > BODY_UNION_MASK_CACHE_LIMIT) {
+            BODY_UNION_MASK_CACHE.delete(BODY_UNION_MASK_CACHE.keys().next().value);
+        }
+    }
+    return result;
 }
 
 /**
@@ -348,13 +519,18 @@ export function getMaskImage(params, onReady, character) {
         return { plan, state: "ready", image: null, width: size.width, height: size.height };
     }
     if (plan.source === "body") {
-        const source = loadBodyShapeSource(character, plan.shape, onReady);
+        const source = loadBodyPartsMask(character, plan, onReady);
         if (source.state !== "ready") {
-            return { plan, state: source.state, url: source.url, sourceUrl: source.url, width: source.width, height: source.height };
+            return {
+                plan, state: source.state, url: source.url || "", sourceUrl: source.sourceUrl || source.url || "",
+                sourceUrls: source.sourceUrls || [], width: source.width, height: source.height
+            };
         }
-        const image = getBodyShapeMaskCanvas(source.url, source.image, plan.shape);
-        const placement = resolveBodyGroupPlacement(character, plan.shape);
-        return { plan, state: "ready", url: source.url, sourceUrl: source.url, image, width: source.width, height: source.height, placement };
+        return {
+            plan, state: "ready", url: source.sourceUrl, sourceUrl: source.sourceUrl,
+            sourceUrls: source.sourceUrls, image: source.image, width: source.width,
+            height: source.height, placement: source.placement
+        };
     }
     if (!plan.allowed) return { plan, state: "untrusted" };
     const url = plan.url;

@@ -65,6 +65,7 @@ export function handleAddDomainConfirmClick(item, data) {
         if (returnToMask) {
             state.returnToMaskAfterTrust = false;
             state.maskEditing = true;
+            state.maskPartSelecting = false;
         }
         // 刷新预览
         const C = CharacterGetCurrent();
@@ -78,6 +79,7 @@ export function handleAddDomainConfirmClick(item, data) {
         if (returnToMask) {
             state.returnToMaskAfterTrust = false;
             state.maskEditing = true;
+            state.maskPartSelecting = false;
         }
         return;
     }
@@ -390,6 +392,7 @@ export function returnToListFromSubview() {
     state.currentEditTexture = -1;
     state.tempTextureData = null;
     state.maskEditing = false;
+    state.maskPartSelecting = false;
     state.returnToMaskAfterTrust = false;
     state.originalEditTexture = null;
     state.originalOverridePriority = undefined;

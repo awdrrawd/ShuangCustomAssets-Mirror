@@ -2,7 +2,7 @@ import { DEFAULT_TEXTURE } from "./constants.js";
 import {
     MAX_ACTION_SETTINGS, isKnownActionKey, isPreservableActionKey, parseActionKey
 } from "./actionKeys.js";
-import { normalizeMaskPoints, normalizeMaskShape } from "../lib/textureMask.mjs";
+import { normalizeMaskParts, normalizeMaskPoints, normalizeMaskShape } from "../lib/textureMask.mjs";
 
 const NUMBER_FIELDS = {
     OffsetX: [-10000, 10000], OffsetY: [-10000, 10000],
@@ -26,14 +26,16 @@ export const isRecord = value => value !== null && typeof value === "object" && 
 
 /** Only known render fields may cross the import/server boundary. Missing action fields inherit. */
 export function sanitizeRenderParams(raw, partial = false) {
-    if (!isRecord(raw)) return partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {}, MaskPoints: [] };
-    const result = partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {}, MaskPoints: [] };
+    if (!isRecord(raw)) return partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {}, MaskParts: [], MaskPoints: [] };
+    const result = partial ? {} : { ...DEFAULT_TEXTURE, ActionSettings: {}, MaskParts: [], MaskPoints: [] };
     if (typeof raw.TextureURL === "string") result.TextureURL = raw.TextureURL.trim().slice(0, 1000);
     if (typeof raw.MaskURL === "string") result.MaskURL = raw.MaskURL.trim().slice(0, 1000);
     if (raw.MaskMode === "keep" || raw.MaskMode === "cut") result.MaskMode = raw.MaskMode;
     else if (!partial) result.MaskMode = "keep";
     if (raw.MaskShape !== undefined) result.MaskShape = normalizeMaskShape(raw.MaskShape);
     else if (!partial) result.MaskShape = "";
+    if (raw.MaskParts !== undefined) result.MaskParts = normalizeMaskParts(raw.MaskParts);
+    else if (!partial) result.MaskParts = [];
     if (raw.MaskPoints !== undefined) result.MaskPoints = normalizeMaskPoints(raw.MaskPoints);
     else if (!partial) result.MaskPoints = [];
     const numericFields = partial ? { ...NUMBER_FIELDS, ...ACTION_NUMBER_FIELDS } : NUMBER_FIELDS;

@@ -59,7 +59,7 @@ import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js"
 import { getLiveTextureItem } from "./textureFocus.js";
 import { drawMaskEditPage, handleMaskEditClick, isMaskConfigured } from "./maskPanel.js";
 import { ensureMaskIndependent } from "./maskTransform.js";
-import { normalizeMaskPoints, normalizeMaskShape, normalizeMaskShapeSize } from "../lib/textureMask.mjs";
+import { normalizeMaskParts, normalizeMaskPoints, normalizeMaskShape, normalizeMaskShapeSize } from "../lib/textureMask.mjs";
 
 /**
  * 获取当前编辑目标对象（全局配置或姿势独立配置）
@@ -112,6 +112,7 @@ function inheritGlobalFields(enabled = false) {
         MaskURL: g?.MaskURL || "",
         MaskMode: g?.MaskMode === "cut" ? "cut" : "keep",
         MaskShape: normalizeMaskShape(g?.MaskShape),
+        MaskParts: normalizeMaskParts(g?.MaskParts),
         MaskPoints: normalizeMaskPoints(g?.MaskPoints).map(point => [point[0], point[1]]),
         MaskShapeWidth: Number.isFinite(Number(g?.MaskShapeWidth)) ? Number(g.MaskShapeWidth) : 0,
         MaskShapeHeight: Number.isFinite(Number(g?.MaskShapeHeight)) ? Number(g.MaskShapeHeight) : 0,
@@ -231,6 +232,7 @@ export function handlePoseBarClick() {
     if (MouseIn(POSE_SWITCH_X, POSE_BUTTON_Y,
             POSE_SWITCH_W, POSE_TOGGLE_H)) {
         state.maskEditing = false;
+        state.maskPartSelecting = false;
         openActionSwitchPage();
         return true;
     }
@@ -1199,6 +1201,7 @@ export function positionEditPanelInputs() {
     const showing = state.currentEditTexture >= 0 && state.actionSwitchMode !== "select"
         && state.currentView === "list";
     const maskShowing = showing && state.maskEditing && !state.actionSwitchMode;
+    const maskInputsShowing = maskShowing && !state.maskPartSelecting;
     const editShowing = showing && !maskShowing;
     const maskTarget = maskShowing ? getEditTarget() : null;
     const maskUsesImage = normalizeMaskShape(maskTarget?.MaskShape) === "";
@@ -1246,7 +1249,7 @@ export function positionEditPanelInputs() {
     for (const field of MASK_STEPPER_FIELDS) {
         const input = document.getElementById(field.id);
         if (!input) continue;
-        if (maskShowing) {
+        if (maskInputsShowing) {
             ElementPosition(field.id, STEPPER_INPUT_X + STEPPER_INPUT_W / 2, field.y + STEPPER_INPUT_H / 2,
                 STEPPER_INPUT_W, STEPPER_INPUT_H);
             if (document.activeElement !== input) {
@@ -1744,6 +1747,7 @@ export function createEditInputs(texture) {
     state._fieldsDirty = false;
     resetActionState();
     state.maskEditing = false;
+    state.maskPartSelecting = false;
     state.maskAutoConvertPending = false;
     state.maskTextureGeometry = null;
     state.returnToMaskAfterTrust = false;
@@ -2053,6 +2057,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         resetDragState();
         hideTransformOverlay();
         state.maskEditing = true;
+        state.maskPartSelecting = false;
         state.maskAutoConvertPending = true;
         return;
     }
@@ -2100,6 +2105,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         finalTexture.MaskURL = String(state.tempTextureData?.MaskURL?.trim() || "");
         finalTexture.MaskMode = state.tempTextureData?.MaskMode === "cut" ? "cut" : "keep";
         finalTexture.MaskShape = normalizeMaskShape(state.tempTextureData?.MaskShape);
+        finalTexture.MaskParts = normalizeMaskParts(state.tempTextureData?.MaskParts);
         finalTexture.MaskPoints = normalizeMaskPoints(state.tempTextureData?.MaskPoints);
         if (finalTexture.MaskShape === "custom" && finalTexture.MaskPoints.length >= 3) {
             const customSize = normalizeMaskShapeSize(
