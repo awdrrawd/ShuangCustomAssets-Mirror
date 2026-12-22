@@ -338,7 +338,6 @@ function toggleShapeSource(target, source, sources) {
             ensureMaskSourceTransformEntry(target, source, defaultMaskSourceTransform());
         }
         state.maskEditSource = source;
-        state.maskPartSelecting = true;
     }
 }
 

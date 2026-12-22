@@ -1190,17 +1190,22 @@ test('mask shape tabs toggle additive sources, cascade body parts and clear all 
     assert.equal(target.MaskSourceTransforms.custom.MaskOffsetY, 125);
     assert.equal(target.MaskSourceTransforms.image.MaskOffsetY, 0);
 
-    // 再开启身体部位并进入多选页，仍保留图片与自定义
+    // 再开启身体部位：只启用来源并显示「选择部位」按钮，不自动跳到多选页
     api.shared.state._fieldsDirty = false;
     clickShape(2);
     assert.deepEqual(plainJson(target.MaskSources), ['image', 'custom', 'body']);
     assert.deepEqual(Object.keys(target.MaskSourceTransforms).sort(), ['body', 'custom', 'image']);
     assert.equal(target.MaskSourceTransforms.body.MaskScaleX, 100);
-    assert.equal(api.shared.state.maskPartSelecting, true);
+    assert.equal(api.shared.state.maskPartSelecting, false);
     assert.equal(api.shared.state.maskEditSource, 'body');
     assert.equal(target.MaskShape, 'bodyUpper');
     assert.deepEqual(plainJson(target.MaskParts), ['bodyUpper']);
     assert.equal(api.shared.state._fieldsDirty, true);
+
+    // 通过「选择部位」按钮进入多选页
+    hit = { x: api.constants.MASK_PARTS_BTN_X, y: api.constants.MASK_PARTS_BTN_Y };
+    assert.equal(api.maskPanel.handleMaskEditClick(null, 0, target), true);
+    assert.equal(api.shared.state.maskPartSelecting, true);
 
     // 选择立即生效，没有确认按钮
     clickPart('head');
