@@ -17,9 +17,10 @@ import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
 import { getAnimatedImage, resolveAnimatedFrame } from "@lib/gifPlayer.js";
 import {
     resolveMaskPlan as buildMaskPlan, isMaskTooLarge, mergeMaskStatus,
-    normalizeMaskShapeSize, normalizeMaskParts, findBodyGroupAssetUrl, computeBodyLowerPartBands,
-    computeBodyLowerSideSplit, resolveBodyLowerPart,
-    getBodyPartGroupName, getBodyGroupFallbackPlacement, MASK_SHAPE_THIGH, MASK_SHAPE_CALF, MASK_PART_FEET
+    normalizeMaskShapeSize, normalizeMaskParts, normalizeMaskSources, resolveMaskSources,
+    findBodyGroupAssetUrl, computeBodyLowerPartBands, computeBodyLowerSideSplit,
+    resolveBodyLowerPart, getBodyPartGroupName, getBodyGroupFallbackPlacement,
+    MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM, MASK_SOURCE_BODY
 } from "@lib/textureMask.mjs";
 import { isUrlAllowed, getAnimatedImageEnabled, isCharacterTextureLoadAllowed } from "./settings.js";
 
@@ -212,7 +213,14 @@ export function renderParamsEqual(a, b) {
     ];
     return fields.every(field => a?.[field] === b?.[field])
         && maskPointsEqual(a?.MaskPoints, b?.MaskPoints)
-        && maskPartsEqual(a?.MaskParts, b?.MaskParts);
+        && maskPartsEqual(a?.MaskParts, b?.MaskParts)
+        && (Array.isArray(a?.MaskSources) || Array.isArray(b?.MaskSources)
+            ? (() => {
+                const left = Array.isArray(a?.MaskSources) ? normalizeMaskSources(a.MaskSources) : resolveMaskSources(a);
+                const right = Array.isArray(b?.MaskSources) ? normalizeMaskSources(b.MaskSources) : resolveMaskSources(b);
+                return left.length === right.length && left.every((value, index) => value === right[index]);
+            })()
+            : true);
 }
 
 /**
@@ -239,6 +247,35 @@ export function resolveTextureImageUrl(url) {
 export function resolveMaskPlan(params) {
     return buildMaskPlan(params, { resolveUrl: resolveTextureImageUrl, isAllowed: isUrlAllowed });
 }
+
+/** 单个图片蒙版来源的加载状态；返回统一来源结果（含 kind）。 */
+function loadImageMaskSource(source, onReady) {
+    if (!source) return { kind: MASK_SOURCE_IMAGE, state: "unavailable" };
+    if (!source.allowed) return { kind: MASK_SOURCE_IMAGE, state: "untrusted", url: "", sourceUrl: "" };
+    const url = source.url;
+    // 先嗅探/解码动图：多帧蒙版固定取第 0 帧；静态图会种下字节给 getCorsImage 复用
+    const animation = getAnimatedImage(url, onReady, true);
+    if (!animation.loaded) return { kind: MASK_SOURCE_IMAGE, state: "loading", url, sourceUrl: url };
+    if (animation.error) return { kind: MASK_SOURCE_IMAGE, state: "failed", url, sourceUrl: url };
+    if (!animation.failed) {
+        const frame = animation.isAnimated ? resolveAnimatedFrame(animation, 0) : null;
+        const image = frame ? frame.canvas : animation.frames[0]?.canvas;
+        if (!image) return { kind: MASK_SOURCE_IMAGE, state: frame?.pending ? "loading" : "failed", url, sourceUrl: url };
+        const width = animation.width || image.width;
+        const height = animation.height || image.height;
+        if (isMaskTooLarge(width, height)) return { kind: MASK_SOURCE_IMAGE, state: "too_large", url, sourceUrl: url, width, height };
+        return { kind: MASK_SOURCE_IMAGE, state: "ready", url, sourceUrl: url, image, width, height, animated: animation.isAnimated };
+    }
+    const entry = getCorsImage(url, onReady, true);
+    if (entry.failed) return { kind: MASK_SOURCE_IMAGE, state: "failed", url, sourceUrl: url };
+    if (!entry.loaded || !entry.img.complete || !entry.img.naturalWidth) return { kind: MASK_SOURCE_IMAGE, state: "loading", url, sourceUrl: url };
+    const width = entry.img.naturalWidth;
+    const height = entry.img.naturalHeight;
+    if (isMaskTooLarge(width, height)) return { kind: MASK_SOURCE_IMAGE, state: "too_large", url, sourceUrl: url, width, height };
+    return { kind: MASK_SOURCE_IMAGE, state: "ready", url, sourceUrl: url, image: entry.img, width, height, animated: false };
+}
+
+const MASK_SOURCE_ERROR_PRIORITY = ["failed", "too_large", "untrusted", "unavailable"];
 
 /** 身体部位蒙版缓存：单部位裁剪结果与多部位叠加结果都按角色当前姿势/体型源图缓存。 */
 const BODY_SHAPE_MASK_CACHE = new Map();
@@ -398,8 +435,8 @@ function getBodyPartMaskCanvas(sourceUrl, image, part) {
  * 每个部位读取当前角色实际绘制的 AssetGroup 原图，按游戏坐标绘制到同一角色画布范围的
  * 临时 canvas 上（source-over 叠加透明轮廓），因此多个部位自然对齐且交集/并集不会靠硬编码。
  */
-function loadBodyPartsMask(character, plan, onReady) {
-    const parts = Array.isArray(plan?.parts) ? plan.parts : [];
+function loadBodyPartsMask(character, partsInput, onReady) {
+    const parts = Array.isArray(partsInput) ? partsInput : [];
     if (!parts.length) return { state: "unavailable" };
     const groups = [];
     const partGroups = new Map();
@@ -526,50 +563,63 @@ function loadBodyPartsMask(character, plan, onReady) {
  */
 export function getMaskImage(params, onReady, character) {
     const plan = resolveMaskPlan(params);
-    if (!plan.configured) return { plan, state: "none", invalid: plan.invalid };
-    if (plan.source === "custom") {
-        const points = Array.isArray(params?.MaskPoints) ? params.MaskPoints : [];
-        const size = normalizeMaskShapeSize(params?.MaskShapeWidth, params?.MaskShapeHeight, points);
-        return { plan, state: "ready", image: null, width: size.width, height: size.height };
-    }
-    if (plan.source === "body") {
-        const source = loadBodyPartsMask(character, plan, onReady);
-        if (source.state !== "ready") {
-            return {
-                plan, state: source.state, url: source.url || "", sourceUrl: source.sourceUrl || source.url || "",
-                sourceUrls: source.sourceUrls || [], width: source.width, height: source.height
-            };
+    if (!plan.configured) return { plan, state: "none", invalid: plan.invalid, sources: [] };
+
+    const results = [];
+    for (const source of plan.sources) {
+        if (source.kind === MASK_SOURCE_CUSTOM) {
+            results.push({
+                kind: MASK_SOURCE_CUSTOM, state: "ready", image: null,
+                points: source.points, width: source.width, height: source.height,
+                url: "", sourceUrl: "", sourceUrls: []
+            });
+        } else if (source.kind === MASK_SOURCE_BODY) {
+            const body = loadBodyPartsMask(character, source.parts, onReady);
+            results.push({
+                kind: MASK_SOURCE_BODY, ...body,
+                url: body.url || "", sourceUrl: body.sourceUrl || body.url || "",
+                sourceUrls: body.sourceUrls || []
+            });
+        } else {
+            results.push(loadImageMaskSource(source, onReady));
         }
+    }
+    if (!results.length) return { plan, state: "none", invalid: plan.invalid, sources: [] };
+
+    const sourceUrls = [];
+    for (const result of results) {
+        for (const url of Array.isArray(result.sourceUrls) ? result.sourceUrls : [result.url]) {
+            if (url && !sourceUrls.includes(url)) sourceUrls.push(url);
+        }
+    }
+
+    const failedState = MASK_SOURCE_ERROR_PRIORITY.find(state => results.some(result => result.state === state));
+    const aggregateState = failedState || (results.some(result => result.state === "loading") ? "loading" : "ready");
+    const primary = results[0];
+    const base = {
+        plan,
+        state: aggregateState,
+        sources: results,
+        sourceUrls,
+        sourceUrl: primary.sourceUrl || primary.url || sourceUrls[0] || "",
+        url: primary.url || "",
+        image: primary.image ?? null,
+        width: primary.width,
+        height: primary.height,
+        placement: primary.placement,
+        animated: primary.animated === true
+    };
+    if (aggregateState !== "ready") {
+        const failed = results.find(result => result.state === aggregateState) || primary;
         return {
-            plan, state: "ready", url: source.sourceUrl, sourceUrl: source.sourceUrl,
-            sourceUrls: source.sourceUrls, image: source.image, width: source.width,
-            height: source.height, placement: source.placement
+            ...base,
+            url: failed.url || base.url,
+            sourceUrl: failed.sourceUrl || failed.url || "",
+            width: failed.width,
+            height: failed.height
         };
     }
-    if (!plan.allowed) return { plan, state: "untrusted" };
-    const url = plan.url;
-
-    // 先嗅探/解码动图：多帧蒙版固定取第 0 帧；静态图会种下字节给 getCorsImage 复用
-    const animation = getAnimatedImage(url, onReady, true);
-    if (!animation.loaded) return { plan, state: "loading", url };
-    if (animation.error) return { plan, state: "failed", url };
-    if (!animation.failed) {
-        const frame = animation.isAnimated ? resolveAnimatedFrame(animation, 0) : null;
-        const image = frame ? frame.canvas : animation.frames[0]?.canvas;
-        if (!image) return { plan, state: frame?.pending ? "loading" : "failed", url };
-        const width = animation.width || image.width;
-        const height = animation.height || image.height;
-        if (isMaskTooLarge(width, height)) return { plan, state: "too_large", url, width, height };
-        return { plan, state: "ready", url, sourceUrl: url, image, width, height, animated: animation.isAnimated };
-    }
-
-    const entry = getCorsImage(url, onReady, true);
-    if (entry.failed) return { plan, state: "failed", url };
-    if (!entry.loaded || !entry.img.complete || !entry.img.naturalWidth) return { plan, state: "loading", url };
-    const width = entry.img.naturalWidth;
-    const height = entry.img.naturalHeight;
-    if (isMaskTooLarge(width, height)) return { plan, state: "too_large", url, width, height };
-    return { plan, state: "ready", url, sourceUrl: url, image: entry.img, width, height, animated: false };
+    return base;
 }
 
 /** 当前玩家屏蔽名单（贴图显示与列表预览共用同一份） */

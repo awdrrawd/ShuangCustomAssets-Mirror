@@ -1,6 +1,8 @@
 import { drawCapturedTexture, captureTextureGeometry, clearTextureGeometry } from "./freeTransform.js";
 import { captureMaskGeometry, withMaskDrawCapture } from "./maskTransform.js";
-import { computeMaskLayout, MASK_SHAPE_CUSTOM, normalizeMaskPoints } from "@lib/textureMask.mjs";
+import {
+    computeMaskComposite, normalizeMaskPoints, MASK_SOURCE_CUSTOM,
+} from "@lib/textureMask.mjs";
 /**
  * 自定义贴图道具 - AfterDraw 渲染逻辑
  * 提取自 extended.AfterDraw hook，每图层渲染自定义贴图
@@ -179,37 +181,43 @@ export function renderTexture(data, originalFunction, drawData) {
     }
 }
 
-function buildMaskCacheKey(params, maskInfo, layout) {
-    const source = maskInfo.sourceUrl || maskInfo.url || "";
-    const epochSources = Array.isArray(maskInfo.sourceUrls) && maskInfo.sourceUrls.length
+function buildMaskCacheKey(params, maskInfo, composite) {
+    const sourceUrls = Array.isArray(maskInfo.sourceUrls) && maskInfo.sourceUrls.length
         ? maskInfo.sourceUrls
-        : [source];
-    const epoch = epochSources.map(url => getTextureRenderEpoch(url)).join(",");
+        : [maskInfo.sourceUrl || maskInfo.url || ""];
+    const epoch = sourceUrls.map(url => getTextureRenderEpoch(url)).join(",");
     const mode = maskInfo.plan.mode;
-    const points = maskInfo.plan.shape === MASK_SHAPE_CUSTOM
+    const sources = Array.isArray(maskInfo.sources) ? maskInfo.sources : [];
+    const points = sources.some(source => source.kind === MASK_SOURCE_CUSTOM)
         ? JSON.stringify(normalizeMaskPoints(params?.MaskPoints))
         : "";
-    const bodyParts = Array.isArray(maskInfo.plan.parts) ? maskInfo.plan.parts.join("+") : "";
+    const bodyParts = (sources.find(source => source.kind === "body")?.parts || []).join("+");
+    const layout = composite?.layout;
+    const unionKey = composite?.union
+        ? [composite.union.x, composite.union.y, composite.union.width, composite.union.height].join("_")
+        : "";
+    const itemKey = (composite?.items || []).map(item =>
+        `${item.source?.kind || ""}:${item.x},${item.y},${item.width}x${item.height}`
+    ).join("|");
     const layoutKey = [
-        layout?.independent ? 1 : 0, layout?.width, layout?.height,
-        layout?.centerX, layout?.centerY, layout?.rotation,
+        composite?.follow ? 1 : 0, unionKey, layout?.independent ? 1 : 0,
+        layout?.width, layout?.height, layout?.centerX, layout?.centerY, layout?.rotation,
         layout?.mirrorH ? 1 : 0, layout?.mirrorV ? 1 : 0,
         params?.OffsetX, params?.OffsetY, params?.MirrorH ? 1 : 0, params?.MirrorV ? 1 : 0,
     ].join("_");
-    return `${epoch}_${source}_${mode}_${maskInfo.plan.shape || "image"}_${bodyParts}_${maskInfo.width}x${maskInfo.height}_${layoutKey}_${points}`;
+    return `${epoch}_${sourceUrls.join(",")}_${mode}_${sources.map(source => source.kind).join("+")}_${bodyParts}_${layoutKey}_${itemKey}_${points}`;
 }
 
-function drawCustomMaskPath(ctx2d, params, maskInfo, layout) {
-    const points = normalizeMaskPoints(params?.MaskPoints);
-    if (points.length < 3) return;
-    const sourceW = Math.max(1, Number(maskInfo.width) || Number(layout.sourceWidth) || 1);
-    const sourceH = Math.max(1, Number(maskInfo.height) || Number(layout.sourceHeight) || 1);
+function drawCustomMaskPolygon(ctx2d, points, x, y, width, height, sourceWidth, sourceHeight) {
+    if (!Array.isArray(points) || points.length < 3) return;
+    const sw = Math.max(1, sourceWidth);
+    const sh = Math.max(1, sourceHeight);
     ctx2d.beginPath();
     for (let i = 0; i < points.length; i++) {
-        const x = (points[i][0] / sourceW - 0.5) * layout.width;
-        const y = (points[i][1] / sourceH - 0.5) * layout.height;
-        if (i === 0) ctx2d.moveTo(x, y);
-        else ctx2d.lineTo(x, y);
+        const px = x + (points[i][0] / sw) * width;
+        const py = y + (points[i][1] / sh) * height;
+        if (i === 0) ctx2d.moveTo(px, py);
+        else ctx2d.lineTo(px, py);
     }
     ctx2d.closePath();
     ctx2d.fillStyle = "#ffffff";
@@ -217,30 +225,74 @@ function drawCustomMaskPath(ctx2d, params, maskInfo, layout) {
 }
 
 /**
- * 在当前 tempCanvas 上叠加蒙版。
- * 跟随贴图（旧行为）直接在贴图变换内把蒙版拉伸到贴图矩形；
- * 独立模式脱离贴图变换，用蒙版自己的布局映射到 tempCanvas 像素空间（只影响蒙版，不移动贴图）。
+ * 把统一包围盒里的所有来源画进当前上下文：每个来源按自己在包围盒内的偏移放置，
+ * 整体由统一 layout 的偏移/缩放/旋转/镜射一起变换。
  */
-function drawMaskComposite(ctx2d, params, maskInfo, layout, geometry, bboxWidth, bboxHeight) {
-    if (!layout || layout.width <= 0 || layout.height <= 0) return;
-    if (!layout.independent) {
-        if (maskInfo.image) ctx2d.drawImage(maskInfo.image, -layout.width / 2, -layout.height / 2, layout.width, layout.height);
-        return;
-    }
+function drawIndependentMaskSources(ctx2d, params, maskInfo, composite, geometry, bboxWidth, bboxHeight) {
+    const { layout, union, items = [] } = composite;
+    if (!layout || !union || !(layout.width > 0 && layout.height > 0)) return;
     const textureLeft = geometry.centerX - bboxWidth / 2;
     const textureTop = geometry.centerY - bboxHeight / 2;
-    const centerX = layout.centerX - textureLeft;
-    const centerY = layout.centerY - textureTop;
-    ctx2d.setTransform(1, 0, 0, 1, 0, 0);
+    const unionWidth = Math.max(1, union.width);
+    const unionHeight = Math.max(1, union.height);
     ctx2d.save();
-    ctx2d.translate(centerX, centerY);
+    ctx2d.setTransform(1, 0, 0, 1, 0, 0);
+    ctx2d.translate(layout.centerX - textureLeft, layout.centerY - textureTop);
     ctx2d.rotate((layout.rotation || 0) * Math.PI / 180);
     ctx2d.scale(layout.mirrorH ? -1 : 1, layout.mirrorV ? -1 : 1);
-    if (maskInfo.plan.shape === MASK_SHAPE_CUSTOM) {
-        drawCustomMaskPath(ctx2d, params, maskInfo, layout);
-    } else if (maskInfo.image) {
-        ctx2d.drawImage(maskInfo.image, -layout.width / 2, -layout.height / 2, layout.width, layout.height);
+    for (const item of items) {
+        const source = item.source || {};
+        const x = -layout.width / 2 + (item.x / unionWidth) * layout.width;
+        const y = -layout.height / 2 + (item.y / unionHeight) * layout.height;
+        const width = (item.width / unionWidth) * layout.width;
+        const height = (item.height / unionHeight) * layout.height;
+        if (source.kind === MASK_SOURCE_CUSTOM) {
+            const points = Array.isArray(source.points) ? source.points : normalizeMaskPoints(params?.MaskPoints);
+            drawCustomMaskPolygon(ctx2d, points, x, y, width, height, item.width, item.height);
+        } else if (source.image) {
+            ctx2d.drawImage(source.image, x, y, width, height);
+        }
     }
+    ctx2d.restore();
+}
+
+function buildUnionMaskCanvas(params, maskInfo, composite, geometry, bboxWidth, bboxHeight) {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, bboxWidth);
+    canvas.height = Math.max(1, bboxHeight);
+    const maskCtx = canvas.getContext("2d");
+    if (!maskCtx) return null;
+    maskCtx.clearRect(0, 0, canvas.width, canvas.height);
+    drawIndependentMaskSources(maskCtx, params, maskInfo, composite, geometry, bboxWidth, bboxHeight);
+    return canvas;
+}
+
+/**
+ * 在当前 tempCanvas 上叠加蒙版。
+ * 跟随贴图（仅单图片来源）在贴图变换内把蒙版拉伸到贴图矩形；
+ * 其余情况按统一包围盒把多个来源先并入同一张蒙版画布，再一次性 keep/cut 合成。
+ */
+function drawMaskComposite(ctx2d, params, maskInfo, composite, geometry, bboxWidth, bboxHeight) {
+    const layout = composite?.layout;
+    if (!layout || layout.width <= 0 || layout.height <= 0) return;
+    const items = composite.items || [];
+    if (composite.follow) {
+        const source = items[0]?.source;
+        if (source?.image) {
+            ctx2d.drawImage(source.image, -layout.width / 2, -layout.height / 2, layout.width, layout.height);
+        }
+        return;
+    }
+    if (items.length <= 1) {
+        drawIndependentMaskSources(ctx2d, params, maskInfo, composite, geometry, bboxWidth, bboxHeight);
+        return;
+    }
+    const maskCanvas = buildUnionMaskCanvas(params, maskInfo, composite, geometry, bboxWidth, bboxHeight);
+    if (!maskCanvas) return;
+    ctx2d.save();
+    ctx2d.setTransform(1, 0, 0, 1, 0, 0);
+    ctx2d.drawImage(maskCanvas, 0, 0);
     ctx2d.restore();
 }
 
@@ -423,8 +475,10 @@ function renderTextureVariant(ctx) {
     // 把目前该显示的 GIF 帧索引也纳入缓存 key：帧没换就不会跟 rotation/opacity 等其他参数一样触发重绘，
     // 帧真正换了（由该 GIF 自己的每帧延迟决定，而不是固定的轮询间隔）才会重绘一次，
     // 不会有「每隔固定时间就强制刷新」的持续开销
-    const maskLayout = maskInfo ? computeMaskLayout(params, geometry, maskInfo.width, maskInfo.height, maskInfo.placement || null) : null;
-    const maskKey = maskInfo ? buildMaskCacheKey(params, maskInfo, maskLayout) : "";
+    const maskComposite = maskInfo && geometry
+        ? computeMaskComposite(params, geometry, maskInfo.sources || [])
+        : null;
+    const maskKey = maskInfo && maskComposite ? buildMaskCacheKey(params, maskInfo, maskComposite) : "";
     const currentParams = `${getTextureRenderEpoch(imageUrl)}_${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}_${cutoutToken}_${maskKey}`;
 
     let tempCanvas = data.PersistentData?.[layerCanvasKey];
@@ -466,10 +520,10 @@ function renderTextureVariant(ctx) {
         // 镜射：以图片中心为轴翻转，翻转后用负偏移绘制，等价于 translate(-width/2,-height/2) 再 drawImage(0,0,...)
         ctx2d.scale(mirrorH ? -1 : 1, mirrorV ? -1 : 1);
         ctx2d.drawImage(img, -width / 2, -height / 2, width, height);
-        if (maskInfo) {
+        if (maskInfo && maskComposite?.layout) {
             ctx2d.globalAlpha = 1;
             ctx2d.globalCompositeOperation = maskInfo.plan.composite;
-            drawMaskComposite(ctx2d, params, maskInfo, maskLayout, geometry, bboxWidth, bboxHeight);
+            drawMaskComposite(ctx2d, params, maskInfo, maskComposite, geometry, bboxWidth, bboxHeight);
         }
         ctx2d.restore();
         data.PersistentData[layerParamsKey] = currentParams;

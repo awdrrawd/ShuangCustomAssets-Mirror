@@ -54,6 +54,7 @@ const RENDER_FIELDS = [
     ["removeBackground", "RemoveBackground"],
     ["maskUrl", "MaskURL"],
     ["maskMode", "MaskMode"],
+    ["maskSources", "MaskSources"],
     ["maskShape", "MaskShape"],
     ["maskParts", "MaskParts"],
     ["maskPoints", "MaskPoints"],
@@ -73,7 +74,7 @@ const RENDER_FIELDS = [
 const POSE_FIELDS = [
     "url", "offsetX", "offsetY", "scaleX", "scaleY", "scaleLocked", "rotation", "opacity",
     "visible", "mirrorH", "mirrorV", "removeBackground", "maskUrl", "maskMode",
-    "maskShape", "maskParts", "maskPoints", "maskShapeWidth", "maskShapeHeight", "maskFollowTexture",
+    "maskSources", "maskShape", "maskParts", "maskPoints", "maskShapeWidth", "maskShapeHeight", "maskFollowTexture",
     "maskOffsetX", "maskOffsetY", "maskScaleX", "maskScaleY", "maskScaleLocked",
     "maskRotation", "maskMirrorH", "maskMirrorV"
 ];
@@ -113,6 +114,7 @@ const state = {
         actionSettings: {},
         maskUrl: "",
         maskMode: "keep",
+        maskSources: ["image"],
         maskShape: "",
         maskParts: [],
         maskPoints: [],
@@ -2100,6 +2102,7 @@ function currentTextureObject(includePoses) {
         RemoveBackground: state.sca.removeBackground,
         MaskURL: state.sca.maskUrl,
         MaskMode: state.sca.maskMode,
+        MaskSources: clonePlain(state.sca.maskSources || []),
         MaskShape: state.sca.maskShape,
         MaskParts: clonePlain(state.sca.maskParts || []),
         MaskPoints: clonePlain(state.sca.maskPoints || []),
@@ -2261,6 +2264,7 @@ function loadImportedTexture(index, { stash = true } = {}) {
     state.sca.removeBackground = texture.RemoveBackground === true;
     state.sca.maskUrl = texture.MaskURL || "";
     state.sca.maskMode = texture.MaskMode === "cut" ? "cut" : "keep";
+    state.sca.maskSources = clonePlain(texture.MaskSources || []);
     state.sca.maskShape = texture.MaskShape || "";
     state.sca.maskParts = clonePlain(texture.MaskParts || []);
     state.sca.maskPoints = clonePlain(texture.MaskPoints || []);

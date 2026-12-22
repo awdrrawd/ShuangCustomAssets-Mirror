@@ -793,6 +793,82 @@ test('mask plan supports body presets and custom shapes, and layout maps indepen
     assert.equal(api.mask.findBodyShapeAssetUrl(fullPose, 'feet'), '');
 });
 
+test('additive mask sources compose into one union and cascade body parts', () => {
+    const { api } = session();
+    const points = [[0, 0], [250, 0], [250, 300], [0, 300]];
+    const value = api.validation.sanitizeTexture({
+        MaskSources: ['body', 'image', 'custom'],
+        MaskURL: ' https://example.com/mask.png ',
+        MaskMode: 'cut',
+        MaskParts: ['feetLeft', 'feet', 'head'],
+        MaskPoints: points,
+        MaskShapeWidth: 250,
+        MaskShapeHeight: 300,
+        ActionSettings: {
+            Hogtied: {
+                enabled: true, MaskSources: ['custom', 'body'],
+                MaskParts: ['thighLeft', 'thighRight']
+            }
+        }
+    });
+    assert.deepEqual(plainJson(value.MaskSources), ['image', 'custom', 'body']);
+    assert.deepEqual(plainJson(value.MaskParts), ['head', 'feet', 'feetLeft']);
+    assert.equal(value.MaskShape, 'bodyParts');
+    assert.deepEqual(plainJson(value.ActionSettings.Hogtied.MaskSources), ['custom', 'body']);
+    assert.deepEqual(plainJson(value.ActionSettings.Hogtied.MaskParts), ['thighLeft', 'thighRight']);
+
+    const plan = api.mask.resolveMaskPlan(value, {
+        resolveUrl: url => 'resolved:' + url,
+        isAllowed: () => true
+    });
+    assert.equal(plan.configured, true);
+    assert.deepEqual(plainJson(plan.sources.map(source => source.kind)), ['image', 'custom', 'body']);
+    assert.equal(plan.url, 'resolved:https://example.com/mask.png');
+    assert.equal(plan.composite, 'destination-out');
+
+    assert.deepEqual(plainJson(api.mask.toggleMaskPartSelection([], 'feet')),
+        ['feet', 'feetLeft', 'feetRight']);
+    assert.deepEqual(plainJson(api.mask.toggleMaskPartSelection([], 'thighLeft')), ['thighLeft']);
+    const withThigh = api.mask.toggleMaskPartSelection(['thighLeft'], 'thighRight');
+    assert.deepEqual(plainJson(withThigh), ['thigh', 'thighLeft', 'thighRight']);
+    assert.deepEqual(plainJson(api.mask.toggleMaskPartSelection(withThigh, 'thighLeft')), ['thighRight']);
+    assert.deepEqual(plainJson(api.mask.toggleMaskPartSelection([], 'bodyLower')), [
+        'bodyLower', 'thigh', 'thighLeft', 'thighRight',
+        'calf', 'calfLeft', 'calfRight', 'feet', 'feetLeft', 'feetRight'
+    ]);
+
+    const geometry = {
+        anchorX: 125, anchorY: 925, width: 500, height: 400,
+        centerX: 375, centerY: 1125, rotation: 0
+    };
+    const sources = [
+        { kind: 'image', width: 500, height: 400, image: {} },
+        { kind: 'custom', width: 250, height: 300, points, image: null },
+        { kind: 'body', width: 500, height: 462, placement: { x: 0, y: 700 }, image: {} }
+    ];
+    const composite = api.mask.computeMaskComposite({
+        MaskOffsetX: 10, MaskOffsetY: 20, MaskScaleX: 50, MaskScaleY: 50,
+        MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false
+    }, geometry, sources);
+    assert.equal(composite.follow, false);
+    assert.deepEqual(plainJson(composite.union), { x: 0, y: 700, width: 625, height: 625 });
+    assert.equal(composite.layout.width, 313);
+    assert.equal(composite.layout.height, 313);
+    assert.equal(composite.layout.centerX, 10 + 313 / 2);
+    assert.equal(composite.layout.centerY, 700 + 20 + 313 / 2);
+    assert.deepEqual(plainJson(composite.items.map(item => ({
+        kind: item.source.kind, x: item.x, y: item.y, width: item.width, height: item.height
+    }))), [
+        { kind: 'image', x: 125, y: 225, width: 500, height: 400 },
+        { kind: 'custom', x: 125, y: 225, width: 250, height: 300 },
+        { kind: 'body', x: 0, y: 0, width: 500, height: 462 }
+    ]);
+
+    const follow = api.mask.computeMaskComposite({ MaskFollowTexture: true }, geometry, [sources[0]]);
+    assert.equal(follow.follow, true);
+    assert.equal(follow.layout.independent, false);
+});
+
 test('mask overlay geometry follows the actual GL atlas and layer draw offset', () => {
     const { api, player, context } = session();
     const selected = item();
@@ -1024,7 +1100,7 @@ test('mask contour tracing returns disjoint loops for alpha islands', () => {
     assert.equal(api.maskContour.traceAlphaContours(new Uint8Array(width * height), width, height).length, 0);
 });
 
-test('mask shape tabs choose multi-select body parts, custom polygons and clear all mask state', () => {
+test('mask shape tabs toggle additive sources, cascade body parts and clear all mask state', () => {
     let hit = null;
     const { api } = session({ MouseIn: (x, y) => hit && x === hit.x && y === hit.y });
     const target = { ...api.constants.DEFAULT_TEXTURE, MaskURL: 'https://example.com/mask.png' };
@@ -1035,10 +1111,15 @@ test('mask shape tabs choose multi-select body parts, custom polygons and clear 
         };
         api.maskPanel.handleMaskEditClick(null, 0, target);
     };
-    const clickPart = index => {
-        const cols = api.constants.MASK_PART_GRID_COLS;
-        const col = index % cols;
-        const row = Math.floor(index / cols);
+    const partCells = {
+        head: [0, 0], bodyUpper: [0, 1],
+        armsLeft: [1, 0], handsLeft: [1, 1], armsRight: [1, 2], handsRight: [1, 3],
+        bodyLower: [2, 0], thigh: [2, 1], thighLeft: [2, 2], thighRight: [2, 3],
+        calf: [3, 1], calfLeft: [3, 2], calfRight: [3, 3],
+        feet: [4, 1], feetLeft: [4, 2], feetRight: [4, 3]
+    };
+    const clickPart = key => {
+        const [row, col] = partCells[key];
         hit = {
             x: api.constants.MASK_PART_GRID_X + col * (api.constants.MASK_PART_BTN_W + api.constants.MASK_PART_GRID_GAP_X),
             y: api.constants.MASK_PART_GRID_Y + row * (api.constants.MASK_PART_BTN_H + api.constants.MASK_PART_GRID_GAP_Y)
@@ -1046,58 +1127,80 @@ test('mask shape tabs choose multi-select body parts, custom polygons and clear 
         api.maskPanel.handleMaskEditClick(null, 0, target);
     };
 
-    // 从图片切到身体部位：默认选上半身并进入多选页
-    target.MaskShape = '';
+    // 三个来源可叠加：开启自定义不会关闭图片
+    assert.deepEqual(plainJson(target.MaskSources), ['image']);
+    clickShape(1);
+    assert.deepEqual(plainJson(target.MaskSources), ['image', 'custom']);
+    assert.equal(target.MaskShape, 'custom');
+    assert.equal(target.MaskShapeWidth, 250);
+    assert.equal(target.MaskShapeHeight, 300);
+    assert.deepEqual(plainJson(target.MaskPoints), [[0, 0], [250, 0], [250, 300], [0, 300]]);
+
+    // 再开启身体部位并进入多选页，仍保留图片与自定义
+    api.shared.state._fieldsDirty = false;
     clickShape(2);
+    assert.deepEqual(plainJson(target.MaskSources), ['image', 'custom', 'body']);
     assert.equal(api.shared.state.maskPartSelecting, true);
     assert.equal(target.MaskShape, 'bodyUpper');
     assert.deepEqual(plainJson(target.MaskParts), ['bodyUpper']);
-    assert.equal(target.MaskFollowTexture, false);
-    assert.equal(target.MaskOffsetX, 0);
-    assert.equal(target.MaskScaleX, 100);
+    assert.equal(api.shared.state._fieldsDirty, true);
 
-    // 不同部位（头/躯干/腿/左右拆分/手）全部可任意多选组合，不只是左右手
-    clickPart(0);
-    assert.equal(target.MaskShape, 'bodyParts');
+    // 选择立即生效，没有确认按钮
+    clickPart('head');
     assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper']);
-    clickPart(4);
-    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'thigh']);
-    clickPart(8);
-    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'thigh', 'calfLeft']);
-    clickPart(14);
-    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'thigh', 'handsLeft', 'calfLeft']);
-    clickPart(15);
-    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'thigh', 'handsLeft', 'handsRight', 'calfLeft']);
-    clickPart(14);
-    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'thigh', 'handsRight', 'calfLeft']);
-    assert.equal(target.MaskOffsetY, 0);
+    clickPart('feet');
+    assert.deepEqual(plainJson(target.MaskParts),
+        ['head', 'bodyUpper', 'feet', 'feetLeft', 'feetRight']);
+    clickPart('feetLeft');
+    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'feetRight']);
 
-    hit = { x: api.constants.MASK_PARTS_DONE_X, y: api.constants.MASK_PARTS_DONE_Y };
-    api.maskPanel.handleMaskEditClick(null, 0, target);
+    // 父部位联动全部子部位，取消子部位时同步取消父部位
+    clickPart('bodyLower');
+    assert.deepEqual(plainJson(target.MaskParts), [
+        'head', 'bodyUpper', 'bodyLower', 'thigh', 'thighLeft', 'thighRight',
+        'calf', 'calfLeft', 'calfRight', 'feet', 'feetLeft', 'feetRight'
+    ]);
+    clickPart('thighLeft');
+    assert.ok(!target.MaskParts.includes('thighLeft'));
+    assert.ok(!target.MaskParts.includes('thigh'));
+    assert.ok(target.MaskParts.includes('thighRight'));
+    const beforeConsumedClick = plainJson(target.MaskParts);
+    hit = { x: 1700, y: 704 };
+    assert.equal(api.maskPanel.handleMaskEditClick(null, 0, target), true);
+    assert.equal(api.shared.state.maskPartSelecting, true);
+    assert.deepEqual(plainJson(target.MaskParts), beforeConsumedClick);
+
+    // 再次点当前「身体部位」只返回蒙版主页面，不关闭来源
+    clickShape(2);
     assert.equal(api.shared.state.maskPartSelecting, false);
+    assert.deepEqual(plainJson(target.MaskSources), ['image', 'custom', 'body']);
+    clickShape(2);
+    assert.deepEqual(plainJson(target.MaskSources), ['image', 'custom']);
+    assert.equal(target.MaskShape, 'custom');
+    clickShape(0);
+    assert.deepEqual(plainJson(target.MaskSources), ['custom']);
+
     // 旧数据里的单选形状和普通多选仍按原值兼容
     const legacyCombined = { MaskShape: 'bodyParts', MaskParts: ['bodyUpper', 'handsLeft', 'handsRight'] };
     assert.deepEqual(plainJson(api.mask.resolveMaskParts(legacyCombined)),
         ['bodyUpper', 'handsLeft', 'handsRight']);
-
-    clickShape(1);
-    assert.equal(target.MaskShape, 'custom');
-    assert.equal(target.MaskFollowTexture, false);
-    assert.equal(target.MaskShapeWidth, 250);
-    assert.equal(target.MaskShapeHeight, 300);
-    assert.deepEqual(plainJson(target.MaskPoints), [[0, 0], [250, 0], [250, 300], [0, 300]]);
-    assert.equal(target.MaskOffsetX, 0);
-    assert.equal(target.MaskOffsetY, 125);
+    const legacyTarget = { MaskShape: 'calf', MaskParts: [] };
+    api.maskTransform.applyMaskPartsPreset(legacyTarget, [], { resetTransform: false, activate: false });
+    assert.deepEqual(plainJson(legacyTarget.MaskParts), []);
+    assert.equal(legacyTarget.MaskShape, 'bodyParts');
 
     hit = { x: api.constants.MASK_CLEAR_X, y: api.constants.MASK_CLEAR_Y };
     api.maskPanel.handleMaskEditClick(null, 0, target);
     assert.equal(target.MaskURL, '');
+    assert.deepEqual(plainJson(target.MaskSources), []);
     assert.equal(target.MaskShape, '');
     assert.deepEqual(plainJson(target.MaskParts), []);
     assert.equal(target.MaskPoints.length, 0);
     assert.equal(target.MaskFollowTexture, true);
     assert.equal(target.MaskMode, 'keep');
     assert.equal(api.shared.state.maskPartSelecting, false);
+    clickShape(0);
+    assert.deepEqual(plainJson(target.MaskSources), ['image']);
 });
 
 test('mask subpage switches mode, clears mask and returns to edit panel', () => {
@@ -1182,6 +1285,7 @@ test('confirming a layer saves normalized mask fields', () => {
             ...api.constants.DEFAULT_TEXTURE,
             TextureURL: 'https://example.com/image.png',
             MaskURL: 'https://example.com/mask.png',
+            MaskSources: ['custom'],
             MaskShape: 'custom',
             MaskParts: ['handsRight', 'head', 'handsLeft', 'head', 'bogus'],
             MaskPoints: [[1.4, 2], [100, 2], [100, 200.5]],
@@ -1208,6 +1312,7 @@ test('confirming a layer saves normalized mask fields', () => {
     api.editor.handleTextureEditClick(target3, 0, {});
     const savedMask = target3.Property.Textures[0];
     assert.equal(savedMask.MaskShape, 'custom');
+    assert.deepEqual(plainJson(savedMask.MaskSources), ['custom']);
     assert.deepEqual(plainJson(savedMask.MaskParts), ['head', 'handsLeft', 'handsRight']);
     assert.deepEqual(plainJson(savedMask.MaskPoints), [[1, 2], [100, 2], [100, 201]]);
     assert.equal(savedMask.MaskShapeWidth, 500);
@@ -1221,6 +1326,39 @@ test('confirming a layer saves normalized mask fields', () => {
     assert.equal(savedMask.MaskRotation, 360);
     assert.equal(savedMask.MaskMirrorH, true);
     assert.equal(savedMask.MaskMirrorV, true);
+
+    const target4 = { Asset: asset, Property: { Textures: [texture()] } };
+    player.Appearance = [target4];
+    context.DialogFocusItem = target4;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        tempTextureData: {
+            ...api.constants.DEFAULT_TEXTURE,
+            TextureURL: 'https://example.com/image.png',
+            MaskURL: 'https://example.com/mask.png',
+            MaskSources: ['image', 'custom', 'body'],
+            MaskParts: ['feetRight', 'feetLeft', 'feet'],
+            MaskPoints: [[1, 2], [100, 2], [100, 201]],
+            MaskShapeWidth: 500,
+            MaskShapeHeight: 700,
+            MaskFollowTexture: false
+        },
+        originalEditTexture: texture(),
+        originalOverridePriority: undefined,
+        tempPriority: 50,
+        actionEditing: null,
+        actionSwitchMode: false,
+        currentView: 'list',
+        maskEditing: false
+    });
+    api.editor.handleTextureEditClick(target4, 0, {});
+    const savedAdditive = target4.Property.Textures[0];
+    assert.deepEqual(plainJson(savedAdditive.MaskSources), ['image', 'custom', 'body']);
+    assert.deepEqual(plainJson(savedAdditive.MaskParts), ['feet', 'feetLeft', 'feetRight']);
+    assert.equal(savedAdditive.MaskShape, 'bodyParts');
+    assert.equal(savedAdditive.MaskShapeWidth, 500);
+    assert.equal(savedAdditive.MaskShapeHeight, 700);
+    assert.deepEqual(plainJson(savedAdditive.MaskPoints), [[1, 2], [100, 2], [100, 201]]);
 });
 
 test('action layer priority is per-action, editable and restored after BC sorting', () => {

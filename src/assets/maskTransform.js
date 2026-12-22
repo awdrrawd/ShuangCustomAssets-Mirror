@@ -7,9 +7,11 @@ import { state } from "./state.js";
 import { getMaskImage } from "./textureReadiness.js";
 import { getLiveTextureItem } from "./textureFocus.js";
 import {
-    computeMaskLayout, computeIndependentMaskFields, getBodyShapeInitialFields,
-    normalizeMaskShape, normalizeMaskParts, normalizeMaskPoints, normalizeMaskShapeSize,
-    MASK_GAME_VIEWPORT, MASK_SHAPE_BODY_PARTS, MASK_BODY_SHAPES,
+    computeMaskComposite, computeIndependentMaskFields, getBodyShapeInitialFields,
+    normalizeMaskShape, normalizeMaskShapeSize, normalizeMaskParts, normalizeMaskPoints,
+    normalizeMaskSources, resolveMaskSources, resolveMaskParts, legacyMaskShapeForSources,
+    MASK_GAME_VIEWPORT, MASK_SHAPE_BODY_PARTS, MASK_SHAPE_CUSTOM, MASK_BODY_SHAPES,
+    MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM, MASK_SOURCE_BODY,
 } from "@lib/textureMask.mjs";
 
 let activeMaskDraw = null;
@@ -72,7 +74,7 @@ export function clearMaskGeometry() {
 /** 当前蒙版的源画布宽高（自定义形状用固定字段，其他用已加载图片尺寸）。 */
 export function getMaskSourceSize(target, maskInfo) {
     const shape = normalizeMaskShape(target?.MaskShape);
-    if (shape === "custom") {
+    if (shape === MASK_SHAPE_CUSTOM) {
         const points = normalizeMaskPoints(target?.MaskPoints);
         return normalizeMaskShapeSize(target?.MaskShapeWidth, target?.MaskShapeHeight, points);
     }
@@ -82,24 +84,48 @@ export function getMaskSourceSize(target, maskInfo) {
     return { width: 0, height: 0 };
 }
 
-/** 计算当前蒙版布局；缺少几何/源尺寸时返回 null。 */
+/** 根据 MaskShape 推断旧接口单来源 kind（兼容未带 sources 的旧调用/测试）。 */
+function inferSourceKind(target, maskInfo) {
+    if (maskInfo?.kind) return maskInfo.kind;
+    const shape = normalizeMaskShape(target?.MaskShape);
+    if (shape === MASK_SHAPE_CUSTOM) return MASK_SOURCE_CUSTOM;
+    if (shape === MASK_SHAPE_BODY_PARTS || MASK_BODY_SHAPES.includes(shape)) return MASK_SOURCE_BODY;
+    return MASK_SOURCE_IMAGE;
+}
+
+/** 计算当前蒙版（单一或叠加来源）的统一布局；缺少几何/源尺寸时返回 null。 */
 export function computeClientMaskLayout(target, maskInfo) {
     const geometry = state.maskTextureGeometry;
-    if (!target || !geometry) return null;
-    const size = getMaskSourceSize(target, maskInfo);
-    if (!(size.width > 0 && size.height > 0)) return null;
-    // 身体部位预设以游戏原图坐标为基准；GL atlas / Layering 平移发生在图层绘制阶段，
-    // 实际渲染会随 tempCanvas 一起偏移，覆盖层也要对 placement 叠加同一偏移。
-    const rawPlacement = maskInfo?.placement || null;
-    const placement = rawPlacement ? {
-        x: (Number(rawPlacement.x) || 0) + (Number(geometry.drawOffsetX) || 0),
-        y: (Number(rawPlacement.y) || 0) + (Number(geometry.drawOffsetY) || 0),
-    } : null;
+    if (!target || !geometry || !maskInfo) return null;
+    if (maskInfo.state && maskInfo.state !== "ready") return null;
+    let sources = Array.isArray(maskInfo.sources) && maskInfo.sources.length ? maskInfo.sources : null;
+    if (!sources) {
+        if (maskInfo.state && maskInfo.state !== "ready") return null;
+        const shape = normalizeMaskShape(target?.MaskShape);
+        const size = getMaskSourceSize(target, maskInfo);
+        if (!(size.width > 0 && size.height > 0)) return null;
+        // 身体部位预设以游戏原图坐标为基准；GL atlas / Layering 平移发生在图层绘制阶段，
+        // 实际渲染会随 tempCanvas 一起偏移，覆盖层也要对 placement 叠加同一偏移。
+        const rawPlacement = maskInfo.placement || null;
+        sources = [{
+            kind: inferSourceKind(target, maskInfo),
+            image: maskInfo.image,
+            width: size.width,
+            height: size.height,
+            points: normalizeMaskPoints(target?.MaskPoints),
+            placement: rawPlacement,
+        }];
+    }
+    const composite = computeMaskComposite(target, geometry, sources, {
+        drawOffsetX: Number(geometry.drawOffsetX) || 0,
+        drawOffsetY: Number(geometry.drawOffsetY) || 0,
+    });
+    if (!composite.layout) return null;
     return {
+        ...composite,
         geometry,
-        sourceWidth: size.width,
-        sourceHeight: size.height,
-        layout: computeMaskLayout(target, geometry, size.width, size.height, placement),
+        sourceWidth: composite.sourceWidth,
+        sourceHeight: composite.sourceHeight,
     };
 }
 
@@ -109,13 +135,22 @@ export function computeClientMaskLayout(target, maskInfo) {
  */
 export function ensureMaskIndependent(target) {
     if (!target) return false;
-    if (normalizeMaskShape(target.MaskShape) !== "" || target.MaskFollowTexture === false) return true;
-    if (!target.MaskURL) return false;
+    if (target.MaskFollowTexture === false) return true;
+    const active = resolveMaskSources(target);
+    if (!active.includes(MASK_SOURCE_IMAGE)) return true;
+    if (!target.MaskURL) {
+        target.MaskFollowTexture = false;
+        state._fieldsDirty = true;
+        return true;
+    }
     const geometry = state.maskTextureGeometry;
     if (!geometry) return false;
     const character = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
     const maskInfo = getMaskImage(target, undefined, character);
-    if (!maskInfo || maskInfo.state !== "ready" || !maskInfo.width || !maskInfo.height) return false;
+    const imageSource = Array.isArray(maskInfo?.sources)
+        ? maskInfo.sources.find(source => source.kind === MASK_SOURCE_IMAGE)
+        : (maskInfo?.state === "ready" ? maskInfo : null);
+    if (!imageSource || imageSource.state !== "ready" || !imageSource.width || !imageSource.height) return false;
     const textureOffsetX = geometry.centerX - geometry.anchorX - geometry.width / 2;
     const textureOffsetY = geometry.centerY - geometry.anchorY - geometry.height / 2;
     const params = geometry.params || {};
@@ -127,49 +162,73 @@ export function ensureMaskIndependent(target) {
         textureRotation: geometry.rotation,
         textureMirrorH: geometry.mirrorH === true || params.MirrorH === true,
         textureMirrorV: geometry.mirrorV === true || params.MirrorV === true,
-        maskWidth: maskInfo.width,
-        maskHeight: maskInfo.height,
+        maskWidth: imageSource.width,
+        maskHeight: imageSource.height,
     }));
     state._fieldsDirty = true;
     return true;
+}
+
+/** 更新已启用的蒙版来源列表，并同步兼容旧客户端的单选 MaskShape 字段。 */
+export function setMaskSources(target, sources) {
+    if (!target) return [];
+    const normalized = normalizeMaskSources(sources);
+    if (normalized.includes(MASK_SOURCE_BODY) && normalizeMaskParts(target.MaskParts).length === 0) {
+        // 旧数据只写了单选 MaskShape（如 thigh/bodyLower），启用叠加来源前先把部位列表落地
+        const legacyParts = resolveMaskParts(target);
+        if (legacyParts.length) target.MaskParts = legacyParts;
+    }
+    target.MaskSources = normalized;
+    target.MaskShape = legacyMaskShapeForSources(normalized, target.MaskParts);
+    state._fieldsDirty = true;
+    return normalized;
 }
 
 /**
  * 应用多选身体部位预设的初始变换：100% 缩放、0 偏移，位置直接由游戏各部位原图坐标决定。
  * 单个旧预设仍写入旧 shape 字段以保持配置兼容；多选或新部位写入 bodyParts + MaskParts。
  */
-export function applyMaskPartsPreset(target, parts) {
+export function applyMaskPartsPreset(target, parts, options = {}) {
     if (!target) return;
     const normalizedParts = normalizeMaskParts(parts);
+    const active = resolveMaskSources(target);
+    const next = options.activate === false ? active : [...active, MASK_SOURCE_BODY];
     target.MaskParts = normalizedParts;
-    target.MaskShape = normalizedParts.length === 1 && MASK_BODY_SHAPES.includes(normalizedParts[0])
-        ? normalizedParts[0]
-        : MASK_SHAPE_BODY_PARTS;
-    Object.assign(target, getBodyShapeInitialFields(target.MaskShape));
+    if (!normalizedParts.length && next.includes(MASK_SOURCE_BODY)) {
+        // 主动清空部位时不要被旧单选 MaskShape（如 thigh）回填
+        target.MaskShape = MASK_SHAPE_BODY_PARTS;
+    }
+    setMaskSources(target, next);
+    if (options.resetTransform !== false) {
+        Object.assign(target, getBodyShapeInitialFields(target.MaskShape));
+    }
     state._fieldsDirty = true;
 }
 
 /** 自定义形状默认矩形：居中、可在覆盖层拖动顶点。 */
-export function initializeDefaultCustomMask(target) {
+export function initializeDefaultCustomMask(target, options = {}) {
     if (!target) return;
     const width = 250;
     const height = 300;
     const left = MASK_GAME_VIEWPORT.anchorX;
     const top = MASK_GAME_VIEWPORT.anchorY + 125;
-    target.MaskShape = "custom";
-    target.MaskParts = [];
-    target.MaskFollowTexture = false;
     target.MaskPoints = [[0, 0], [width, 0], [width, height], [0, height]];
     target.MaskShapeWidth = width;
     target.MaskShapeHeight = height;
-    target.MaskOffsetX = left - MASK_GAME_VIEWPORT.anchorX;
-    target.MaskOffsetY = top - MASK_GAME_VIEWPORT.anchorY;
-    target.MaskScaleX = 100;
-    target.MaskScaleY = 100;
-    target.MaskScaleLocked = true;
-    target.MaskRotation = 0;
-    target.MaskMirrorH = false;
-    target.MaskMirrorV = false;
+    const active = resolveMaskSources(target);
+    const next = options.activate === false ? active : [...active, MASK_SOURCE_CUSTOM];
+    setMaskSources(target, next);
+    if (options.resetTransform !== false) {
+        target.MaskFollowTexture = false;
+        target.MaskOffsetX = left - MASK_GAME_VIEWPORT.anchorX;
+        target.MaskOffsetY = top - MASK_GAME_VIEWPORT.anchorY;
+        target.MaskScaleX = 100;
+        target.MaskScaleY = 100;
+        target.MaskScaleLocked = true;
+        target.MaskRotation = 0;
+        target.MaskMirrorH = false;
+        target.MaskMirrorV = false;
+    }
     state._fieldsDirty = true;
 }
 
@@ -177,6 +236,7 @@ export function initializeDefaultCustomMask(target) {
 export function clearMaskConfig(target) {
     if (!target) return;
     target.MaskURL = "";
+    target.MaskSources = [];
     target.MaskShape = "";
     target.MaskParts = [];
     target.MaskPoints = [];

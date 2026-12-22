@@ -1,7 +1,7 @@
 /**
  * 自定义贴图道具 - 图层蒙版子页
  * 负责蒙版页面绘制与点击；所有字段仍写入 state.tempTextureData（当前编辑目标），
- * 随图层编辑页的「确认」一起保存。
+ * 修改即时生效，随图层编辑页的保存一起同步服务器。
  */
 
 import { t, L } from "../i18n/index.js";
@@ -13,8 +13,7 @@ import {
     MASK_SHAPE_Y, MASK_SHAPE_START_X, MASK_SHAPE_BTN_W, MASK_SHAPE_BTN_H, MASK_SHAPE_GAP,
     MASK_PARTS_BTN_X, MASK_PARTS_BTN_Y, MASK_PARTS_BTN_W, MASK_PARTS_BTN_H,
     MASK_PART_GRID_X, MASK_PART_GRID_Y, MASK_PART_BTN_W, MASK_PART_BTN_H,
-    MASK_PART_GRID_COLS, MASK_PART_GRID_GAP_X, MASK_PART_GRID_GAP_Y,
-    MASK_PARTS_DONE_X, MASK_PARTS_DONE_Y, MASK_PARTS_DONE_W, MASK_PARTS_DONE_H,
+    MASK_PART_GRID_GAP_X, MASK_PART_GRID_GAP_Y,
     MASK_PARTS_HINT_Y, MASK_PARTS_HINT2_Y, MASK_PARTS_STATUS_Y,
     MASK_URL_BOX_Y, MASK_TRUST_X, MASK_TRUST_Y, MASK_TRUST_W, MASK_TRUST_H,
     MASK_CUSTOM_BTN_X, MASK_CUSTOM_BTN_Y, MASK_CUSTOM_BTN_W, MASK_CUSTOM_BTN_H,
@@ -28,16 +27,19 @@ import {
 import { getMaskImage } from "./textureReadiness.js";
 import { isDomainInWhitelist, extractDomain } from "./settings.js";
 import {
-    MASK_SHAPE_IMAGE, MASK_SHAPE_CUSTOM, MASK_SHAPE_BODY_PARTS, MASK_SHAPE_BODY_UPPER,
-    MASK_SHAPE_BODY_LOWER, MASK_SHAPE_THIGH, MASK_SHAPE_CALF,
+    MASK_SHAPE_IMAGE, MASK_SHAPE_CUSTOM, MASK_SHAPE_BODY_UPPER, MASK_SHAPE_BODY_LOWER,
+    MASK_SHAPE_THIGH, MASK_SHAPE_CALF,
     MASK_PART_HEAD, MASK_PART_ARMS_LEFT, MASK_PART_ARMS_RIGHT,
     MASK_PART_HANDS_LEFT, MASK_PART_HANDS_RIGHT, MASK_PART_FEET,
     MASK_PART_THIGH_LEFT, MASK_PART_THIGH_RIGHT, MASK_PART_CALF_LEFT, MASK_PART_CALF_RIGHT,
     MASK_PART_FEET_LEFT, MASK_PART_FEET_RIGHT,
-    MASK_BODY_SHAPES, normalizeMaskShape, normalizeMaskParts, resolveMaskParts, resolveMaskPlan
+    MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM, MASK_SOURCE_BODY,
+    normalizeMaskPoints, resolveMaskParts, resolveMaskPlan, resolveMaskSources,
+    toggleMaskPartSelection,
 } from "@lib/textureMask.mjs";
 import {
-    ensureMaskIndependent, applyMaskPartsPreset, initializeDefaultCustomMask, clearMaskConfig
+    ensureMaskIndependent, setMaskSources, applyMaskPartsPreset,
+    initializeDefaultCustomMask, clearMaskConfig
 } from "./maskTransform.js";
 import {
     updateMaskOverlay, hideMaskOverlay, beginMaskShapeDraw, cancelMaskShapeDraw,
@@ -55,28 +57,29 @@ const MASK_STATUS_KEYS = {
 };
 
 const SHAPE_BUTTONS = [
-    { shape: MASK_SHAPE_IMAGE, labelKey: "editPanel.mask_shape_image" },
-    { shape: MASK_SHAPE_CUSTOM, labelKey: "editPanel.mask_shape_custom" },
-    { shape: MASK_SHAPE_BODY_PARTS, labelKey: "editPanel.mask_shape_body_parts" }
+    { source: MASK_SOURCE_IMAGE, labelKey: "editPanel.mask_shape_image" },
+    { source: MASK_SOURCE_CUSTOM, labelKey: "editPanel.mask_shape_custom" },
+    { source: MASK_SOURCE_BODY, labelKey: "editPanel.mask_shape_body_parts" }
 ];
 
+/** 身体部位多选页：4 列分层布局（row 0 顶层，以下为包含的子部位及左右拆分）。 */
 const BODY_PART_OPTIONS = [
-    { key: MASK_PART_HEAD, labelKey: "editPanel.mask_part_head" },
-    { key: MASK_SHAPE_BODY_UPPER, labelKey: "editPanel.mask_shape_body_upper" },
-    { key: MASK_SHAPE_BODY_LOWER, labelKey: "editPanel.mask_shape_body_lower" },
-    { key: MASK_PART_FEET, labelKey: "editPanel.mask_part_feet" },
-    { key: MASK_SHAPE_THIGH, labelKey: "editPanel.mask_shape_thigh" },
-    { key: MASK_PART_THIGH_LEFT, labelKey: "editPanel.mask_part_thigh_left" },
-    { key: MASK_PART_THIGH_RIGHT, labelKey: "editPanel.mask_part_thigh_right" },
-    { key: MASK_SHAPE_CALF, labelKey: "editPanel.mask_shape_calf" },
-    { key: MASK_PART_CALF_LEFT, labelKey: "editPanel.mask_part_calf_left" },
-    { key: MASK_PART_CALF_RIGHT, labelKey: "editPanel.mask_part_calf_right" },
-    { key: MASK_PART_FEET_LEFT, labelKey: "editPanel.mask_part_feet_left" },
-    { key: MASK_PART_FEET_RIGHT, labelKey: "editPanel.mask_part_feet_right" },
-    { key: MASK_PART_ARMS_LEFT, labelKey: "editPanel.mask_part_arms_left" },
-    { key: MASK_PART_ARMS_RIGHT, labelKey: "editPanel.mask_part_arms_right" },
-    { key: MASK_PART_HANDS_LEFT, labelKey: "editPanel.mask_part_hands_left" },
-    { key: MASK_PART_HANDS_RIGHT, labelKey: "editPanel.mask_part_hands_right" }
+    { key: MASK_PART_HEAD, labelKey: "editPanel.mask_part_head", row: 0, col: 0 },
+    { key: MASK_SHAPE_BODY_UPPER, labelKey: "editPanel.mask_shape_body_upper", row: 0, col: 1 },
+    { key: MASK_PART_ARMS_LEFT, labelKey: "editPanel.mask_part_arms_left", row: 1, col: 0 },
+    { key: MASK_PART_HANDS_LEFT, labelKey: "editPanel.mask_part_hands_left", row: 1, col: 1 },
+    { key: MASK_PART_ARMS_RIGHT, labelKey: "editPanel.mask_part_arms_right", row: 1, col: 2 },
+    { key: MASK_PART_HANDS_RIGHT, labelKey: "editPanel.mask_part_hands_right", row: 1, col: 3 },
+    { key: MASK_SHAPE_BODY_LOWER, labelKey: "editPanel.mask_shape_body_lower", row: 2, col: 0 },
+    { key: MASK_SHAPE_THIGH, labelKey: "editPanel.mask_shape_thigh", row: 2, col: 1 },
+    { key: MASK_PART_THIGH_LEFT, labelKey: "editPanel.mask_part_thigh_left", row: 2, col: 2 },
+    { key: MASK_PART_THIGH_RIGHT, labelKey: "editPanel.mask_part_thigh_right", row: 2, col: 3 },
+    { key: MASK_SHAPE_CALF, labelKey: "editPanel.mask_shape_calf", row: 3, col: 1 },
+    { key: MASK_PART_CALF_LEFT, labelKey: "editPanel.mask_part_calf_left", row: 3, col: 2 },
+    { key: MASK_PART_CALF_RIGHT, labelKey: "editPanel.mask_part_calf_right", row: 3, col: 3 },
+    { key: MASK_PART_FEET, labelKey: "editPanel.mask_part_feet", row: 4, col: 1 },
+    { key: MASK_PART_FEET_LEFT, labelKey: "editPanel.mask_part_feet_left", row: 4, col: 2 },
+    { key: MASK_PART_FEET_RIGHT, labelKey: "editPanel.mask_part_feet_right", row: 4, col: 3 }
 ];
 
 function maskStatusText(mask) {
@@ -99,11 +102,6 @@ function shapeButtonX(index) {
     return MASK_SHAPE_START_X + index * (MASK_SHAPE_BTN_W + MASK_SHAPE_GAP);
 }
 
-function currentShape(target) {
-    const shape = normalizeMaskShape(target?.MaskShape);
-    return MASK_BODY_SHAPES.includes(shape) ? MASK_SHAPE_BODY_PARTS : shape;
-}
-
 function selectedParts(target) {
     return resolveMaskParts(target);
 }
@@ -113,12 +111,10 @@ function partLabel(key) {
     return option ? t(option.labelKey) : key;
 }
 
-function partGridRect(index) {
-    const col = index % MASK_PART_GRID_COLS;
-    const row = Math.floor(index / MASK_PART_GRID_COLS);
+function partGridRect(option) {
     return {
-        x: MASK_PART_GRID_X + col * (MASK_PART_BTN_W + MASK_PART_GRID_GAP_X),
-        y: MASK_PART_GRID_Y + row * (MASK_PART_BTN_H + MASK_PART_GRID_GAP_Y),
+        x: MASK_PART_GRID_X + option.col * (MASK_PART_BTN_W + MASK_PART_GRID_GAP_X),
+        y: MASK_PART_GRID_Y + option.row * (MASK_PART_BTN_H + MASK_PART_GRID_GAP_Y),
         w: MASK_PART_BTN_W,
         h: MASK_PART_BTN_H
     };
@@ -129,58 +125,81 @@ function drawMaskStepperButton(x, y, icon) {
     DrawImageResize(icon, x + 2, y + 2, STEPPER_BTN_W - 4, STEPPER_BTN_H - 4);
 }
 
+function hasOtherConfiguredSource(target, excludeSource) {
+    const sources = resolveMaskSources(target).filter(source => source !== excludeSource);
+    if (sources.includes(MASK_SOURCE_IMAGE) && String(target?.MaskURL || "").trim()) return true;
+    if (sources.includes(MASK_SOURCE_CUSTOM) && normalizeMaskPoints(target?.MaskPoints).length >= 3) return true;
+    if (sources.includes(MASK_SOURCE_BODY) && selectedParts(target).length > 0) return true;
+    return false;
+}
+
+function convertImageFollowForComposite(target) {
+    if (target?.MaskFollowTexture === false) return;
+    state.maskAutoConvertPending = true;
+    if (ensureMaskIndependent(target)) state.maskAutoConvertPending = false;
+}
+
 function maybeAutoConvertMask(target) {
     if (!state.maskAutoConvertPending || !target) return;
-    const shape = currentShape(target);
-    if (shape !== MASK_SHAPE_IMAGE || !target.MaskURL || target.MaskFollowTexture === false) {
+    const sources = resolveMaskSources(target);
+    if (!sources.includes(MASK_SOURCE_IMAGE) || !target.MaskURL || target.MaskFollowTexture === false) {
         state.maskAutoConvertPending = false;
         return;
     }
     if (ensureMaskIndependent(target)) state.maskAutoConvertPending = false;
 }
 
-function maskHints(target, shape) {
-    if (shape === MASK_SHAPE_CUSTOM) {
-        return [t(isMaskShapeDrawing() ? "editPanel.mask_hint_draw" : "editPanel.mask_hint_custom")];
-    }
-    if (shape === MASK_SHAPE_BODY_PARTS) {
+function maskHints(target, sources) {
+    const hints = [];
+    const drawing = sources.includes(MASK_SOURCE_CUSTOM) && isMaskShapeDrawing();
+    if (drawing) hints.push(t("editPanel.mask_hint_draw"));
+    if (sources.includes(MASK_SOURCE_BODY)) {
         const parts = selectedParts(target);
-        const selected = parts.length
+        hints.push(parts.length
             ? t("editPanel.mask_parts_selected", [parts.map(partLabel).join(" + ")])
-            : t("editPanel.mask_parts_none");
-        return [selected, t("editPanel.mask_hint_parts_align")];
+            : t("editPanel.mask_parts_none"));
+        if (hints.length < 2) hints.push(t("editPanel.mask_hint_parts_align"));
     }
-    return [t("editPanel.mask_hint_alpha"), t("editPanel.mask_hint_size")];
+    if (sources.includes(MASK_SOURCE_CUSTOM) && !drawing && hints.length < 2) {
+        hints.push(t("editPanel.mask_hint_custom"));
+    }
+    if (sources.includes(MASK_SOURCE_IMAGE)) {
+        if (!hints.length) {
+            hints.push(t("editPanel.mask_hint_alpha"));
+            hints.push(t("editPanel.mask_hint_size"));
+        } else if (hints.length < 2) {
+            hints.push(t("editPanel.mask_hint_alpha"));
+        }
+    }
+    if (!hints.length) hints.push(t("editPanel.mask_hint_alpha"));
+    return hints.slice(0, 2);
 }
 
 function drawMaskPartsSelector(target) {
-    const selected = selectedParts(target);
-    for (let i = 0; i < BODY_PART_OPTIONS.length; i++) {
-        const option = BODY_PART_OPTIONS[i];
-        const rect = partGridRect(i);
+    const selected = new Set(selectedParts(target));
+    for (const option of BODY_PART_OPTIONS) {
+        const rect = partGridRect(option);
         DrawButton(rect.x, rect.y, rect.w, rect.h, t(option.labelKey),
-            selected.includes(option.key) ? "#4CAF50" : "White", null, null, false);
+            selected.has(option.key) ? "#4CAF50" : "White", null, null, false);
     }
     DrawText(t("editPanel.mask_hint_parts"), 1500, MASK_PARTS_HINT_Y, "Yellow", "Black");
     DrawText(t("editPanel.mask_hint_parts_align"), 1500, MASK_PARTS_HINT2_Y, "Yellow", "Black");
     const character = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
     const mask = getMaskImage(target, undefined, character);
     DrawText(maskStatusText(mask), 1500, MASK_PARTS_STATUS_Y, maskStatusColor(mask.state), "Black");
-    DrawButton(MASK_PARTS_DONE_X, MASK_PARTS_DONE_Y, MASK_PARTS_DONE_W, MASK_PARTS_DONE_H,
-        t("editPanel.mask_parts_done"), "White", null, null, false);
 }
 
 /** 绘制蒙版子页（贴图 URL 与普通变换输入框由 positionEditPanelInputs 隐藏） */
 export function drawMaskEditPage(target) {
     maybeAutoConvertMask(target);
-    const shape = currentShape(target);
-    const selectingParts = state.maskPartSelecting && shape === MASK_SHAPE_BODY_PARTS;
+    const sources = resolveMaskSources(target);
+    const selectingParts = state.maskPartSelecting && sources.includes(MASK_SOURCE_BODY);
     DrawText(t(selectingParts ? "editPanel.mask_parts_choose" : "editPanel.mask"),
         1500, 360, "White", "Gray");
 
     for (let i = 0; i < SHAPE_BUTTONS.length; i++) {
         const item = SHAPE_BUTTONS[i];
-        const active = shape === item.shape;
+        const active = sources.includes(item.source);
         DrawButton(shapeButtonX(i), MASK_SHAPE_Y, MASK_SHAPE_BTN_W, MASK_SHAPE_BTN_H,
             t(item.labelKey), active ? "#4CAF50" : "White", null, null, false);
     }
@@ -190,7 +209,11 @@ export function drawMaskEditPage(target) {
         return;
     }
 
-    if (shape === MASK_SHAPE_IMAGE) {
+    const hasImage = sources.includes(MASK_SOURCE_IMAGE);
+    const hasCustom = sources.includes(MASK_SOURCE_CUSTOM);
+    const hasBody = sources.includes(MASK_SOURCE_BODY);
+
+    if (hasImage) {
         DrawText(t("editPanel.mask_url"), 1100, MASK_URL_BOX_Y + 20, "White", "Gray");
         const maskUrl = target?.MaskURL || "";
         if (maskUrl && !isDomainInWhitelist(maskUrl)) {
@@ -201,12 +224,14 @@ export function drawMaskEditPage(target) {
                     t("editPanel.add_this_image_s_domain_to_the_trusted_whitelist"), false);
             }
         }
-    } else if (shape === MASK_SHAPE_CUSTOM) {
+    }
+    if (hasCustom) {
         const drawingNow = isMaskShapeDrawing();
         DrawButton(MASK_CUSTOM_BTN_X, MASK_CUSTOM_BTN_Y, MASK_CUSTOM_BTN_W, MASK_CUSTOM_BTN_H,
             t(drawingNow ? "editPanel.mask_finish_draw" : "editPanel.mask_redraw"),
             drawingNow ? "#4CAF50" : "White", null, null, false);
-    } else if (shape === MASK_SHAPE_BODY_PARTS) {
+    }
+    if (hasBody) {
         DrawButton(MASK_PARTS_BTN_X, MASK_PARTS_BTN_Y, MASK_PARTS_BTN_W, MASK_PARTS_BTN_H,
             t("editPanel.mask_parts_button"), "White", null, null, false);
     }
@@ -216,7 +241,7 @@ export function drawMaskEditPage(target) {
         t("editPanel.mask_mode_keep"), mode === "keep" ? "#4CAF50" : "White", null, null, false);
     DrawButton(MASK_MODE_CUT_X, MASK_MODE_Y, MASK_MODE_W, MASK_MODE_H,
         t("editPanel.mask_mode_cut"), mode === "cut" ? "#4CAF50" : "White", null, null, false);
-    if (shape === MASK_SHAPE_IMAGE) {
+    if (hasImage && sources.length === 1) {
         const follow = target?.MaskFollowTexture !== false;
         DrawButton(MASK_FOLLOW_X, MASK_FOLLOW_Y, MASK_FOLLOW_W, MASK_FOLLOW_H,
             t("editPanel.mask_follow_texture"), follow ? "#4CAF50" : "White", null, null, false);
@@ -238,12 +263,10 @@ export function drawMaskEditPage(target) {
         t("editPanel.flip_the_image_vertically"), false);
 
     const character = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
-    const mask = shape === MASK_SHAPE_IMAGE && !target?.MaskURL
-        ? { state: "none" }
-        : getMaskImage(target, undefined, character);
+    const mask = getMaskImage(target, undefined, character);
     DrawText(maskStatusText(mask), 1500, MASK_STATUS_Y, maskStatusColor(mask.state), "Black");
 
-    const hints = maskHints(target, shape);
+    const hints = maskHints(target, sources);
     for (let i = 0; i < hints.length; i++) {
         DrawText(hints[i], 1500, MASK_HINT_START_Y + i * MASK_HINT_STEP, "Yellow", "Black");
     }
@@ -256,70 +279,98 @@ export function drawMaskEditPage(target) {
     updateMaskOverlay(target);
 }
 
+function toggleShapeSource(target, source, sources) {
+    const active = sources.includes(source);
+    if (active) {
+        if (source === MASK_SOURCE_CUSTOM) cancelMaskShapeDraw();
+        if (source === MASK_SOURCE_BODY) state.maskPartSelecting = false;
+        setMaskSources(target, sources.filter(item => item !== source));
+        return;
+    }
+    const otherConfigured = hasOtherConfiguredSource(target, source);
+    if (source === MASK_SOURCE_IMAGE) {
+        setMaskSources(target, [...sources, source]);
+        if (otherConfigured) convertImageFollowForComposite(target);
+        return;
+    }
+    if (source === MASK_SOURCE_BODY && otherConfigured) convertImageFollowForComposite(target);
+    if (source === MASK_SOURCE_CUSTOM) {
+        if (otherConfigured) convertImageFollowForComposite(target);
+        const points = normalizeMaskPoints(target.MaskPoints);
+        if (points.length < 3) {
+            initializeDefaultCustomMask(target, {
+                resetTransform: !otherConfigured,
+                activate: true
+            });
+        } else {
+            setMaskSources(target, [...sources, source]);
+        }
+        return;
+    }
+    if (source === MASK_SOURCE_BODY) {
+        const parts = selectedParts(target);
+        if (!parts.length) {
+            applyMaskPartsPreset(target, [MASK_SHAPE_BODY_UPPER], {
+                resetTransform: !otherConfigured,
+                activate: true
+            });
+        } else {
+            setMaskSources(target, [...sources, source]);
+        }
+        state.maskPartSelecting = true;
+    }
+}
+
 /** 处理蒙版子页点击；返回是否命中（未命中时调用方也会消费点击，避免穿透到隐藏的编辑控件） */
 export function handleMaskEditClick(item, textureIndex, target) {
     if (!target) return false;
-    const shape = currentShape(target);
+    const sources = resolveMaskSources(target);
 
     for (let i = 0; i < SHAPE_BUTTONS.length; i++) {
         if (!MouseIn(shapeButtonX(i), MASK_SHAPE_Y, MASK_SHAPE_BTN_W, MASK_SHAPE_BTN_H)) continue;
-        state.maskAutoConvertPending = false;
-        const nextShape = SHAPE_BUTTONS[i].shape;
-        if (nextShape === MASK_SHAPE_BODY_PARTS) {
-            cancelMaskShapeDraw();
-            if (shape !== MASK_SHAPE_BODY_PARTS) {
-                const remembered = normalizeMaskParts(target.MaskParts);
-                applyMaskPartsPreset(target, remembered.length ? remembered : [MASK_SHAPE_BODY_UPPER]);
+        const source = SHAPE_BUTTONS[i].source;
+        const inSelector = state.maskPartSelecting && sources.includes(MASK_SOURCE_BODY);
+        if (inSelector) {
+            if (source === MASK_SOURCE_BODY && sources.includes(source)) {
+                // 再次点击当前部位来源只返回蒙版主页面，不关闭部位来源
+                state.maskPartSelecting = false;
+                return true;
             }
-            state.maskPartSelecting = true;
-            return true;
-        }
-        if (shape === nextShape && !state.maskPartSelecting) return true;
-        state.maskPartSelecting = false;
-        cancelMaskShapeDraw();
-        if (nextShape === MASK_SHAPE_IMAGE) {
-            target.MaskShape = MASK_SHAPE_IMAGE;
-            target.MaskFollowTexture = true;
-            state._fieldsDirty = true;
-        } else if (nextShape === MASK_SHAPE_CUSTOM) {
-            initializeDefaultCustomMask(target);
-        }
-        return true;
-    }
-
-    if (state.maskPartSelecting && shape === MASK_SHAPE_BODY_PARTS) {
-        for (let i = 0; i < BODY_PART_OPTIONS.length; i++) {
-            const rect = partGridRect(i);
-            if (!MouseIn(rect.x, rect.y, rect.w, rect.h)) continue;
-            const option = BODY_PART_OPTIONS[i];
-            const current = selectedParts(target);
-            const next = current.includes(option.key)
-                ? current.filter(key => key !== option.key)
-                : [...current, option.key];
-            applyMaskPartsPreset(target, next);
-            return true;
-        }
-        if (MouseIn(MASK_PARTS_DONE_X, MASK_PARTS_DONE_Y, MASK_PARTS_DONE_W, MASK_PARTS_DONE_H)) {
             state.maskPartSelecting = false;
-            return true;
         }
+        state.maskAutoConvertPending = false;
+        toggleShapeSource(target, source, sources);
         return true;
     }
 
-    if (shape === MASK_SHAPE_BODY_PARTS
+    if (state.maskPartSelecting && sources.includes(MASK_SOURCE_BODY)) {
+        for (const option of BODY_PART_OPTIONS) {
+            const rect = partGridRect(option);
+            if (!MouseIn(rect.x, rect.y, rect.w, rect.h)) continue;
+            const next = toggleMaskPartSelection(selectedParts(target), option.key);
+            applyMaskPartsPreset(target, next, { resetTransform: false, activate: false });
+            return true;
+        }
+        // 选择即时生效，不设确认按钮；本页其余点击也不穿透到隐藏控件
+        return true;
+    }
+
+    if (sources.includes(MASK_SOURCE_BODY)
         && MouseIn(MASK_PARTS_BTN_X, MASK_PARTS_BTN_Y, MASK_PARTS_BTN_W, MASK_PARTS_BTN_H)) {
+        convertImageFollowForComposite(target);
         state.maskPartSelecting = true;
         return true;
     }
 
-    if (shape === MASK_SHAPE_CUSTOM && MouseIn(MASK_CUSTOM_BTN_X, MASK_CUSTOM_BTN_Y, MASK_CUSTOM_BTN_W, MASK_CUSTOM_BTN_H)) {
+    if (sources.includes(MASK_SOURCE_CUSTOM)
+        && MouseIn(MASK_CUSTOM_BTN_X, MASK_CUSTOM_BTN_Y, MASK_CUSTOM_BTN_W, MASK_CUSTOM_BTN_H)) {
         if (isMaskShapeDrawing()) finishMaskShapeDraw();
         else beginMaskShapeDraw();
         return true;
     }
 
     const maskUrl = target.MaskURL || "";
-    if (shape === MASK_SHAPE_IMAGE && maskUrl && !isDomainInWhitelist(maskUrl)
+    if (sources.includes(MASK_SOURCE_IMAGE) && maskUrl && !isDomainInWhitelist(maskUrl)
         && MouseIn(MASK_TRUST_X, MASK_TRUST_Y, MASK_TRUST_W, MASK_TRUST_H)) {
         const domain = extractDomain(maskUrl);
         if (domain) {
@@ -347,7 +398,8 @@ export function handleMaskEditClick(item, textureIndex, target) {
         return true;
     }
 
-    if (shape === MASK_SHAPE_IMAGE && MouseIn(MASK_FOLLOW_X, MASK_FOLLOW_Y, MASK_FOLLOW_W, MASK_FOLLOW_H)) {
+    if (sources.includes(MASK_SOURCE_IMAGE) && sources.length === 1
+        && MouseIn(MASK_FOLLOW_X, MASK_FOLLOW_Y, MASK_FOLLOW_W, MASK_FOLLOW_H)) {
         state.maskAutoConvertPending = false;
         if (target.MaskFollowTexture !== false) {
             // 从跟随贴图切到独立调整：按当前贴图几何反推，画面保持不变
@@ -361,7 +413,7 @@ export function handleMaskEditClick(item, textureIndex, target) {
     }
 
     if (MouseIn(MASK_LOCK_BTN_X, MASK_LOCK_BTN_Y, MASK_LOCK_BTN_W, MASK_LOCK_BTN_H)) {
-        if (target.MaskFollowTexture !== false && shape === MASK_SHAPE_IMAGE && !ensureMaskIndependent(target)) return true;
+        if (target.MaskFollowTexture !== false && !ensureMaskIndependent(target)) return true;
         const enabled = !(target.MaskScaleLocked !== false);
         target.MaskScaleLocked = enabled;
         if (enabled && target.MaskScaleX !== target.MaskScaleY) target.MaskScaleY = target.MaskScaleX;
@@ -369,13 +421,13 @@ export function handleMaskEditClick(item, textureIndex, target) {
         return true;
     }
     if (MouseIn(MASK_MIRROR_H_X, MASK_MIRROR_Y, MASK_MIRROR_W, MASK_MIRROR_H)) {
-        if (shape === MASK_SHAPE_IMAGE && target.MaskFollowTexture !== false && !ensureMaskIndependent(target)) return true;
+        if (target.MaskFollowTexture !== false && !ensureMaskIndependent(target)) return true;
         target.MaskMirrorH = target.MaskMirrorH !== true;
         state._fieldsDirty = true;
         return true;
     }
     if (MouseIn(MASK_MIRROR_V_X, MASK_MIRROR_Y, MASK_MIRROR_W, MASK_MIRROR_H)) {
-        if (shape === MASK_SHAPE_IMAGE && target.MaskFollowTexture !== false && !ensureMaskIndependent(target)) return true;
+        if (target.MaskFollowTexture !== false && !ensureMaskIndependent(target)) return true;
         target.MaskMirrorV = target.MaskMirrorV !== true;
         state._fieldsDirty = true;
         return true;

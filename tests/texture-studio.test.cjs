@@ -227,6 +227,7 @@ test("mask fields survive texture studio normalization and export", () => {
     });
     assert.equal(texture.MaskURL, "https://example.com/mask.png");
     assert.equal(texture.MaskMode, "cut");
+    assert.deepEqual(texture.MaskSources, ["custom"]);
     assert.equal(texture.MaskShape, "custom");
     assert.deepEqual(texture.MaskParts, ["head", "handsLeft", "handsRight", "thighLeft"]);
     assert.deepEqual(texture.MaskPoints, [[1, 0], [100, 200], [5000, 8192]]);
@@ -243,8 +244,9 @@ test("mask fields survive texture studio normalization and export", () => {
     assert.equal(texture.MaskMirrorV, true);
     assert.equal(texture.ActionSettings.Hogtied.MaskURL, "https://example.com/pose.png");
     assert.equal(texture.ActionSettings.Hogtied.MaskMode, "keep");
+    assert.deepEqual(texture.ActionSettings.Hogtied.MaskSources, ["body"]);
     assert.equal(texture.ActionSettings.Hogtied.MaskShape, "bodyParts");
-    assert.deepEqual(texture.ActionSettings.Hogtied.MaskParts, ["head", "feet", "calfRight"]);
+    assert.deepEqual(texture.ActionSettings.Hogtied.MaskParts, ["head", "calfRight", "feet"]);
     assert.equal(texture.ActionSettings.Hogtied.MaskOffsetX, 12);
     assert.equal(texture.ActionSettings.Hogtied.MaskFollowTexture, false);
     assert.equal(core.normalizeTexture({ MaskMode: "weird" }).MaskMode, "keep");
@@ -252,6 +254,14 @@ test("mask fields survive texture studio normalization and export", () => {
     assert.equal(core.normalizeTexture({ MaskShape: "bogus" }).MaskShape, "");
     assert.deepEqual(core.normalizeTexture({}).MaskParts, []);
     assert.deepEqual(core.normalizeTexture({}).MaskPoints, []);
+    assert.deepEqual(core.normalizeTexture({}).MaskSources, ["image"]);
+    const additive = core.normalizeTexture({
+        MaskSources: ["body", "image", "custom", "bad"],
+        MaskParts: ["feetLeft", "feet", "head"]
+    });
+    assert.deepEqual(additive.MaskSources, ["image", "custom", "body"]);
+    assert.equal(additive.MaskShape, "bodyParts");
+    assert.deepEqual(additive.MaskParts, ["head", "feet", "feetLeft"]);
 });
 test("buildConfig creates and updates v8 envelopes", () => {
     const fresh = core.buildConfig({

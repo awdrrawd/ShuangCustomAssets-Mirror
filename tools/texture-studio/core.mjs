@@ -46,12 +46,14 @@ export const POSE_KEYS = Object.freeze([
 export const MAX_MASK_POINTS = 256;
 export const MAX_MASK_SHAPE_DIM = 8192;
 const MASK_BODY_PARTS = Object.freeze([
-    "head", "bodyUpper", "bodyLower", "thigh", "calf",
-    "armsLeft", "armsRight", "handsLeft", "handsRight", "feet",
-    "thighLeft", "thighRight", "calfLeft", "calfRight", "feetLeft", "feetRight"
+    "head", "bodyUpper", "armsLeft", "handsLeft", "armsRight", "handsRight",
+    "bodyLower", "thigh", "thighLeft", "thighRight", "calf", "calfLeft", "calfRight",
+    "feet", "feetLeft", "feetRight"
 ]);
 
 const MASK_SHAPES = Object.freeze(["", "custom", "bodyParts", "bodyUpper", "bodyLower", "thigh", "calf"]);
+const MASK_SOURCES = Object.freeze(["image", "custom", "body"]);
+const MASK_BODY_SHAPES = Object.freeze(["bodyUpper", "bodyLower", "thigh", "calf"]);
 
 const NUMBER_RANGES = Object.freeze({
     OffsetX: [-10000, 10000],
@@ -85,6 +87,36 @@ function normalizeMaskParts(raw) {
     return MASK_BODY_PARTS.filter(key => selected.has(key));
 }
 
+function normalizeMaskSources(raw) {
+    if (!Array.isArray(raw)) return [];
+    const selected = new Set();
+    for (const value of raw.slice(0, 16)) {
+        if (typeof value !== "string") continue;
+        const key = value.trim();
+        if (MASK_SOURCES.includes(key)) selected.add(key);
+    }
+    return MASK_SOURCES.filter(key => selected.has(key));
+}
+
+function resolveMaskSources(raw) {
+    if (Array.isArray(raw?.MaskSources)) return normalizeMaskSources(raw.MaskSources);
+    const shape = typeof raw?.MaskShape === "string" ? raw.MaskShape.trim() : "";
+    if (shape === "custom") return ["custom"];
+    if (shape === "bodyParts" || MASK_BODY_SHAPES.includes(shape)) return ["body"];
+    return ["image"];
+}
+
+function legacyMaskShapeForSources(sources, parts) {
+    const normalized = normalizeMaskSources(sources);
+    const normalizedParts = normalizeMaskParts(parts);
+    if (normalized.includes("body")) {
+        return normalizedParts.length === 1 && MASK_BODY_SHAPES.includes(normalizedParts[0])
+            ? normalizedParts[0] : "bodyParts";
+    }
+    if (normalized.includes("custom")) return "custom";
+    return "";
+}
+
 function normalizeMaskPoints(raw) {
     if (!Array.isArray(raw)) return [];
     const points = [];
@@ -113,6 +145,7 @@ const DEFAULT_RENDER = Object.freeze({
     RemoveBackground: false,
     MaskURL: "",
     MaskMode: "keep",
+    MaskSources: ["image"],
     MaskShape: "",
     MaskParts: [],
     MaskPoints: [],
@@ -317,6 +350,8 @@ export function normalizeRenderParams(raw, partial = false) {
     }
     if (raw.MaskMode === "keep" || raw.MaskMode === "cut") result.MaskMode = raw.MaskMode;
     else if (!partial) result.MaskMode = "keep";
+    if (raw.MaskSources !== undefined) result.MaskSources = normalizeMaskSources(raw.MaskSources);
+    else if (raw.MaskShape !== undefined) result.MaskSources = resolveMaskSources({ MaskShape: raw.MaskShape });
     if (raw.MaskShape !== undefined) {
         const shape = typeof raw.MaskShape === "string" ? raw.MaskShape.trim() : "";
         result.MaskShape = MASK_SHAPES.includes(shape) ? shape : "";
@@ -324,6 +359,9 @@ export function normalizeRenderParams(raw, partial = false) {
     else if (!partial) result.MaskShape = "";
     if (raw.MaskParts !== undefined) result.MaskParts = normalizeMaskParts(raw.MaskParts);
     else if (!partial) result.MaskParts = [];
+    if (!partial && raw.MaskShape === undefined && raw.MaskSources !== undefined) {
+        result.MaskShape = legacyMaskShapeForSources(result.MaskSources, result.MaskParts);
+    }
     if (raw.MaskPoints !== undefined) result.MaskPoints = normalizeMaskPoints(raw.MaskPoints);
     else if (!partial) result.MaskPoints = [];
     for (const [key, [min, max]] of Object.entries(NUMBER_RANGES)) {

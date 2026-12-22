@@ -8,11 +8,13 @@ import { imageMatrix, mapPoint, unmapPoint } from "./freeTransform.js";
 import { getMaskImage } from "./textureReadiness.js";
 import { getLiveTextureItem } from "./textureFocus.js";
 import {
-    MASK_SHAPE_CUSTOM, normalizeMaskPoints, mapMaskPoint,
-    normalizeMaskShape, MAX_MASK_SHAPE_DIM,
+    MASK_SOURCE_CUSTOM, normalizeMaskPoints, mapMaskPoint,
+    resolveMaskSources, MAX_MASK_SHAPE_DIM,
 } from "@lib/textureMask.mjs";
 import { traceAlphaContours } from "../lib/maskContour.mjs";
-import { computeClientMaskLayout, ensureMaskIndependent, applyMaskDrawOffset } from "./maskTransform.js";
+import {
+    computeClientMaskLayout, ensureMaskIndependent, setMaskSources, applyMaskDrawOffset
+} from "./maskTransform.js";
 
 const HANDLES = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
 const VIEW_MAX_AGE_MS = 300;
@@ -261,7 +263,6 @@ export function finishMaskShapeDraw() {
         clamp(Math.round(point.x - minX), 0, MAX_MASK_SHAPE_DIM),
         clamp(Math.round(point.y - minY), 0, MAX_MASK_SHAPE_DIM),
     ]);
-    target.MaskShape = MASK_SHAPE_CUSTOM;
     target.MaskFollowTexture = false;
     target.MaskPoints = points;
     target.MaskShapeWidth = clamp(width, 1, MAX_MASK_SHAPE_DIM);
@@ -274,6 +275,7 @@ export function finishMaskShapeDraw() {
     target.MaskRotation = 0;
     target.MaskMirrorH = false;
     target.MaskMirrorV = false;
+    setMaskSources(target, [...resolveMaskSources(target), MASK_SOURCE_CUSTOM]);
     state._fieldsDirty = true;
     drawing = false;
     draftPoints = [];
@@ -304,7 +306,7 @@ function startDrag(event, mode, extra = {}) {
     if (!ensureMaskIndependent(currentTarget)) return false;
     const maskInfo = maskInfoForTarget(currentTarget);
     const info = computeClientMaskLayout(currentTarget, maskInfo);
-    if (!info) return false;
+    if (!info || !info.layout) return false;
     const point = eventWorld(event);
     if (!point) return false;
     const initial = snapshotTransform(currentTarget);
@@ -321,6 +323,7 @@ function startDrag(event, mode, extra = {}) {
         baseY: info.layout.centerY - initial.MaskOffsetY - info.layout.height / 2,
         geometry: info.geometry,
         layout: info.layout,
+        compositeInfo: info,
         sourceWidth: info.sourceWidth,
         sourceHeight: info.sourceHeight,
         ...extra,
@@ -342,8 +345,7 @@ function startTransformDrag(event, handle) {
 
 function startVertexDrag(event, index) {
     if (!currentTarget || !maskView) return;
-    const shape = normalizeMaskShape(currentTarget.MaskShape);
-    if (shape !== MASK_SHAPE_CUSTOM) return;
+    if (!resolveMaskSources(currentTarget).includes(MASK_SOURCE_CUSTOM)) return;
     const points = normalizeMaskPoints(currentTarget.MaskPoints);
     if (index < 0 || index >= points.length) return;
     if (!startDrag(event, "vertex", { vertexIndex: index })) return;
@@ -351,7 +353,7 @@ function startVertexDrag(event, index) {
 
 function removeVertex(index) {
     if (!currentTarget) return;
-    if (normalizeMaskShape(currentTarget.MaskShape) !== MASK_SHAPE_CUSTOM) return;
+    if (!resolveMaskSources(currentTarget).includes(MASK_SOURCE_CUSTOM)) return;
     const points = normalizeMaskPoints(currentTarget.MaskPoints);
     if (points.length <= 3 || index < 0 || index >= points.length) return;
     points.splice(index, 1);
@@ -361,7 +363,9 @@ function removeVertex(index) {
 
 function moveVertex() {
     if (!drag || drag.mode !== "vertex") return;
-    const { layout, sourceWidth, sourceHeight } = drag;
+    const { layout, compositeInfo } = drag;
+    const customItem = (compositeInfo?.items || []).find(item => item.source?.kind === MASK_SOURCE_CUSTOM);
+    if (!customItem || !compositeInfo.union?.width || !compositeInfo.union?.height) return;
     const point = eventWorld({ clientX: lastPointerEvent.clientX, clientY: lastPointerEvent.clientY }, drag.matrix);
     if (!point) return;
     const dx = point.x - layout.centerX;
@@ -373,10 +377,12 @@ function moveVertex() {
     let ly = -dx * sin + dy * cos;
     if (layout.mirrorH) lx = -lx;
     if (layout.mirrorV) ly = -ly;
-    const scaleX = layout.width / Math.max(1, sourceWidth);
-    const scaleY = layout.height / Math.max(1, sourceHeight);
-    const px = clamp(Math.round(lx / scaleX + sourceWidth / 2), 0, Math.max(1, sourceWidth));
-    const py = clamp(Math.round(ly / scaleY + sourceHeight / 2), 0, Math.max(1, sourceHeight));
+    const unionWidth = Math.max(1, compositeInfo.union.width);
+    const unionHeight = Math.max(1, compositeInfo.union.height);
+    const ux = (layout.width > 0 ? (lx / layout.width) * unionWidth : 0) + unionWidth / 2;
+    const uy = (layout.height > 0 ? (ly / layout.height) * unionHeight : 0) + unionHeight / 2;
+    const px = clamp(Math.round(ux - customItem.x), 0, Math.max(1, customItem.width));
+    const py = clamp(Math.round(uy - customItem.y), 0, Math.max(1, customItem.height));
     const points = normalizeMaskPoints(drag.target.MaskPoints);
     if (!points[drag.vertexIndex]) return;
     if (points[drag.vertexIndex][0] === px && points[drag.vertexIndex][1] === py) return;
@@ -553,11 +559,11 @@ function onContextMenu(event) {
     }
 }
 
-function getContoursForMask(maskInfo) {
-    const source = maskInfo?.image;
+function getContoursForSource(sourceInfo) {
+    const source = sourceInfo?.image;
     if (!source) return [];
-    const width = numberOr(source.naturalWidth, source.width || 0) || maskInfo.width;
-    const height = numberOr(source.naturalHeight, source.height || 0) || maskInfo.height;
+    const width = numberOr(source.naturalWidth, source.width || 0) || sourceInfo.width;
+    const height = numberOr(source.naturalHeight, source.height || 0) || sourceInfo.height;
     if (!(width > 0 && height > 0)) return [];
     const cached = contourCache.get(source);
     if (cached && cached.width === width && cached.height === height) return cached.loops;
@@ -596,21 +602,30 @@ function appendLoopToPath(parts, layout, matrix, points, mapper) {
     parts.push("Z");
 }
 
-function buildOutlinePath(maskInfo, layout, matrix, target, sourceW, sourceH) {
+function buildOutlinePath(target, info, matrix) {
     const parts = [];
-    if (maskInfo.plan.shape === MASK_SHAPE_CUSTOM) {
-        const points = normalizeMaskPoints(target.MaskPoints);
-        if (points.length >= 3) {
-            appendLoopToPath(parts, layout, matrix, points, point => ({
-                u: point[0] / Math.max(1, sourceW),
-                v: point[1] / Math.max(1, sourceH),
+    const { layout, union, items = [] } = info;
+    const unionWidth = Math.max(1, union?.width || 1);
+    const unionHeight = Math.max(1, union?.height || 1);
+    for (const item of items) {
+        const source = item.source || {};
+        if (source.kind === MASK_SOURCE_CUSTOM) {
+            const points = normalizeMaskPoints(target.MaskPoints);
+            if (points.length >= 3) {
+                appendLoopToPath(parts, layout, matrix, points, point => ({
+                    u: (item.x + point[0]) / unionWidth,
+                    v: (item.y + point[1]) / unionHeight,
+                }));
+            }
+            continue;
+        }
+        const loops = getContoursForSource(source);
+        for (const loop of loops) {
+            appendLoopToPath(parts, layout, matrix, loop, point => ({
+                u: (item.x + point[0] * item.width) / unionWidth,
+                v: (item.y + point[1] * item.height) / unionHeight,
             }));
         }
-        return parts.join("");
-    }
-    const loops = getContoursForMask(maskInfo);
-    for (const loop of loops) {
-        appendLoopToPath(parts, layout, matrix, loop, point => ({ u: point[0], v: point[1] }));
     }
     return parts.join("");
 }
@@ -660,15 +675,20 @@ function hideDraftElements() {
     if (drawSurface) drawSurface.style.pointerEvents = "none";
 }
 
-function updateVertexHandles(layout, matrix, target, sourceW, sourceH) {
-    if (normalizeMaskShape(target.MaskShape) !== MASK_SHAPE_CUSTOM) {
+function updateVertexHandles(info, matrix, target) {
+    const customItem = (info.items || []).find(item => item.source?.kind === MASK_SOURCE_CUSTOM);
+    if (!customItem || !info.union?.width || !info.union?.height) {
         verticesGroup.innerHTML = "";
         return;
     }
     const points = normalizeMaskPoints(target.MaskPoints);
     const circles = [];
+    const unionWidth = Math.max(1, info.union.width);
+    const unionHeight = Math.max(1, info.union.height);
     for (let i = 0; i < points.length; i++) {
-        const world = mapMaskPoint(layout, points[i][0] / Math.max(1, sourceW), points[i][1] / Math.max(1, sourceH));
+        const u = (customItem.x + points[i][0]) / unionWidth;
+        const v = (customItem.y + points[i][1]) / unionHeight;
+        const world = mapMaskPoint(info.layout, u, v);
         const mapped = mapPoint(matrix, world.x, world.y);
         circles.push(`<circle data-vertex="${i}" cx="${mapped.x.toFixed(1)}" cy="${mapped.y.toFixed(1)}" r="7" fill="#62d7ff" stroke="#0b1620" stroke-width="2" style="pointer-events:auto;cursor:grab"/>`);
     }
@@ -718,15 +738,15 @@ export function updateMaskOverlay(target) {
 
     const maskInfo = maskInfoForTarget(target);
     const info = computeClientMaskLayout(target, maskInfo);
-    if (!info || !maskInfo?.plan?.configured) {
+    if (!info || !info.layout || !maskInfo?.plan?.configured) {
         hideEditingElements();
         lastLayout = null;
         return;
     }
-    const { layout, sourceWidth, sourceHeight } = info;
+    const { layout } = info;
     lastLayout = info;
 
-    const outlineD = buildOutlinePath(maskInfo, layout, matrix, target, sourceWidth, sourceHeight);
+    const outlineD = buildOutlinePath(target, info, matrix);
     outlinePath.setAttribute("d", outlineD);
     setDisplay(outlinePath, Boolean(outlineD));
 
@@ -767,5 +787,5 @@ export function updateMaskOverlay(target) {
     setDisplay(rotateLine, true);
     setDisplay(rotateHandle, true);
 
-    updateVertexHandles(layout, matrix, target, sourceWidth, sourceHeight);
+    updateVertexHandles(info, matrix, target);
 }

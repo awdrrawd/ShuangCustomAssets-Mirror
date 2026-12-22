@@ -24,6 +24,13 @@ export const MASK_SHAPE_CALF = "calf";
 export const MASK_BODY_SHAPES = Object.freeze([
     MASK_SHAPE_BODY_UPPER, MASK_SHAPE_BODY_LOWER, MASK_SHAPE_THIGH, MASK_SHAPE_CALF,
 ]);
+/** 蒙版来源开关：三种来源可单独启用并叠加合并；未写 MaskSources 的旧数据按 MaskShape 推导 */
+export const MASK_SOURCE_IMAGE = "image";
+export const MASK_SOURCE_CUSTOM = "custom";
+export const MASK_SOURCE_BODY = "body";
+export const MASK_SOURCE_KEYS = Object.freeze([
+    MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM, MASK_SOURCE_BODY,
+]);
 export const MASK_PART_HEAD = "head";
 export const MASK_PART_ARMS_LEFT = "armsLeft";
 export const MASK_PART_ARMS_RIGHT = "armsRight";
@@ -36,13 +43,24 @@ export const MASK_PART_CALF_LEFT = "calfLeft";
 export const MASK_PART_CALF_RIGHT = "calfRight";
 export const MASK_PART_FEET_LEFT = "feetLeft";
 export const MASK_PART_FEET_RIGHT = "feetRight";
-/** 可多选身体部位全集（顺序即序列化/显示顺序） */
+/** 可多选身体部位全集（顺序即序列化/显示顺序，按层级排列） */
 export const MASK_BODY_PART_KEYS = Object.freeze([
-    MASK_PART_HEAD, MASK_SHAPE_BODY_UPPER, MASK_SHAPE_BODY_LOWER, MASK_SHAPE_THIGH, MASK_SHAPE_CALF,
-    MASK_PART_ARMS_LEFT, MASK_PART_ARMS_RIGHT, MASK_PART_HANDS_LEFT, MASK_PART_HANDS_RIGHT, MASK_PART_FEET,
-    MASK_PART_THIGH_LEFT, MASK_PART_THIGH_RIGHT, MASK_PART_CALF_LEFT, MASK_PART_CALF_RIGHT,
-    MASK_PART_FEET_LEFT, MASK_PART_FEET_RIGHT,
+    MASK_PART_HEAD, MASK_SHAPE_BODY_UPPER,
+    MASK_PART_ARMS_LEFT, MASK_PART_HANDS_LEFT, MASK_PART_ARMS_RIGHT, MASK_PART_HANDS_RIGHT,
+    MASK_SHAPE_BODY_LOWER, MASK_SHAPE_THIGH, MASK_PART_THIGH_LEFT, MASK_PART_THIGH_RIGHT,
+    MASK_SHAPE_CALF, MASK_PART_CALF_LEFT, MASK_PART_CALF_RIGHT,
+    MASK_PART_FEET, MASK_PART_FEET_LEFT, MASK_PART_FEET_RIGHT,
 ]);
+/** 身体部位包含关系：勾选父部位时联动勾选全部子部位；子部位全部选中时自动勾选父部位 */
+export const MASK_PART_CHILDREN = Object.freeze({
+    [MASK_SHAPE_BODY_LOWER]: Object.freeze([MASK_SHAPE_THIGH, MASK_SHAPE_CALF, MASK_PART_FEET]),
+    [MASK_SHAPE_THIGH]: Object.freeze([MASK_PART_THIGH_LEFT, MASK_PART_THIGH_RIGHT]),
+    [MASK_SHAPE_CALF]: Object.freeze([MASK_PART_CALF_LEFT, MASK_PART_CALF_RIGHT]),
+    [MASK_PART_FEET]: Object.freeze([MASK_PART_FEET_LEFT, MASK_PART_FEET_RIGHT]),
+});
+const MASK_PART_PARENTS = Object.freeze(Object.fromEntries(
+    Object.entries(MASK_PART_CHILDREN).flatMap(([parent, children]) => children.map(child => [child, parent]))
+));
 export const MASK_SHAPES = Object.freeze([
     MASK_SHAPE_IMAGE, MASK_SHAPE_CUSTOM, MASK_SHAPE_BODY_PARTS, ...MASK_BODY_SHAPES,
 ]);
@@ -84,6 +102,77 @@ export function normalizeMaskParts(raw) {
     return MASK_BODY_PART_KEYS.filter(key => selected.has(key));
 }
 
+/** 蒙版来源：只接受 image / custom / body，去重并按固定顺序输出。 */
+export function normalizeMaskSources(raw) {
+    if (!Array.isArray(raw)) return [];
+    const selected = new Set();
+    for (const value of raw) {
+        if (typeof value !== "string") continue;
+        const key = value.trim();
+        if (MASK_SOURCE_KEYS.includes(key)) selected.add(key);
+    }
+    return MASK_SOURCE_KEYS.filter(key => selected.has(key));
+}
+
+/** 未写 MaskSources 的旧配置按旧单选 MaskShape 推导；新配置显式空数组表示关闭全部来源。 */
+export function resolveMaskSources(params) {
+    if (params && Array.isArray(params.MaskSources)) return normalizeMaskSources(params.MaskSources);
+    const shape = normalizeMaskShape(params?.MaskShape);
+    if (shape === MASK_SHAPE_CUSTOM) return [MASK_SOURCE_CUSTOM];
+    if (shape === MASK_SHAPE_BODY_PARTS || MASK_BODY_SHAPES.includes(shape)) return [MASK_SOURCE_BODY];
+    return [MASK_SOURCE_IMAGE];
+}
+
+/** 根据启用的来源与部位生成兼容旧客户端的单选 MaskShape 字段。 */
+export function legacyMaskShapeForSources(sources, parts) {
+    const normalized = normalizeMaskSources(sources);
+    const normalizedParts = normalizeMaskParts(parts);
+    if (normalized.includes(MASK_SOURCE_BODY)) {
+        return normalizedParts.length === 1 && MASK_BODY_SHAPES.includes(normalizedParts[0])
+            ? normalizedParts[0] : MASK_SHAPE_BODY_PARTS;
+    }
+    if (normalized.includes(MASK_SOURCE_CUSTOM)) return MASK_SHAPE_CUSTOM;
+    return MASK_SHAPE_IMAGE;
+}
+
+function collectPartDescendants(part, out) {
+    for (const child of MASK_PART_CHILDREN[part] || []) {
+        if (out.includes(child)) continue;
+        out.push(child);
+        collectPartDescendants(child, out);
+    }
+    return out;
+}
+
+/** 勾选/取消身体部位时的联动：父部位带全子部位，子部位全选回填父部位，取消时清掉祖先。 */
+export function toggleMaskPartSelection(current, part, force) {
+    if (!MASK_BODY_PART_KEYS.includes(part)) return normalizeMaskParts(current);
+    const selected = new Set(normalizeMaskParts(current));
+    const nextState = typeof force === "boolean" ? force : !selected.has(part);
+    if (nextState) {
+        selected.add(part);
+        for (const child of collectPartDescendants(part, [])) selected.add(child);
+        let changed = true;
+        while (changed) {
+            changed = false;
+            for (const [parent, children] of Object.entries(MASK_PART_CHILDREN)) {
+                if (selected.has(parent) || !children.every(child => selected.has(child))) continue;
+                selected.add(parent);
+                changed = true;
+            }
+        }
+    } else {
+        selected.delete(part);
+        for (const child of collectPartDescendants(part, [])) selected.delete(child);
+        let ancestor = MASK_PART_PARENTS[part];
+        while (ancestor) {
+            selected.delete(ancestor);
+            ancestor = MASK_PART_PARENTS[ancestor];
+        }
+    }
+    return normalizeMaskParts([...selected]);
+}
+
 export function isBodyMaskShape(shape) {
     const normalized = normalizeMaskShape(shape);
     return normalized === MASK_SHAPE_BODY_PARTS || MASK_BODY_SHAPES.includes(normalized);
@@ -92,8 +181,10 @@ export function isBodyMaskShape(shape) {
 /** 解析当前渲染参数选中的身体部位；旧单部位 shape 当作单元素数组兼容。 */
 export function resolveMaskParts(params) {
     const shape = normalizeMaskShape(params?.MaskShape);
-    if (shape === MASK_SHAPE_BODY_PARTS) return normalizeMaskParts(params?.MaskParts);
-    if (MASK_BODY_SHAPES.includes(shape)) return [shape];
+    const parts = normalizeMaskParts(params?.MaskParts);
+    if (MASK_BODY_SHAPES.includes(shape) && !parts.length) return [shape];
+    if (shape === MASK_SHAPE_BODY_PARTS) return parts;
+    if (resolveMaskSources(params).includes(MASK_SOURCE_BODY)) return parts;
     return [];
 }
 
@@ -207,26 +298,51 @@ export function resolveMaskPlan(params, options = {}) {
     const mode = normalizeMaskMode(params?.MaskMode);
     const composite = getMaskCompositeOperation(mode);
     const shape = normalizeMaskShape(params?.MaskShape);
-    const parts = resolveMaskParts(params);
-    if (shape === MASK_SHAPE_BODY_PARTS) {
-        if (!parts.length) {
-            return { configured: false, source: "body", shape, parts, rawUrl, url: "", mode, composite, allowed: true, invalid: true };
+    const activeSources = resolveMaskSources(params);
+    const sources = [];
+    let invalid = false;
+
+    if (activeSources.includes(MASK_SOURCE_IMAGE) && rawUrl) {
+        const allowed = Boolean(isAllowed(rawUrl));
+        const url = allowed ? resolveUrl(rawUrl) : "";
+        sources.push({ kind: MASK_SOURCE_IMAGE, rawUrl, url, allowed });
+    }
+    if (activeSources.includes(MASK_SOURCE_CUSTOM)) {
+        const points = normalizeMaskPoints(params?.MaskPoints);
+        if (points.length >= 3) {
+            const size = normalizeMaskShapeSize(params?.MaskShapeWidth, params?.MaskShapeHeight, points);
+            sources.push({ kind: MASK_SOURCE_CUSTOM, points, width: size.width, height: size.height });
+        } else {
+            invalid = true;
         }
-        return { configured: true, source: "body", shape, parts, rawUrl, url: "", mode, composite, allowed: true };
     }
-    if (shape !== MASK_SHAPE_IMAGE) {
-        const source = shape === MASK_SHAPE_CUSTOM ? "custom" : "body";
-        if (shape === MASK_SHAPE_CUSTOM && !isCustomShapeReady(params)) {
-            return { configured: false, source, shape, parts: [], rawUrl, url: "", mode, composite, allowed: true, invalid: true };
-        }
-        return { configured: true, source, shape, parts, rawUrl, url: "", mode, composite, allowed: true };
+    if (activeSources.includes(MASK_SOURCE_BODY)) {
+        const parts = resolveMaskParts(params);
+        if (parts.length) sources.push({ kind: MASK_SOURCE_BODY, parts });
+        else invalid = true;
     }
-    if (!rawUrl) {
-        return { configured: false, source: "image", shape: "", parts: [], rawUrl: "", url: "", mode, composite, allowed: true };
-    }
-    const allowed = Boolean(isAllowed(rawUrl));
-    const url = allowed ? resolveUrl(rawUrl) : "";
-    return { configured: true, source: "image", shape: "", parts: [], rawUrl, url, mode, composite, allowed };
+
+    const imageSource = sources.find(source => source.kind === MASK_SOURCE_IMAGE);
+    const bodySource = sources.find(source => source.kind === MASK_SOURCE_BODY);
+    const primary = sources[0];
+    const fallbackSource = activeSources.includes(MASK_SOURCE_CUSTOM) ? MASK_SOURCE_CUSTOM
+        : activeSources.includes(MASK_SOURCE_BODY) ? "body"
+        : activeSources.includes(MASK_SOURCE_IMAGE) ? MASK_SOURCE_IMAGE : "";
+    const parts = bodySource?.parts || (activeSources.includes(MASK_SOURCE_BODY) ? resolveMaskParts(params) : []);
+    const result = {
+        configured: sources.length > 0,
+        source: primary?.kind || fallbackSource,
+        shape,
+        parts,
+        sources,
+        rawUrl,
+        url: imageSource?.url || "",
+        mode,
+        composite,
+        allowed: imageSource ? imageSource.allowed : true,
+    };
+    if (invalid) result.invalid = true;
+    return result;
 }
 
 /**
@@ -246,9 +362,12 @@ export function mergeMaskStatus(textureStatus, maskState, maskConfigured) {
  * 跟随贴图模式（旧行为）沿用贴图矩形；独立模式使用蒙版自己的偏移/缩放/旋转/镜射。
  * @param {{x:number,y:number}|null} [placement] - 身体部位预设的游戏原图绘制原点（角色画布坐标）
  */
-export function computeMaskLayout(params, textureGeometry, sourceWidth, sourceHeight, placement = null) {
+export function computeMaskLayout(params, textureGeometry, sourceWidth, sourceHeight, placement = null, options = {}) {
     const geometry = textureGeometry || {};
-    if (!isMaskShapeIndependent(params)) {
+    const independent = typeof options.independent === "boolean"
+        ? options.independent
+        : isMaskShapeIndependent(params);
+    if (!independent) {
         return {
             independent: false,
             width: finiteNumber(geometry.width, 0),
@@ -294,6 +413,82 @@ export function mapMaskPoint(layout, u, v) {
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
     return { x: layout.centerX + mx * cos - my * sin, y: layout.centerY + mx * sin + my * cos };
+}
+
+/**
+ * 把图片 / 自定义形状 / 身体部位统一到同一套蒙版坐标：
+ * 各来源按自己的基准位置（图片/自定义=贴图锚点，身体部位=游戏实际绘制原点）摆进同一个包围盒，
+ * 再共用一组独立变换。只有「仅图片 + 跟随贴图」保留旧版跟随行为。
+ * @param {object} params - 渲染参数
+ * @param {object} textureGeometry - 捕获到的当前图层几何
+ * @param {Array} sources - getMaskImage 解析后的来源列表
+ * @param {{drawOffsetX?:number, drawOffsetY?:number}} [options] - 覆盖层补 GL/Layering 实际绘制偏移
+ */
+export function computeMaskComposite(params, textureGeometry, sources, options = {}) {
+    const list = Array.isArray(sources) ? sources.filter(source => source && source.width > 0 && source.height > 0) : [];
+    const geometry = textureGeometry || {};
+    const drawOffsetX = finiteNumber(options.drawOffsetX, 0);
+    const drawOffsetY = finiteNumber(options.drawOffsetY, 0);
+    if (list.length === 1 && list[0].kind === MASK_SOURCE_IMAGE && params?.MaskFollowTexture !== false) {
+        const source = list[0];
+        return {
+            follow: true,
+            geometry,
+            layout: computeMaskLayout(params, geometry, source.width, source.height, null, { independent: false }),
+            sourceWidth: source.width,
+            sourceHeight: source.height,
+            union: { x: 0, y: 0, width: source.width, height: source.height },
+            items: [{ source, x: 0, y: 0, width: source.width, height: source.height }],
+        };
+    }
+    const rawItems = [];
+    for (const source of list) {
+        const width = numberOr(source.width, 0);
+        const height = numberOr(source.height, 0);
+        if (!(width > 0 && height > 0)) continue;
+        let x;
+        let y;
+        if (source.kind === MASK_SOURCE_BODY) {
+            const placement = source.placement || {};
+            x = finiteNumber(placement.x, 0) + drawOffsetX;
+            y = finiteNumber(placement.y, 0) + drawOffsetY;
+        } else {
+            x = finiteNumber(geometry.anchorX, 0);
+            y = finiteNumber(geometry.anchorY, 0);
+        }
+        rawItems.push({ source, x, y, width, height });
+    }
+    if (!rawItems.length) {
+        return { follow: false, geometry, layout: null, sourceWidth: 0, sourceHeight: 0, union: null, items: [] };
+    }
+    const minX = Math.min(...rawItems.map(item => item.x));
+    const minY = Math.min(...rawItems.map(item => item.y));
+    const maxX = Math.max(...rawItems.map(item => item.x + item.width));
+    const maxY = Math.max(...rawItems.map(item => item.y + item.height));
+    const unionWidth = Math.max(1, maxX - minX);
+    const unionHeight = Math.max(1, maxY - minY);
+    const union = { x: minX, y: minY, width: unionWidth, height: unionHeight };
+    const layout = computeMaskLayout(params, geometry, unionWidth, unionHeight, { x: minX, y: minY }, { independent: true });
+    return {
+        follow: false,
+        geometry,
+        layout,
+        sourceWidth: unionWidth,
+        sourceHeight: unionHeight,
+        union,
+        items: rawItems.map(item => ({
+            source: item.source,
+            x: item.x - minX,
+            y: item.y - minY,
+            width: item.width,
+            height: item.height,
+        })),
+    };
+}
+
+function numberOr(value, fallback = 0) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : fallback;
 }
 
 /** 首次切换为独立蒙版时，根据当前贴图几何反推字段，确保画面不跳变。 */

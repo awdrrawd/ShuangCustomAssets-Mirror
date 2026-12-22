@@ -17,7 +17,7 @@ import {
     SCALE_DRAG_BTN_X, SCALE_DRAG_BTN_Y, SCALE_DRAG_BTN_W, SCALE_DRAG_BTN_H, SCALE_DRAG_SENSITIVITY,
     ASPECT_LOCK_BTN_X, ASPECT_LOCK_BTN_Y, ASPECT_LOCK_BTN_W, ASPECT_LOCK_BTN_H,
     URL_BOX_X, URL_BOX_Y, URL_BOX_W, URL_BOX_H, FIELD_URL, FIELD_MASK_URL,
-    MASK_URL_BOX_Y, MASK_STEPPER_FIELDS,
+    MASK_URL_BOX_X, MASK_URL_BOX_Y, MASK_URL_BOX_W, MASK_URL_BOX_H, MASK_STEPPER_FIELDS,
     MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H,
     TEXTURE_REFRESH_INTERVAL, TEXTURE_DRAG_REFRESH_INTERVAL,
     stepperPress,
@@ -58,8 +58,12 @@ import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
 import { getLiveTextureItem } from "./textureFocus.js";
 import { drawMaskEditPage, handleMaskEditClick, isMaskConfigured } from "./maskPanel.js";
-import { ensureMaskIndependent } from "./maskTransform.js";
-import { normalizeMaskParts, normalizeMaskPoints, normalizeMaskShape, normalizeMaskShapeSize } from "../lib/textureMask.mjs";
+import { ensureMaskIndependent, setMaskSources } from "./maskTransform.js";
+import {
+    normalizeMaskParts, normalizeMaskPoints, normalizeMaskShape, normalizeMaskShapeSize,
+    normalizeMaskSources, resolveMaskParts, resolveMaskSources, legacyMaskShapeForSources,
+    MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM
+} from "../lib/textureMask.mjs";
 
 /**
  * 获取当前编辑目标对象（全局配置或姿势独立配置）
@@ -96,6 +100,9 @@ export function refreshEditInputs() {
  */
 function inheritGlobalFields(enabled = false) {
     const g = state.tempTextureData;
+    const maskSources = resolveMaskSources(g);
+    const storedMaskParts = normalizeMaskParts(g?.MaskParts);
+    const maskParts = storedMaskParts.length ? storedMaskParts : resolveMaskParts(g);
     return {
         enabled,
         TextureURL: g?.TextureURL || "",
@@ -111,8 +118,9 @@ function inheritGlobalFields(enabled = false) {
         RemoveBackground: g?.RemoveBackground === true,
         MaskURL: g?.MaskURL || "",
         MaskMode: g?.MaskMode === "cut" ? "cut" : "keep",
-        MaskShape: normalizeMaskShape(g?.MaskShape),
-        MaskParts: normalizeMaskParts(g?.MaskParts),
+        MaskSources: maskSources,
+        MaskParts: maskParts,
+        MaskShape: legacyMaskShapeForSources(maskSources, maskParts),
         MaskPoints: normalizeMaskPoints(g?.MaskPoints).map(point => [point[0], point[1]]),
         MaskShapeWidth: Number.isFinite(Number(g?.MaskShapeWidth)) ? Number(g.MaskShapeWidth) : 0,
         MaskShapeHeight: Number.isFinite(Number(g?.MaskShapeHeight)) ? Number(g.MaskShapeHeight) : 0,
@@ -1079,7 +1087,8 @@ export function setFieldValue(field, value) {
     if (field.max !== null) value = Math.min(field.max, value);
 
     const maskTarget = field.maskField ? getEditTarget() : null;
-    if (maskTarget && maskTarget.MaskFollowTexture !== false && normalizeMaskShape(maskTarget.MaskShape) === "") {
+    if (maskTarget && maskTarget.MaskFollowTexture !== false
+        && resolveMaskSources(maskTarget).includes(MASK_SOURCE_IMAGE)) {
         // 首次调整蒙版变换：先把「跟随贴图」无损转换成独立字段，再写入目标字段
         if (!ensureMaskIndependent(maskTarget)) return;
     }
@@ -1135,7 +1144,8 @@ export function setFieldValue(field, value) {
 export function applyStepperChange(field, delta) {
     if (field.maskField) {
         const target = getEditTarget();
-        if (target && target.MaskFollowTexture !== false && normalizeMaskShape(target.MaskShape) === "") {
+        if (target && target.MaskFollowTexture !== false
+            && resolveMaskSources(target).includes(MASK_SOURCE_IMAGE)) {
             if (!ensureMaskIndependent(target)) return;
         }
     }
@@ -1166,6 +1176,10 @@ export function createEditPanelDomInputs() {
         const target = getEditTarget();
         if (!target) return;
         target.MaskURL = maskInput.value.trim();
+        if (target.MaskURL) {
+            const active = resolveMaskSources(target);
+            if (!active.includes(MASK_SOURCE_IMAGE)) setMaskSources(target, [...active, MASK_SOURCE_IMAGE]);
+        }
         state._fieldsDirty = true;
     });
 
@@ -1204,7 +1218,7 @@ export function positionEditPanelInputs() {
     const maskInputsShowing = maskShowing && !state.maskPartSelecting;
     const editShowing = showing && !maskShowing;
     const maskTarget = maskShowing ? getEditTarget() : null;
-    const maskUsesImage = normalizeMaskShape(maskTarget?.MaskShape) === "";
+    const maskUsesImage = resolveMaskSources(maskTarget).includes(MASK_SOURCE_IMAGE);
 
     const urlInput = document.getElementById(FIELD_URL);
     if (urlInput) {
@@ -1222,7 +1236,8 @@ export function positionEditPanelInputs() {
     const maskInput = document.getElementById(FIELD_MASK_URL);
     if (maskInput) {
         if (maskShowing && maskUsesImage) {
-            ElementPosition(FIELD_MASK_URL, URL_BOX_X + URL_BOX_W / 2, MASK_URL_BOX_Y + URL_BOX_H / 2, URL_BOX_W, URL_BOX_H);
+            ElementPosition(FIELD_MASK_URL, MASK_URL_BOX_X + MASK_URL_BOX_W / 2,
+                MASK_URL_BOX_Y + MASK_URL_BOX_H / 2, MASK_URL_BOX_W, MASK_URL_BOX_H);
             if (document.activeElement !== maskInput) {
                 const val = getEditTarget()?.MaskURL || "";
                 if (maskInput.value !== val) maskInput.value = val;
@@ -2104,10 +2119,14 @@ export function handleTextureEditClick(item, textureIndex, data) {
         finalTexture.RemoveBackground = state.tempTextureData?.RemoveBackground === true;
         finalTexture.MaskURL = String(state.tempTextureData?.MaskURL?.trim() || "");
         finalTexture.MaskMode = state.tempTextureData?.MaskMode === "cut" ? "cut" : "keep";
-        finalTexture.MaskShape = normalizeMaskShape(state.tempTextureData?.MaskShape);
-        finalTexture.MaskParts = normalizeMaskParts(state.tempTextureData?.MaskParts);
+        const maskSources = resolveMaskSources(state.tempTextureData);
+        const storedMaskParts = normalizeMaskParts(state.tempTextureData?.MaskParts);
+        const maskParts = storedMaskParts.length ? storedMaskParts : resolveMaskParts(state.tempTextureData);
+        finalTexture.MaskSources = normalizeMaskSources(maskSources);
+        finalTexture.MaskParts = normalizeMaskParts(maskParts);
+        finalTexture.MaskShape = legacyMaskShapeForSources(maskSources, maskParts);
         finalTexture.MaskPoints = normalizeMaskPoints(state.tempTextureData?.MaskPoints);
-        if (finalTexture.MaskShape === "custom" && finalTexture.MaskPoints.length >= 3) {
+        if (maskSources.includes(MASK_SOURCE_CUSTOM) && finalTexture.MaskPoints.length >= 3) {
             const customSize = normalizeMaskShapeSize(
                 state.tempTextureData?.MaskShapeWidth,
                 state.tempTextureData?.MaskShapeHeight,

@@ -2,7 +2,10 @@ import { DEFAULT_TEXTURE } from "./constants.js";
 import {
     MAX_ACTION_SETTINGS, isKnownActionKey, isPreservableActionKey, parseActionKey
 } from "./actionKeys.js";
-import { normalizeMaskParts, normalizeMaskPoints, normalizeMaskShape } from "../lib/textureMask.mjs";
+import {
+    normalizeMaskParts, normalizeMaskPoints, normalizeMaskShape, normalizeMaskSources,
+    resolveMaskSources, legacyMaskShapeForSources
+} from "../lib/textureMask.mjs";
 
 const NUMBER_FIELDS = {
     OffsetX: [-10000, 10000], OffsetY: [-10000, 10000],
@@ -32,12 +35,18 @@ export function sanitizeRenderParams(raw, partial = false) {
     if (typeof raw.MaskURL === "string") result.MaskURL = raw.MaskURL.trim().slice(0, 1000);
     if (raw.MaskMode === "keep" || raw.MaskMode === "cut") result.MaskMode = raw.MaskMode;
     else if (!partial) result.MaskMode = "keep";
+    if (raw.MaskSources !== undefined) result.MaskSources = normalizeMaskSources(raw.MaskSources);
+    else if (raw.MaskShape !== undefined) result.MaskSources = resolveMaskSources({ MaskShape: raw.MaskShape });
     if (raw.MaskShape !== undefined) result.MaskShape = normalizeMaskShape(raw.MaskShape);
     else if (!partial) result.MaskShape = "";
     if (raw.MaskParts !== undefined) result.MaskParts = normalizeMaskParts(raw.MaskParts);
     else if (!partial) result.MaskParts = [];
     if (raw.MaskPoints !== undefined) result.MaskPoints = normalizeMaskPoints(raw.MaskPoints);
     else if (!partial) result.MaskPoints = [];
+    // 只写了新来源字段、没写旧 MaskShape 的完整配置：顺手生成兼容旧客户端的 shape
+    if (!partial && raw.MaskShape === undefined && raw.MaskSources !== undefined) {
+        result.MaskShape = legacyMaskShapeForSources(result.MaskSources, result.MaskParts);
+    }
     const numericFields = partial ? { ...NUMBER_FIELDS, ...ACTION_NUMBER_FIELDS } : NUMBER_FIELDS;
     for (const [key, [min, max]] of Object.entries(numericFields)) {
         const source = raw[key] ?? ((key === "ScaleX" || key === "ScaleY") ? raw.Scale : undefined);

@@ -32,8 +32,9 @@ export const DEFAULT_TEXTURE = {
     RemoveBackground: false, // 自动移除与图片边缘连通的纯色背景（仅静态图）
     MaskURL: "",     // 蒙版图 URL，空 = 无蒙版
     MaskMode: "keep", // "keep" 只保留蒙版内 | "cut" 挖掉蒙版内
-    MaskShape: "",    // ""=图片 | custom=自定义多边形 | bodyParts=多选身体部位 | 旧值 bodyUpper/bodyLower/thigh/calf
-    MaskParts: [],    // 多选身体部位 key 列表（bodyParts 时生效，多个部位轮廓合并成一个蒙版）
+    MaskSources: ["image"], // 启用的蒙版来源（image/custom/body 可叠加合并）；旧数据缺失时按 MaskShape 推导
+    MaskShape: "",    // 兼容旧客户端：""=图片 | custom=自定义多边形 | bodyParts=多选身体部位 | 旧值 bodyUpper/bodyLower/thigh/calf
+    MaskParts: [],    // 多选身体部位 key 列表（body 来源启用时生效，多个部位轮廓合并成一个蒙版）
     MaskPoints: [],   // 自定义多边形顶点（源画布局部坐标 [[x,y], ...]）
     MaskShapeWidth: 0, // 自定义形状源画布宽高（固定后拖顶点不会改变旋转/缩放中心）
     MaskShapeHeight: 0,
@@ -428,10 +429,10 @@ export const MASK_SHAPE_START_X = 1100;
 export const MASK_SHAPE_BTN_W = 126;
 export const MASK_SHAPE_BTN_H = 36;
 export const MASK_SHAPE_GAP = 8;
-/** 身体部位多选页：4×4 网格（头/躯干/四肢及左右拆分），按当前角色原图坐标自动对齐 */
-export const MASK_PARTS_BTN_X = 1220;
+/** 身体部位多选页：4 列分层布局（上半身/下半身 + 左右拆分），按当前角色原图坐标自动对齐 */
+export const MASK_PARTS_BTN_X = 1760;
 export const MASK_PARTS_BTN_Y = 445;
-export const MASK_PARTS_BTN_W = 220;
+export const MASK_PARTS_BTN_W = 170;
 export const MASK_PARTS_BTN_H = 40;
 export const MASK_PART_GRID_X = 1090;
 export const MASK_PART_GRID_Y = 450;
@@ -440,21 +441,20 @@ export const MASK_PART_BTN_H = 32;
 export const MASK_PART_GRID_COLS = 4;
 export const MASK_PART_GRID_GAP_X = 10;
 export const MASK_PART_GRID_GAP_Y = 8;
-export const MASK_PARTS_DONE_X = 1400;
-export const MASK_PARTS_DONE_Y = 704;
-export const MASK_PARTS_DONE_W = 200;
-export const MASK_PARTS_DONE_H = 40;
-export const MASK_PARTS_HINT_Y = 616;
-export const MASK_PARTS_HINT2_Y = 640;
-export const MASK_PARTS_STATUS_Y = 668;
+export const MASK_PARTS_HINT_Y = 656;
+export const MASK_PARTS_HINT2_Y = 680;
+export const MASK_PARTS_STATUS_Y = 706;
+export const MASK_URL_BOX_X = 1200;
 export const MASK_URL_BOX_Y = 445;
-export const MASK_TRUST_X = 1730;
+export const MASK_URL_BOX_W = 280;
+export const MASK_URL_BOX_H = 40;
+export const MASK_TRUST_X = 1490;
 export const MASK_TRUST_Y = 445;
 export const MASK_TRUST_W = 100;
 export const MASK_TRUST_H = 40;
-export const MASK_CUSTOM_BTN_X = 1220;
+export const MASK_CUSTOM_BTN_X = 1600;
 export const MASK_CUSTOM_BTN_Y = 445;
-export const MASK_CUSTOM_BTN_W = 180;
+export const MASK_CUSTOM_BTN_W = 150;
 export const MASK_CUSTOM_BTN_H = 40;
 export const MASK_MODE_KEEP_X = 1220; // 「只保留蒙版内」按钮 X
 export const MASK_MODE_CUT_X = 1455;  // 「挖掉蒙版内」按钮 X
