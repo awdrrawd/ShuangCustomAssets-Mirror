@@ -18,6 +18,7 @@ import { getAnimatedImage, resolveAnimatedFrame } from "@lib/gifPlayer.js";
 import {
     resolveMaskPlan as buildMaskPlan, isMaskTooLarge, mergeMaskStatus,
     normalizeMaskShapeSize, normalizeMaskParts, findBodyGroupAssetUrl, computeBodyLowerPartBands,
+    computeBodyLowerSideSplit, resolveBodyLowerPart,
     getBodyPartGroupName, getBodyGroupFallbackPlacement, MASK_SHAPE_THIGH, MASK_SHAPE_CALF, MASK_PART_FEET
 } from "@lib/textureMask.mjs";
 import { isUrlAllowed, getAnimatedImageEnabled, isCharacterTextureLoadAllowed } from "./settings.js";
@@ -339,11 +340,12 @@ function touchLru(map, key, limit) {
     return value;
 }
 
-/** 获取单个部位（含大腿/小腿/脚 band）的源图或同尺寸裁剪画布；不修改原图。 */
+/** 获取单个部位（含大腿/小腿/脚及左右拆分）的源图或同尺寸裁剪画布；不修改原图。 */
 function getBodyPartMaskCanvas(sourceUrl, image, part) {
     const width = image.naturalWidth || image.width;
     const height = image.naturalHeight || image.height;
-    if (part !== MASK_SHAPE_THIGH && part !== MASK_SHAPE_CALF && part !== MASK_PART_FEET) return image;
+    const target = resolveBodyLowerPart(part);
+    if (!target) return image;
     const key = `${sourceUrl}|${part}|${width}x${height}`;
     const cached = touchLru(BODY_SHAPE_MASK_CACHE, key, BODY_SHAPE_MASK_CACHE_LIMIT);
     if (cached) return cached;
@@ -355,21 +357,33 @@ function getBodyPartMaskCanvas(sourceUrl, image, part) {
     if (!ctx) return image;
     ctx.drawImage(image, 0, 0);
     let bands = null;
+    let pixels = null;
     try {
-        const pixels = ctx.getImageData(0, 0, width, height).data;
+        pixels = ctx.getImageData(0, 0, width, height).data;
         bands = computeBodyLowerPartBands(pixels, width, height);
     } catch (_) {
         // 跨域图片读不到像素时不做裁剪，避免整层完全透明
         bands = null;
     }
     if (bands) {
-        const region = part === MASK_SHAPE_THIGH ? bands.thigh
-            : part === MASK_SHAPE_CALF ? bands.calf : bands.feet;
+        const region = bands[target.band];
         if (!region || region.start >= region.end) {
             ctx.clearRect(0, 0, width, height);
         } else {
             ctx.clearRect(0, 0, width, region.start);
             ctx.clearRect(0, region.end, width, Math.max(0, height - region.end));
+            if (target.side) {
+                const split = computeBodyLowerSideSplit(pixels, width, height, region);
+                const bandHeight = region.end - region.start;
+                if (!split) {
+                    ctx.clearRect(0, 0, width, height);
+                } else if (target.side === "left") {
+                    // 游戏自定义图片里角色左侧在图片右半边
+                    ctx.clearRect(0, region.start, split.splitX, bandHeight);
+                } else {
+                    ctx.clearRect(split.splitX, region.start, width - split.splitX, bandHeight);
+                }
+            }
         }
     }
     BODY_SHAPE_MASK_CACHE.set(key, canvas);

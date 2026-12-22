@@ -30,10 +30,18 @@ export const MASK_PART_ARMS_RIGHT = "armsRight";
 export const MASK_PART_HANDS_LEFT = "handsLeft";
 export const MASK_PART_HANDS_RIGHT = "handsRight";
 export const MASK_PART_FEET = "feet";
+export const MASK_PART_THIGH_LEFT = "thighLeft";
+export const MASK_PART_THIGH_RIGHT = "thighRight";
+export const MASK_PART_CALF_LEFT = "calfLeft";
+export const MASK_PART_CALF_RIGHT = "calfRight";
+export const MASK_PART_FEET_LEFT = "feetLeft";
+export const MASK_PART_FEET_RIGHT = "feetRight";
 /** 可多选身体部位全集（顺序即序列化/显示顺序） */
 export const MASK_BODY_PART_KEYS = Object.freeze([
     MASK_PART_HEAD, MASK_SHAPE_BODY_UPPER, MASK_SHAPE_BODY_LOWER, MASK_SHAPE_THIGH, MASK_SHAPE_CALF,
     MASK_PART_ARMS_LEFT, MASK_PART_ARMS_RIGHT, MASK_PART_HANDS_LEFT, MASK_PART_HANDS_RIGHT, MASK_PART_FEET,
+    MASK_PART_THIGH_LEFT, MASK_PART_THIGH_RIGHT, MASK_PART_CALF_LEFT, MASK_PART_CALF_RIGHT,
+    MASK_PART_FEET_LEFT, MASK_PART_FEET_RIGHT,
 ]);
 export const MASK_SHAPES = Object.freeze([
     MASK_SHAPE_IMAGE, MASK_SHAPE_CUSTOM, MASK_SHAPE_BODY_PARTS, ...MASK_BODY_SHAPES,
@@ -144,9 +152,31 @@ export function getBodyPartGroupName(part) {
         case MASK_SHAPE_THIGH:
         case MASK_SHAPE_CALF:
         case MASK_PART_FEET:
+        case MASK_PART_THIGH_LEFT:
+        case MASK_PART_THIGH_RIGHT:
+        case MASK_PART_CALF_LEFT:
+        case MASK_PART_CALF_RIGHT:
+        case MASK_PART_FEET_LEFT:
+        case MASK_PART_FEET_RIGHT:
             return "BodyLower";
         default:
             return "";
+    }
+}
+
+/** 把大腿/小腿/脚的整段或左右拆分键解析成 BodyLower 的裁剪段与侧别。 */
+export function resolveBodyLowerPart(part) {
+    switch (part) {
+        case MASK_SHAPE_THIGH: return { band: MASK_SHAPE_THIGH, side: "" };
+        case MASK_SHAPE_CALF: return { band: MASK_SHAPE_CALF, side: "" };
+        case MASK_PART_FEET: return { band: MASK_PART_FEET, side: "" };
+        case MASK_PART_THIGH_LEFT: return { band: MASK_SHAPE_THIGH, side: "left" };
+        case MASK_PART_THIGH_RIGHT: return { band: MASK_SHAPE_THIGH, side: "right" };
+        case MASK_PART_CALF_LEFT: return { band: MASK_SHAPE_CALF, side: "left" };
+        case MASK_PART_CALF_RIGHT: return { band: MASK_SHAPE_CALF, side: "right" };
+        case MASK_PART_FEET_LEFT: return { band: MASK_PART_FEET, side: "left" };
+        case MASK_PART_FEET_RIGHT: return { band: MASK_PART_FEET, side: "right" };
+        default: return null;
     }
 }
 
@@ -415,4 +445,28 @@ export function computeBodyLowerPartBands(rgba, width, height, options = {}) {
         calf: { start: folded ? bottom + 1 : knee, end: folded ? bottom + 1 : Math.min(bottom + 1, ankle) },
         feet: { start: folded ? bottom + 1 : ankle, end: bottom + 1 },
     };
+}
+/**
+ * 在 BodyLower 的某个裁剪段里量出角色左右分界线。
+ * 游戏自定义图片中角色左侧位于图片右侧，所以 left 保留 x >= splitX、right 保留 x < splitX。
+ * 返回 alpha 包围盒与中线；整段没有可见像素时返回 null。
+ */
+export function computeBodyLowerSideSplit(rgba, width, height, region, options = {}) {
+    if (!rgba || !(width > 0) || !(height > 0) || !region) return null;
+    const threshold = finiteNumber(options.threshold, 8);
+    const start = Math.max(0, Math.floor(finiteNumber(region.start, 0)));
+    const end = Math.min(height, Math.ceil(finiteNumber(region.end, 0)));
+    if (end <= start) return null;
+    let minX = width;
+    let maxX = -1;
+    for (let y = start; y < end; y++) {
+        const row = y * width * 4;
+        for (let x = 0; x < width; x++) {
+            if (rgba[row + x * 4 + 3] <= threshold) continue;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+        }
+    }
+    if (maxX < minX) return null;
+    return { minX, maxX, splitX: Math.round((minX + maxX) / 2) };
 }

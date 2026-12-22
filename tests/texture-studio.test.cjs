@@ -205,7 +205,7 @@ test("mask fields survive texture studio normalization and export", () => {
         MaskURL: "  https://example.com/mask.png  ",
         MaskMode: "cut",
         MaskShape: " custom ",
-        MaskParts: ["handsRight", "head", "handsLeft", "head", "bad"],
+        MaskParts: ["handsRight", "thighLeft", "head", "handsLeft", "head", "bad"],
         MaskPoints: [[1.4, -2], [100, 200], [5000, 9000], null],
         MaskShapeWidth: 99999,
         MaskShapeHeight: -5,
@@ -221,14 +221,14 @@ test("mask fields survive texture studio normalization and export", () => {
         ActionSettings: {
             Hogtied: {
                 enabled: true, MaskURL: "https://example.com/pose.png", MaskMode: "keep",
-                MaskShape: "bodyParts", MaskParts: ["feet", "head"], MaskOffsetX: 12, MaskFollowTexture: false
+                MaskShape: "bodyParts", MaskParts: ["feet", "head", "calfRight"], MaskOffsetX: 12, MaskFollowTexture: false
             }
         }
     });
     assert.equal(texture.MaskURL, "https://example.com/mask.png");
     assert.equal(texture.MaskMode, "cut");
     assert.equal(texture.MaskShape, "custom");
-    assert.deepEqual(texture.MaskParts, ["head", "handsLeft", "handsRight"]);
+    assert.deepEqual(texture.MaskParts, ["head", "handsLeft", "handsRight", "thighLeft"]);
     assert.deepEqual(texture.MaskPoints, [[1, 0], [100, 200], [5000, 8192]]);
     assert.equal(texture.MaskShapeWidth, 8192);
     assert.equal(texture.MaskShapeHeight, 0);
@@ -244,7 +244,7 @@ test("mask fields survive texture studio normalization and export", () => {
     assert.equal(texture.ActionSettings.Hogtied.MaskURL, "https://example.com/pose.png");
     assert.equal(texture.ActionSettings.Hogtied.MaskMode, "keep");
     assert.equal(texture.ActionSettings.Hogtied.MaskShape, "bodyParts");
-    assert.deepEqual(texture.ActionSettings.Hogtied.MaskParts, ["head", "feet"]);
+    assert.deepEqual(texture.ActionSettings.Hogtied.MaskParts, ["head", "feet", "calfRight"]);
     assert.equal(texture.ActionSettings.Hogtied.MaskOffsetX, 12);
     assert.equal(texture.ActionSettings.Hogtied.MaskFollowTexture, false);
     assert.equal(core.normalizeTexture({ MaskMode: "weird" }).MaskMode, "keep");

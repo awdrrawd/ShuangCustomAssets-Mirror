@@ -992,6 +992,16 @@ test('body lower part band detection separates thigh and calf for standing and k
     assert.equal(foldedBands.calf.start, foldedBands.calf.end);
     assert.equal(foldedBands.feet.start, foldedBands.feet.end);
     assert.equal(api.mask.computeBodyLowerPartBands(new Uint8ClampedArray(16), 2, 2), null);
+
+    // 大腿/小腿/脚额外支持左右拆分；左右分界线按该段 alpha 包围盒中线计算
+    assert.deepEqual(plainJson(api.mask.computeBodyLowerSideSplit(standing, 20, 20, bands.thigh)),
+        { minX: 0, maxX: 19, splitX: 10 });
+    assert.equal(api.mask.computeBodyLowerSideSplit(new Uint8ClampedArray(20 * 20 * 4), 20, 20, bands.thigh), null);
+    assert.equal(api.mask.getBodyPartGroupName('thighLeft'), 'BodyLower');
+    assert.deepEqual(plainJson(api.mask.resolveBodyLowerPart('calfRight')), { band: 'calf', side: 'right' });
+    assert.deepEqual(plainJson(api.mask.normalizeMaskParts(['feetRight', 'thighLeft', 'bad'])),
+        ['thighLeft', 'feetRight']);
+    assert.equal(api.mask.resolveMaskPlan({ MaskShape: 'bodyParts', MaskParts: ['thighLeft', 'calfRight'] }).configured, true);
 });
 
 test('mask contour tracing returns disjoint loops for alpha islands', () => {
@@ -1046,19 +1056,29 @@ test('mask shape tabs choose multi-select body parts, custom polygons and clear 
     assert.equal(target.MaskOffsetX, 0);
     assert.equal(target.MaskScaleX, 100);
 
-    // BODY_PART_OPTIONS 索引 7/8 是左手/右手：可分开也可一起
-    clickPart(7);
+    // 不同部位（头/躯干/腿/左右拆分/手）全部可任意多选组合，不只是左右手
+    clickPart(0);
     assert.equal(target.MaskShape, 'bodyParts');
-    assert.deepEqual(plainJson(target.MaskParts), ['bodyUpper', 'handsLeft']);
+    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper']);
+    clickPart(4);
+    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'thigh']);
     clickPart(8);
-    assert.deepEqual(plainJson(target.MaskParts), ['bodyUpper', 'handsLeft', 'handsRight']);
-    clickPart(7);
-    assert.deepEqual(plainJson(target.MaskParts), ['bodyUpper', 'handsRight']);
+    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'thigh', 'calfLeft']);
+    clickPart(14);
+    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'thigh', 'handsLeft', 'calfLeft']);
+    clickPart(15);
+    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'thigh', 'handsLeft', 'handsRight', 'calfLeft']);
+    clickPart(14);
+    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'thigh', 'handsRight', 'calfLeft']);
     assert.equal(target.MaskOffsetY, 0);
 
     hit = { x: api.constants.MASK_PARTS_DONE_X, y: api.constants.MASK_PARTS_DONE_Y };
     api.maskPanel.handleMaskEditClick(null, 0, target);
     assert.equal(api.shared.state.maskPartSelecting, false);
+    // 旧数据里的单选形状和普通多选仍按原值兼容
+    const legacyCombined = { MaskShape: 'bodyParts', MaskParts: ['bodyUpper', 'handsLeft', 'handsRight'] };
+    assert.deepEqual(plainJson(api.mask.resolveMaskParts(legacyCombined)),
+        ['bodyUpper', 'handsLeft', 'handsRight']);
 
     clickShape(1);
     assert.equal(target.MaskShape, 'custom');

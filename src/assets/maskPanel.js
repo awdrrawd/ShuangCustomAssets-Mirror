@@ -32,6 +32,8 @@ import {
     MASK_SHAPE_BODY_LOWER, MASK_SHAPE_THIGH, MASK_SHAPE_CALF,
     MASK_PART_HEAD, MASK_PART_ARMS_LEFT, MASK_PART_ARMS_RIGHT,
     MASK_PART_HANDS_LEFT, MASK_PART_HANDS_RIGHT, MASK_PART_FEET,
+    MASK_PART_THIGH_LEFT, MASK_PART_THIGH_RIGHT, MASK_PART_CALF_LEFT, MASK_PART_CALF_RIGHT,
+    MASK_PART_FEET_LEFT, MASK_PART_FEET_RIGHT,
     MASK_BODY_SHAPES, normalizeMaskShape, normalizeMaskParts, resolveMaskParts, resolveMaskPlan
 } from "@lib/textureMask.mjs";
 import {
@@ -62,13 +64,19 @@ const BODY_PART_OPTIONS = [
     { key: MASK_PART_HEAD, labelKey: "editPanel.mask_part_head" },
     { key: MASK_SHAPE_BODY_UPPER, labelKey: "editPanel.mask_shape_body_upper" },
     { key: MASK_SHAPE_BODY_LOWER, labelKey: "editPanel.mask_shape_body_lower" },
+    { key: MASK_PART_FEET, labelKey: "editPanel.mask_part_feet" },
     { key: MASK_SHAPE_THIGH, labelKey: "editPanel.mask_shape_thigh" },
+    { key: MASK_PART_THIGH_LEFT, labelKey: "editPanel.mask_part_thigh_left" },
+    { key: MASK_PART_THIGH_RIGHT, labelKey: "editPanel.mask_part_thigh_right" },
     { key: MASK_SHAPE_CALF, labelKey: "editPanel.mask_shape_calf" },
+    { key: MASK_PART_CALF_LEFT, labelKey: "editPanel.mask_part_calf_left" },
+    { key: MASK_PART_CALF_RIGHT, labelKey: "editPanel.mask_part_calf_right" },
+    { key: MASK_PART_FEET_LEFT, labelKey: "editPanel.mask_part_feet_left" },
+    { key: MASK_PART_FEET_RIGHT, labelKey: "editPanel.mask_part_feet_right" },
     { key: MASK_PART_ARMS_LEFT, labelKey: "editPanel.mask_part_arms_left" },
     { key: MASK_PART_ARMS_RIGHT, labelKey: "editPanel.mask_part_arms_right" },
     { key: MASK_PART_HANDS_LEFT, labelKey: "editPanel.mask_part_hands_left" },
-    { key: MASK_PART_HANDS_RIGHT, labelKey: "editPanel.mask_part_hands_right" },
-    { key: MASK_PART_FEET, labelKey: "editPanel.mask_part_feet" }
+    { key: MASK_PART_HANDS_RIGHT, labelKey: "editPanel.mask_part_hands_right" }
 ];
 
 function maskStatusText(mask) {

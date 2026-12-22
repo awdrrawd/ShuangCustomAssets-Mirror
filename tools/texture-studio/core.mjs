@@ -47,8 +47,10 @@ export const MAX_MASK_POINTS = 256;
 export const MAX_MASK_SHAPE_DIM = 8192;
 const MASK_BODY_PARTS = Object.freeze([
     "head", "bodyUpper", "bodyLower", "thigh", "calf",
-    "armsLeft", "armsRight", "handsLeft", "handsRight", "feet"
+    "armsLeft", "armsRight", "handsLeft", "handsRight", "feet",
+    "thighLeft", "thighRight", "calfLeft", "calfRight", "feetLeft", "feetRight"
 ]);
+
 const MASK_SHAPES = Object.freeze(["", "custom", "bodyParts", "bodyUpper", "bodyLower", "thigh", "calf"]);
 
 const NUMBER_RANGES = Object.freeze({

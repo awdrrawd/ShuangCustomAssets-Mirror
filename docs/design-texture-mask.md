@@ -410,7 +410,7 @@ canvas 合成函数抽成可测试的纯逻辑（例如 `src/lib/textureMask.mjs
 
 - **数据**：`MaskShape`（`""` 图片 / `custom` 自定义 / `bodyUpper` / `bodyLower` / `thigh` / `calf`）、`MaskPoints` + `MaskShapeWidth/Height`、`MaskFollowTexture`，以及独立 `MaskOffsetX/Y`、`MaskScaleX/Y`、`MaskScaleLocked`、`MaskRotation`、`MaskMirrorH/V`。旧配置缺少新字段时仍按「跟随贴图」渲染。
 - **方式**：图片蒙版首次调整或打开蒙版页时，按当前贴图几何把旧布局换算成独立字段，画面不跳；`MaskFollowTexture` 可随时切回。独立蒙版在 `tempCanvas` 中脱离贴图 transform，用自己的布局绘制后仍做 `destination-in/out`。
-- **游戏身体轮廓**：直接读取当前角色 `C.DrawnAssets` 中 `BodyUpper` / `BodyLower` 的 AssetGroup 原图（角色体型、姿势、模组身体都通过游戏自身的绘制 URL）。定位优先调用 BC `CommonDrawComputeDrawingCoordinates`（含姿势位移），回退 500x1000 常量；`thigh`/`calf` 用 alpha 轮廓自动找胯部/膝/踝分段，跪姿仅有大腿，小腿为空；全身姿势没有 `BodyLower` 时状态 `unavailable`，整层贴图不绘制（不会回退成无蒙版原图）。
+- **游戏身体轮廓**：直接读取当前角色 `C.DrawnAssets` 中 `BodyUpper` / `BodyLower` 的 AssetGroup 原图（角色体型、姿势、模组身体都通过游戏自身的绘制 URL）。定位优先调用 BC `CommonDrawComputeDrawingCoordinates`（含姿势位移），回退 500x1000 常量；`thigh`/`calf`/`feet` 用 alpha 轮廓自动找胯部/膝/踝分段，跪姿仅有大腿，小腿/脚为空；`thighLeft/Right`、`calfLeft/Right`、`feetLeft/Right` 再按对应分段的 alpha 包围盒中线拆分（游戏设置中角色左侧位于图片右侧）。所有 `MaskParts` 任意多选后按游戏坐标叠加。全身姿势没有 `BodyLower` 时状态 `unavailable`，整层贴图不绘制（不会回退成无蒙版原图）。
 - **自定义形状**：局部坐标单多边形，固定源画布尺寸后拖动顶点不会改变中心；蒙版页在角色预览上用 SVG 顶点/手柄编辑。
 - **边缘轮廓**：`maskContour.mjs` 对蒙版 alpha 做边界追踪/RDP 简化，`maskOverlay.js` 把轮廓、虚线框、8 个缩放手柄、旋转手柄和自定义顶点叠在角色预览上；移动/缩放/旋转/顶点拖动直接写独立字段。
 - **图/asset 细节**：身体部位图像与裁剪结果按 URL/部位/尺寸 LRU 缓存 24 项；图片蒙版与身体原图都走 `getCorsImage`（非玩家贴图静态缓存）。渲染缓存 key 纳入形状、顶点、布局和蒙版 render epoch；刷新悬浮球重试蒙版图片/身体源图。
