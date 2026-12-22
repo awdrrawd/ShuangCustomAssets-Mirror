@@ -33,6 +33,7 @@ export const DEFAULT_TEXTURE = {
     MaskURL: "",     // 蒙版图 URL，空 = 无蒙版
     MaskMode: "keep", // "keep" 只保留蒙版内 | "cut" 挖掉蒙版内
     MaskSources: ["image"], // 启用的蒙版来源（image/custom/body 可叠加合并）；旧数据缺失时按 MaskShape 推导
+    MaskSourceTransforms: {}, // 多来源时每个来源独立的变换：{ image|custom|body: { MaskOffsetX/Y, ... } }
     MaskShape: "",    // 兼容旧客户端：""=图片 | custom=自定义多边形 | bodyParts=多选身体部位 | 旧值 bodyUpper/bodyLower/thigh/calf
     MaskParts: [],    // 多选身体部位 key 列表（body 来源启用时生效，多个部位轮廓合并成一个蒙版）
     MaskPoints: [],   // 自定义多边形顶点（源画布局部坐标 [[x,y], ...]）
@@ -444,6 +445,10 @@ export const MASK_PART_GRID_GAP_Y = 8;
 export const MASK_PARTS_HINT_Y = 696;
 export const MASK_PARTS_HINT2_Y = 720;
 export const MASK_PARTS_STATUS_Y = 746;
+export const MASK_PARTS_BACK_X = 1360;
+export const MASK_PARTS_BACK_Y = 790;
+export const MASK_PARTS_BACK_W = 280;
+export const MASK_PARTS_BACK_H = 40;
 export const MASK_URL_BOX_X = 1200;
 export const MASK_URL_BOX_Y = 445;
 export const MASK_URL_BOX_W = 280;
@@ -477,6 +482,10 @@ export const MASK_MIRROR_V_X = 1610;
 export const MASK_MIRROR_Y = 724;
 export const MASK_MIRROR_W = 100;
 export const MASK_MIRROR_H = 40;
+export const MASK_TARGET_BTN_X = 1450; // 多来源时切换下方变换字段调整哪个来源
+export const MASK_TARGET_BTN_Y = 540;
+export const MASK_TARGET_BTN_W = 360;
+export const MASK_TARGET_BTN_H = 40;
 export const MASK_CLEAR_X = 1100;     // 「清除蒙版」按钮
 export const MASK_CLEAR_Y = 850;
 export const MASK_BACK_X = 1280;      // 「返回编辑面板」按钮

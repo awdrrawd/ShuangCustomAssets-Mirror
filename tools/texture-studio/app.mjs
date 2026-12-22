@@ -55,6 +55,7 @@ const RENDER_FIELDS = [
     ["maskUrl", "MaskURL"],
     ["maskMode", "MaskMode"],
     ["maskSources", "MaskSources"],
+    ["maskSourceTransforms", "MaskSourceTransforms"],
     ["maskShape", "MaskShape"],
     ["maskParts", "MaskParts"],
     ["maskPoints", "MaskPoints"],
@@ -74,7 +75,7 @@ const RENDER_FIELDS = [
 const POSE_FIELDS = [
     "url", "offsetX", "offsetY", "scaleX", "scaleY", "scaleLocked", "rotation", "opacity",
     "visible", "mirrorH", "mirrorV", "removeBackground", "maskUrl", "maskMode",
-    "maskSources", "maskShape", "maskParts", "maskPoints", "maskShapeWidth", "maskShapeHeight", "maskFollowTexture",
+    "maskSources", "maskSourceTransforms", "maskShape", "maskParts", "maskPoints", "maskShapeWidth", "maskShapeHeight", "maskFollowTexture",
     "maskOffsetX", "maskOffsetY", "maskScaleX", "maskScaleY", "maskScaleLocked",
     "maskRotation", "maskMirrorH", "maskMirrorV"
 ];
@@ -115,6 +116,7 @@ const state = {
         maskUrl: "",
         maskMode: "keep",
         maskSources: ["image"],
+        maskSourceTransforms: {},
         maskShape: "",
         maskParts: [],
         maskPoints: [],
@@ -2103,6 +2105,7 @@ function currentTextureObject(includePoses) {
         MaskURL: state.sca.maskUrl,
         MaskMode: state.sca.maskMode,
         MaskSources: clonePlain(state.sca.maskSources || []),
+        MaskSourceTransforms: clonePlain(state.sca.maskSourceTransforms || {}),
         MaskShape: state.sca.maskShape,
         MaskParts: clonePlain(state.sca.maskParts || []),
         MaskPoints: clonePlain(state.sca.maskPoints || []),
@@ -2265,6 +2268,7 @@ function loadImportedTexture(index, { stash = true } = {}) {
     state.sca.maskUrl = texture.MaskURL || "";
     state.sca.maskMode = texture.MaskMode === "cut" ? "cut" : "keep";
     state.sca.maskSources = clonePlain(texture.MaskSources || []);
+    state.sca.maskSourceTransforms = clonePlain(texture.MaskSourceTransforms || {});
     state.sca.maskShape = texture.MaskShape || "";
     state.sca.maskParts = clonePlain(texture.MaskParts || []);
     state.sca.maskPoints = clonePlain(texture.MaskPoints || []);

@@ -4,7 +4,7 @@ import {
 } from "./actionKeys.js";
 import {
     normalizeMaskParts, normalizeMaskPoints, normalizeMaskShape, normalizeMaskSources,
-    resolveMaskSources, legacyMaskShapeForSources
+    normalizeMaskSourceTransforms, resolveMaskSources, legacyMaskShapeForSources
 } from "../lib/textureMask.mjs";
 
 const NUMBER_FIELDS = {
@@ -37,6 +37,11 @@ export function sanitizeRenderParams(raw, partial = false) {
     else if (!partial) result.MaskMode = "keep";
     if (raw.MaskSources !== undefined) result.MaskSources = normalizeMaskSources(raw.MaskSources);
     else if (raw.MaskShape !== undefined) result.MaskSources = resolveMaskSources({ MaskShape: raw.MaskShape });
+    if (raw.MaskSourceTransforms !== undefined) {
+        result.MaskSourceTransforms = normalizeMaskSourceTransforms(raw.MaskSourceTransforms);
+    } else if (!partial) {
+        result.MaskSourceTransforms = {};
+    }
     if (raw.MaskShape !== undefined) result.MaskShape = normalizeMaskShape(raw.MaskShape);
     else if (!partial) result.MaskShape = "";
     if (raw.MaskParts !== undefined) result.MaskParts = normalizeMaskParts(raw.MaskParts);

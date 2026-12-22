@@ -31,6 +31,23 @@ export const MASK_SOURCE_BODY = "body";
 export const MASK_SOURCE_KEYS = Object.freeze([
     MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM, MASK_SOURCE_BODY,
 ]);
+/** 多来源时每个来源可独立保存的变换字段（与旧单一 MaskOffsetX 等字段同名） */
+export const MASK_SOURCE_TRANSFORM_FIELDS = Object.freeze([
+    "MaskOffsetX", "MaskOffsetY", "MaskScaleX", "MaskScaleY",
+    "MaskScaleLocked", "MaskRotation", "MaskMirrorH", "MaskMirrorV",
+]);
+const MASK_SOURCE_TRANSFORM_NUMERIC = Object.freeze({
+    MaskOffsetX: [0, -10000, 10000],
+    MaskOffsetY: [0, -10000, 10000],
+    MaskScaleX: [100, 0, 2000],
+    MaskScaleY: [100, 0, 2000],
+    MaskRotation: [0, -360, 360],
+});
+const MASK_SOURCE_TRANSFORM_BOOLEAN = Object.freeze({
+    MaskScaleLocked: true,
+    MaskMirrorH: false,
+    MaskMirrorV: false,
+});
 export const MASK_PART_HEAD = "head";
 export const MASK_PART_ARMS_LEFT = "armsLeft";
 export const MASK_PART_ARMS_RIGHT = "armsRight";
@@ -122,6 +139,67 @@ export function resolveMaskSources(params) {
     if (shape === MASK_SHAPE_CUSTOM) return [MASK_SOURCE_CUSTOM];
     if (shape === MASK_SHAPE_BODY_PARTS || MASK_BODY_SHAPES.includes(shape)) return [MASK_SOURCE_BODY];
     return [MASK_SOURCE_IMAGE];
+}
+
+/** 单个蒙版来源的默认独立变换（不位移、100% 缩放、不旋转/镜射）。 */
+export function defaultMaskSourceTransform() {
+    return {
+        MaskOffsetX: 0, MaskOffsetY: 0,
+        MaskScaleX: 100, MaskScaleY: 100, MaskScaleLocked: true,
+        MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false,
+    };
+}
+
+/** 归一化单个来源的独立变换；缺失字段回落到默认值。 */
+export function normalizeMaskSourceTransform(raw) {
+    const result = defaultMaskSourceTransform();
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
+    for (const [field, [fallback, min, max]] of Object.entries(MASK_SOURCE_TRANSFORM_NUMERIC)) {
+        const value = raw[field];
+        if (value === undefined || value === null || value === "") {
+            result[field] = fallback;
+            continue;
+        }
+        const number = Number(value);
+        result[field] = Number.isFinite(number)
+            ? Math.max(min, Math.min(max, Math.trunc(number)))
+            : fallback;
+    }
+    for (const [field, fallback] of Object.entries(MASK_SOURCE_TRANSFORM_BOOLEAN)) {
+        result[field] = typeof raw[field] === "boolean" ? raw[field] : fallback;
+    }
+    return result;
+}
+
+/** 归一化多来源变换表：只保留 image/custom/body。 */
+export function normalizeMaskSourceTransforms(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const result = {};
+    for (const source of MASK_SOURCE_KEYS) {
+        const entry = raw[source];
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+        result[source] = normalizeMaskSourceTransform(entry);
+    }
+    return result;
+}
+
+/** 读取指定来源实际生效的变换：优先 MaskSourceTransforms，否则回退旧的单一变换字段。 */
+export function resolveMaskSourceTransform(params, sourceKey) {
+    const map = params?.MaskSourceTransforms;
+    const entry = map && typeof map === "object" && !Array.isArray(map) ? map[sourceKey] : null;
+    if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+        return normalizeMaskSourceTransform(entry);
+    }
+    return normalizeMaskSourceTransform({
+        MaskOffsetX: params?.MaskOffsetX,
+        MaskOffsetY: params?.MaskOffsetY,
+        MaskScaleX: params?.MaskScaleX,
+        MaskScaleY: params?.MaskScaleY,
+        MaskScaleLocked: params?.MaskScaleLocked,
+        MaskRotation: params?.MaskRotation,
+        MaskMirrorH: params?.MaskMirrorH,
+        MaskMirrorV: params?.MaskMirrorV,
+    });
 }
 
 /** 根据启用的来源与部位生成兼容旧客户端的单选 MaskShape 字段。 */
@@ -419,9 +497,10 @@ export function mapMaskPoint(layout, u, v) {
 }
 
 /**
- * 把图片 / 自定义形状 / 身体部位统一到同一套蒙版坐标：
- * 各来源按自己的基准位置（图片/自定义=贴图锚点，身体部位=游戏实际绘制原点）摆进同一个包围盒，
- * 再共用一组独立变换。只有「仅图片 + 跟随贴图」保留旧版跟随行为。
+ * 把图片 / 自定义形状 / 身体部位统一到同一张蒙版画布：
+ * 每个来源仍按自己的基准位置（图片/自定义=贴图锚点，身体部位=游戏实际绘制原点），
+ * 但各自使用独立的偏移/缩放/旋转/镜射（多来源时由 MaskSourceTransforms 保存）。
+ * 只有「仅图片 + 跟随贴图」保留旧版跟随行为。
  * @param {object} params - 渲染参数
  * @param {object} textureGeometry - 捕获到的当前图层几何
  * @param {Array} sources - getMaskImage 解析后的来源列表
@@ -434,58 +513,47 @@ export function computeMaskComposite(params, textureGeometry, sources, options =
     const drawOffsetY = finiteNumber(options.drawOffsetY, 0);
     if (list.length === 1 && list[0].kind === MASK_SOURCE_IMAGE && params?.MaskFollowTexture !== false) {
         const source = list[0];
+        const layout = computeMaskLayout(params, geometry, source.width, source.height, null, { independent: false });
         return {
             follow: true,
             geometry,
-            layout: computeMaskLayout(params, geometry, source.width, source.height, null, { independent: false }),
+            layout,
             sourceWidth: source.width,
             sourceHeight: source.height,
-            union: { x: 0, y: 0, width: source.width, height: source.height },
-            items: [{ source, x: 0, y: 0, width: source.width, height: source.height }],
+            items: [{ source, layout, width: source.width, height: source.height }],
         };
     }
-    const rawItems = [];
+    const items = [];
     for (const source of list) {
         const width = numberOr(source.width, 0);
         const height = numberOr(source.height, 0);
         if (!(width > 0 && height > 0)) continue;
-        let x;
-        let y;
+        let baseX;
+        let baseY;
         if (source.kind === MASK_SOURCE_BODY) {
             const placement = source.placement || {};
-            x = finiteNumber(placement.x, 0) + drawOffsetX;
-            y = finiteNumber(placement.y, 0) + drawOffsetY;
+            baseX = finiteNumber(placement.x, 0) + drawOffsetX;
+            baseY = finiteNumber(placement.y, 0) + drawOffsetY;
         } else {
-            x = finiteNumber(geometry.anchorX, 0);
-            y = finiteNumber(geometry.anchorY, 0);
+            baseX = finiteNumber(geometry.anchorX, 0);
+            baseY = finiteNumber(geometry.anchorY, 0);
         }
-        rawItems.push({ source, x, y, width, height });
+        const transform = resolveMaskSourceTransform(params, source.kind);
+        const layout = computeMaskLayout(transform, geometry, width, height,
+            { x: baseX, y: baseY }, { independent: true });
+        items.push({ source, layout, width, height });
     }
-    if (!rawItems.length) {
-        return { follow: false, geometry, layout: null, sourceWidth: 0, sourceHeight: 0, union: null, items: [] };
+    if (!items.length) {
+        return { follow: false, geometry, layout: null, sourceWidth: 0, sourceHeight: 0, items: [] };
     }
-    const minX = Math.min(...rawItems.map(item => item.x));
-    const minY = Math.min(...rawItems.map(item => item.y));
-    const maxX = Math.max(...rawItems.map(item => item.x + item.width));
-    const maxY = Math.max(...rawItems.map(item => item.y + item.height));
-    const unionWidth = Math.max(1, maxX - minX);
-    const unionHeight = Math.max(1, maxY - minY);
-    const union = { x: minX, y: minY, width: unionWidth, height: unionHeight };
-    const layout = computeMaskLayout(params, geometry, unionWidth, unionHeight, { x: minX, y: minY }, { independent: true });
+    const primary = items[0];
     return {
         follow: false,
         geometry,
-        layout,
-        sourceWidth: unionWidth,
-        sourceHeight: unionHeight,
-        union,
-        items: rawItems.map(item => ({
-            source: item.source,
-            x: item.x - minX,
-            y: item.y - minY,
-            width: item.width,
-            height: item.height,
-        })),
+        layout: primary.layout,
+        sourceWidth: primary.width,
+        sourceHeight: primary.height,
+        items,
     };
 }
 

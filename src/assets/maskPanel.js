@@ -15,6 +15,8 @@ import {
     MASK_PART_GRID_X, MASK_PART_GRID_Y, MASK_PART_BTN_W, MASK_PART_BTN_H,
     MASK_PART_GRID_GAP_X, MASK_PART_GRID_GAP_Y,
     MASK_PARTS_HINT_Y, MASK_PARTS_HINT2_Y, MASK_PARTS_STATUS_Y,
+    MASK_PARTS_BACK_X, MASK_PARTS_BACK_Y, MASK_PARTS_BACK_W, MASK_PARTS_BACK_H,
+    MASK_TARGET_BTN_X, MASK_TARGET_BTN_Y, MASK_TARGET_BTN_W, MASK_TARGET_BTN_H,
     MASK_URL_BOX_Y, MASK_TRUST_X, MASK_TRUST_Y, MASK_TRUST_W, MASK_TRUST_H,
     MASK_CUSTOM_BTN_X, MASK_CUSTOM_BTN_Y, MASK_CUSTOM_BTN_W, MASK_CUSTOM_BTN_H,
     MASK_FOLLOW_X, MASK_FOLLOW_Y, MASK_FOLLOW_W, MASK_FOLLOW_H,
@@ -35,11 +37,13 @@ import {
     MASK_PART_FEET_LEFT, MASK_PART_FEET_RIGHT,
     MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM, MASK_SOURCE_BODY,
     normalizeMaskPoints, resolveMaskParts, resolveMaskPlan, resolveMaskSources,
-    toggleMaskPartSelection,
+    toggleMaskPartSelection, defaultMaskSourceTransform,
 } from "@lib/textureMask.mjs";
 import {
     ensureMaskIndependent, setMaskSources, applyMaskPartsPreset,
-    initializeDefaultCustomMask, clearMaskConfig
+    initializeDefaultCustomMask, clearMaskConfig, setMaskSourceTransform,
+    getMaskTransformFields, getSelectedMaskSource, selectNextMaskSource,
+    ensureMaskSourceTransformEntry, prepareMaskTransformEdit, getDefaultCustomMaskTransform
 } from "./maskTransform.js";
 import {
     updateMaskOverlay, hideMaskOverlay, beginMaskShapeDraw, cancelMaskShapeDraw,
@@ -126,16 +130,9 @@ function drawMaskStepperButton(x, y, icon) {
     DrawImageResize(icon, x + 2, y + 2, STEPPER_BTN_W - 4, STEPPER_BTN_H - 4);
 }
 
-function hasOtherConfiguredSource(target, excludeSource) {
-    const sources = resolveMaskSources(target).filter(source => source !== excludeSource);
-    if (sources.includes(MASK_SOURCE_IMAGE) && String(target?.MaskURL || "").trim()) return true;
-    if (sources.includes(MASK_SOURCE_CUSTOM) && normalizeMaskPoints(target?.MaskPoints).length >= 3) return true;
-    if (sources.includes(MASK_SOURCE_BODY) && selectedParts(target).length > 0) return true;
-    return false;
-}
-
 function convertImageFollowForComposite(target) {
-    if (target?.MaskFollowTexture === false) return;
+    if (!target || !resolveMaskSources(target).includes(MASK_SOURCE_IMAGE)) return;
+    if (target.MaskFollowTexture === false) return;
     state.maskAutoConvertPending = true;
     if (ensureMaskIndependent(target)) state.maskAutoConvertPending = false;
 }
@@ -188,6 +185,8 @@ function drawMaskPartsSelector(target) {
     const character = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
     const mask = getMaskImage(target, undefined, character);
     DrawText(maskStatusText(mask), 1500, MASK_PARTS_STATUS_Y, maskStatusColor(mask.state), "Black");
+    DrawButton(MASK_PARTS_BACK_X, MASK_PARTS_BACK_Y, MASK_PARTS_BACK_W, MASK_PARTS_BACK_H,
+        t("editPanel.mask_parts_back"), "White", null, null, false);
 }
 
 /** 绘制蒙版子页（贴图 URL 与普通变换输入框由 positionEditPanelInputs 隐藏） */
@@ -247,20 +246,28 @@ export function drawMaskEditPage(target) {
         DrawButton(MASK_FOLLOW_X, MASK_FOLLOW_Y, MASK_FOLLOW_W, MASK_FOLLOW_H,
             t("editPanel.mask_follow_texture"), follow ? "#4CAF50" : "White", null, null, false);
     }
+    if (sources.length > 1) {
+        const selectedSource = getSelectedMaskSource(target);
+        const selectedLabel = SHAPE_BUTTONS.find(item => item.source === selectedSource)?.labelKey;
+        DrawButton(MASK_TARGET_BTN_X, MASK_TARGET_BTN_Y, MASK_TARGET_BTN_W, MASK_TARGET_BTN_H,
+            t("editPanel.mask_transform_target", [selectedLabel ? t(selectedLabel) : selectedSource]),
+            "White", null, t("editPanel.mask_transform_target_help"), false);
+    }
 
     for (const field of MASK_STEPPER_FIELDS) {
         DrawText(L(field.labelCn, field.labelEn), 1100, field.labelY, "White", "Gray");
         drawMaskStepperButton(STEPPER_MINUS_X, field.y, "Icons/Minus.png");
         drawMaskStepperButton(STEPPER_PLUS_X, field.y, "Icons/Plus.png");
     }
-    const locked = target?.MaskScaleLocked !== false;
+    const transformFields = getMaskTransformFields(target);
+    const locked = transformFields?.MaskScaleLocked !== false;
     DrawButton(MASK_LOCK_BTN_X, MASK_LOCK_BTN_Y, MASK_LOCK_BTN_W, MASK_LOCK_BTN_H,
         t("editPanel.lock"), locked ? "#4CAF50" : "White", null, null, false);
     DrawButton(MASK_MIRROR_H_X, MASK_MIRROR_Y, MASK_MIRROR_W, MASK_MIRROR_H,
-        t("editPanel.h_flip"), target?.MaskMirrorH === true ? "#4CAF50" : "White", null,
+        t("editPanel.h_flip"), transformFields?.MaskMirrorH === true ? "#4CAF50" : "White", null,
         t("editPanel.flip_the_image_horizontally"), false);
     DrawButton(MASK_MIRROR_V_X, MASK_MIRROR_Y, MASK_MIRROR_W, MASK_MIRROR_H,
-        t("editPanel.v_flip"), target?.MaskMirrorV === true ? "#4CAF50" : "White", null,
+        t("editPanel.v_flip"), transformFields?.MaskMirrorV === true ? "#4CAF50" : "White", null,
         t("editPanel.flip_the_image_vertically"), false);
 
     const character = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
@@ -286,38 +293,41 @@ function toggleShapeSource(target, source, sources) {
         if (source === MASK_SOURCE_CUSTOM) cancelMaskShapeDraw();
         if (source === MASK_SOURCE_BODY) state.maskPartSelecting = false;
         setMaskSources(target, sources.filter(item => item !== source));
+        if (state.maskEditSource === source) state.maskEditSource = null;
         return;
     }
-    const otherConfigured = hasOtherConfiguredSource(target, source);
     if (source === MASK_SOURCE_IMAGE) {
+        convertImageFollowForComposite(target);
         setMaskSources(target, [...sources, source]);
-        if (otherConfigured) convertImageFollowForComposite(target);
+        ensureMaskSourceTransformEntry(target, source, defaultMaskSourceTransform());
+        state.maskEditSource = source;
         return;
     }
-    if (source === MASK_SOURCE_BODY && otherConfigured) convertImageFollowForComposite(target);
     if (source === MASK_SOURCE_CUSTOM) {
-        if (otherConfigured) convertImageFollowForComposite(target);
+        if (sources.length) convertImageFollowForComposite(target);
         const points = normalizeMaskPoints(target.MaskPoints);
         if (points.length < 3) {
-            initializeDefaultCustomMask(target, {
-                resetTransform: !otherConfigured,
-                activate: true
-            });
+            initializeDefaultCustomMask(target, { resetTransform: true, activate: true });
         } else {
             setMaskSources(target, [...sources, source]);
+            ensureMaskSourceTransformEntry(target, source, getDefaultCustomMaskTransform());
         }
+        state.maskEditSource = source;
         return;
     }
     if (source === MASK_SOURCE_BODY) {
+        if (sources.length) convertImageFollowForComposite(target);
         const parts = selectedParts(target);
         if (!parts.length) {
             applyMaskPartsPreset(target, [MASK_SHAPE_BODY_UPPER], {
-                resetTransform: !otherConfigured,
+                resetTransform: true,
                 activate: true
             });
         } else {
             setMaskSources(target, [...sources, source]);
+            ensureMaskSourceTransformEntry(target, source, defaultMaskSourceTransform());
         }
+        state.maskEditSource = source;
         state.maskPartSelecting = true;
     }
 }
@@ -352,6 +362,10 @@ export function handleMaskEditClick(item, textureIndex, target) {
             applyMaskPartsPreset(target, next, { resetTransform: false, activate: false });
             return true;
         }
+        if (MouseIn(MASK_PARTS_BACK_X, MASK_PARTS_BACK_Y, MASK_PARTS_BACK_W, MASK_PARTS_BACK_H)) {
+            state.maskPartSelecting = false;
+            return true;
+        }
         // 选择即时生效，不设确认按钮；本页其余点击也不穿透到隐藏控件
         return true;
     }
@@ -359,14 +373,22 @@ export function handleMaskEditClick(item, textureIndex, target) {
     if (sources.includes(MASK_SOURCE_BODY)
         && MouseIn(MASK_PARTS_BTN_X, MASK_PARTS_BTN_Y, MASK_PARTS_BTN_W, MASK_PARTS_BTN_H)) {
         convertImageFollowForComposite(target);
+        state.maskEditSource = MASK_SOURCE_BODY;
         state.maskPartSelecting = true;
         return true;
     }
 
     if (sources.includes(MASK_SOURCE_CUSTOM)
         && MouseIn(MASK_CUSTOM_BTN_X, MASK_CUSTOM_BTN_Y, MASK_CUSTOM_BTN_W, MASK_CUSTOM_BTN_H)) {
+        state.maskEditSource = MASK_SOURCE_CUSTOM;
         if (isMaskShapeDrawing()) finishMaskShapeDraw();
         else beginMaskShapeDraw();
+        return true;
+    }
+
+    if (sources.length > 1
+        && MouseIn(MASK_TARGET_BTN_X, MASK_TARGET_BTN_Y, MASK_TARGET_BTN_W, MASK_TARGET_BTN_H)) {
+        selectNextMaskSource(target);
         return true;
     }
 
@@ -414,23 +436,29 @@ export function handleMaskEditClick(item, textureIndex, target) {
     }
 
     if (MouseIn(MASK_LOCK_BTN_X, MASK_LOCK_BTN_Y, MASK_LOCK_BTN_W, MASK_LOCK_BTN_H)) {
-        if (target.MaskFollowTexture !== false && !ensureMaskIndependent(target)) return true;
-        const enabled = !(target.MaskScaleLocked !== false);
-        target.MaskScaleLocked = enabled;
-        if (enabled && target.MaskScaleX !== target.MaskScaleY) target.MaskScaleY = target.MaskScaleX;
-        state._fieldsDirty = true;
+        if (!prepareMaskTransformEdit(target)) return true;
+        const source = getSelectedMaskSource(target);
+        const fields = getMaskTransformFields(target, source);
+        const enabled = !(fields?.MaskScaleLocked !== false);
+        const changes = { MaskScaleLocked: enabled };
+        if (enabled && fields?.MaskScaleX !== fields?.MaskScaleY) {
+            changes.MaskScaleY = fields?.MaskScaleX ?? 100;
+        }
+        setMaskSourceTransform(target, source, changes);
         return true;
     }
     if (MouseIn(MASK_MIRROR_H_X, MASK_MIRROR_Y, MASK_MIRROR_W, MASK_MIRROR_H)) {
-        if (target.MaskFollowTexture !== false && !ensureMaskIndependent(target)) return true;
-        target.MaskMirrorH = target.MaskMirrorH !== true;
-        state._fieldsDirty = true;
+        if (!prepareMaskTransformEdit(target)) return true;
+        const source = getSelectedMaskSource(target);
+        const fields = getMaskTransformFields(target, source);
+        setMaskSourceTransform(target, source, { MaskMirrorH: fields?.MaskMirrorH !== true });
         return true;
     }
     if (MouseIn(MASK_MIRROR_V_X, MASK_MIRROR_Y, MASK_MIRROR_W, MASK_MIRROR_H)) {
-        if (target.MaskFollowTexture !== false && !ensureMaskIndependent(target)) return true;
-        target.MaskMirrorV = target.MaskMirrorV !== true;
-        state._fieldsDirty = true;
+        if (!prepareMaskTransformEdit(target)) return true;
+        const source = getSelectedMaskSource(target);
+        const fields = getMaskTransformFields(target, source);
+        setMaskSourceTransform(target, source, { MaskMirrorV: fields?.MaskMirrorV !== true });
         return true;
     }
 

@@ -204,6 +204,10 @@ test("mask fields survive texture studio normalization and export", () => {
     const texture = core.normalizeTexture({
         MaskURL: "  https://example.com/mask.png  ",
         MaskMode: "cut",
+        MaskSourceTransforms: {
+            custom: { MaskOffsetX: 99999, MaskOffsetY: -4, MaskScaleX: 120, MaskScaleLocked: false },
+            bad: { MaskOffsetX: 1 }
+        },
         MaskShape: " custom ",
         MaskParts: ["handsRight", "thighLeft", "head", "handsLeft", "head", "bad"],
         MaskPoints: [[1.4, -2], [100, 200], [5000, 9000], null],
@@ -229,6 +233,12 @@ test("mask fields survive texture studio normalization and export", () => {
     assert.equal(texture.MaskMode, "cut");
     assert.deepEqual(texture.MaskSources, ["custom"]);
     assert.equal(texture.MaskShape, "custom");
+    assert.deepEqual(texture.MaskSourceTransforms, {
+        custom: {
+            MaskOffsetX: 10000, MaskOffsetY: -4, MaskScaleX: 120, MaskScaleY: 100,
+            MaskScaleLocked: false, MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false
+        }
+    });
     assert.deepEqual(texture.MaskParts, ["head", "handsLeft", "handsRight", "thighLeft"]);
     assert.deepEqual(texture.MaskPoints, [[1, 0], [100, 200], [5000, 8192]]);
     assert.equal(texture.MaskShapeWidth, 8192);
@@ -255,6 +265,7 @@ test("mask fields survive texture studio normalization and export", () => {
     assert.deepEqual(core.normalizeTexture({}).MaskParts, []);
     assert.deepEqual(core.normalizeTexture({}).MaskPoints, []);
     assert.deepEqual(core.normalizeTexture({}).MaskSources, ["image"]);
+    assert.deepEqual(core.normalizeTexture({}).MaskSourceTransforms, {});
     const additive = core.normalizeTexture({
         MaskSources: ["body", "image", "custom", "bad"],
         MaskParts: ["feetLeft", "hips", "feet", "head"]

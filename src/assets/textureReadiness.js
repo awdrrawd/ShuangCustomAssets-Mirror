@@ -17,10 +17,12 @@ import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
 import { getAnimatedImage, resolveAnimatedFrame } from "@lib/gifPlayer.js";
 import {
     resolveMaskPlan as buildMaskPlan, isMaskTooLarge, mergeMaskStatus,
-    normalizeMaskShapeSize, normalizeMaskParts, normalizeMaskSources, resolveMaskSources,
+    normalizeMaskShapeSize, normalizeMaskParts, normalizeMaskSources,
+    normalizeMaskSourceTransforms, resolveMaskSources,
     findBodyGroupAssetUrl, computeBodyLowerPartBands, computeBodyLowerSideSplit,
     resolveBodyLowerPart, getBodyPartGroupName, getBodyGroupFallbackPlacement,
-    MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM, MASK_SOURCE_BODY
+    MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM, MASK_SOURCE_BODY,
+    MASK_SOURCE_KEYS, MASK_SOURCE_TRANSFORM_FIELDS
 } from "@lib/textureMask.mjs";
 import { isUrlAllowed, getAnimatedImageEnabled, isCharacterTextureLoadAllowed } from "./settings.js";
 
@@ -203,6 +205,23 @@ function maskPartsEqual(a, b) {
     return true;
 }
 
+function maskTransformsEqual(a, b) {
+    const left = normalizeMaskSourceTransforms(a);
+    const right = normalizeMaskSourceTransforms(b);
+    for (const source of MASK_SOURCE_KEYS) {
+        const l = left[source];
+        const r = right[source];
+        if (!l || !r) {
+            if (l || r) return false;
+            continue;
+        }
+        for (const field of MASK_SOURCE_TRANSFORM_FIELDS) {
+            if (l[field] !== r[field]) return false;
+        }
+    }
+    return true;
+}
+
 /** 比较两份已解析参数是否实际改变画面（用于决定眨眼是否需要独立渲染） */
 export function renderParamsEqual(a, b) {
     const fields = [
@@ -214,6 +233,7 @@ export function renderParamsEqual(a, b) {
     return fields.every(field => a?.[field] === b?.[field])
         && maskPointsEqual(a?.MaskPoints, b?.MaskPoints)
         && maskPartsEqual(a?.MaskParts, b?.MaskParts)
+        && maskTransformsEqual(a?.MaskSourceTransforms, b?.MaskSourceTransforms)
         && (Array.isArray(a?.MaskSources) || Array.isArray(b?.MaskSources)
             ? (() => {
                 const left = Array.isArray(a?.MaskSources) ? normalizeMaskSources(a.MaskSources) : resolveMaskSources(a);

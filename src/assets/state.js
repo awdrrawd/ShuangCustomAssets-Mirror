@@ -10,6 +10,7 @@ export const state = {
     currentEditTexture: -1,
     tempTextureData: null,
     maskEditing: false, // 是否处于图层蒙版子页
+    maskEditSource: null, // 当前变换字段调整的蒙版来源（image/custom/body；多来源时切换）
     maskPartSelecting: false, // 是否处于蒙版子页内的「身体部位」多选页
     maskAutoConvertPending: false, // 进入蒙版子页后等待图片就绪再自动切独立变换
     maskTextureGeometry: null, // 当前编辑图层最近一次渲染几何（蒙版覆盖层/独立变换用）

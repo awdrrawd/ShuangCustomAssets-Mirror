@@ -192,17 +192,15 @@ function buildMaskCacheKey(params, maskInfo, composite) {
         ? JSON.stringify(normalizeMaskPoints(params?.MaskPoints))
         : "";
     const bodyParts = (sources.find(source => source.kind === "body")?.parts || []).join("+");
-    const layout = composite?.layout;
-    const unionKey = composite?.union
-        ? [composite.union.x, composite.union.y, composite.union.width, composite.union.height].join("_")
-        : "";
-    const itemKey = (composite?.items || []).map(item =>
-        `${item.source?.kind || ""}:${item.x},${item.y},${item.width}x${item.height}`
-    ).join("|");
+    const itemKey = (composite?.items || []).map(item => {
+        const layout = item.layout || {};
+        return `${item.source?.kind || ""}:${item.width}x${item.height}:`
+            + `${layout.independent ? 1 : 0},${layout.width},${layout.height},`
+            + `${layout.centerX},${layout.centerY},${layout.rotation},`
+            + `${layout.mirrorH ? 1 : 0}${layout.mirrorV ? 1 : 0}`;
+    }).join("|");
     const layoutKey = [
-        composite?.follow ? 1 : 0, unionKey, layout?.independent ? 1 : 0,
-        layout?.width, layout?.height, layout?.centerX, layout?.centerY, layout?.rotation,
-        layout?.mirrorH ? 1 : 0, layout?.mirrorV ? 1 : 0,
+        composite?.follow ? 1 : 0,
         params?.OffsetX, params?.OffsetY, params?.MirrorH ? 1 : 0, params?.MirrorV ? 1 : 0,
     ].join("_");
     return `${epoch}_${sourceUrls.join(",")}_${mode}_${sources.map(source => source.kind).join("+")}_${bodyParts}_${layoutKey}_${itemKey}_${points}`;
@@ -229,31 +227,28 @@ function drawCustomMaskPolygon(ctx2d, points, x, y, width, height, sourceWidth, 
  * 整体由统一 layout 的偏移/缩放/旋转/镜射一起变换。
  */
 function drawIndependentMaskSources(ctx2d, params, maskInfo, composite, geometry, bboxWidth, bboxHeight) {
-    const { layout, union, items = [] } = composite;
-    if (!layout || !union || !(layout.width > 0 && layout.height > 0)) return;
+    const { items = [] } = composite;
+    if (!items.length) return;
     const textureLeft = geometry.centerX - bboxWidth / 2;
     const textureTop = geometry.centerY - bboxHeight / 2;
-    const unionWidth = Math.max(1, union.width);
-    const unionHeight = Math.max(1, union.height);
-    ctx2d.save();
-    ctx2d.setTransform(1, 0, 0, 1, 0, 0);
-    ctx2d.translate(layout.centerX - textureLeft, layout.centerY - textureTop);
-    ctx2d.rotate((layout.rotation || 0) * Math.PI / 180);
-    ctx2d.scale(layout.mirrorH ? -1 : 1, layout.mirrorV ? -1 : 1);
     for (const item of items) {
         const source = item.source || {};
-        const x = -layout.width / 2 + (item.x / unionWidth) * layout.width;
-        const y = -layout.height / 2 + (item.y / unionHeight) * layout.height;
-        const width = (item.width / unionWidth) * layout.width;
-        const height = (item.height / unionHeight) * layout.height;
+        const layout = item.layout;
+        if (!layout || !(layout.width > 0 && layout.height > 0)) continue;
+        ctx2d.save();
+        ctx2d.setTransform(1, 0, 0, 1, 0, 0);
+        ctx2d.translate(layout.centerX - textureLeft, layout.centerY - textureTop);
+        ctx2d.rotate((layout.rotation || 0) * Math.PI / 180);
+        ctx2d.scale(layout.mirrorH ? -1 : 1, layout.mirrorV ? -1 : 1);
         if (source.kind === MASK_SOURCE_CUSTOM) {
             const points = Array.isArray(source.points) ? source.points : normalizeMaskPoints(params?.MaskPoints);
-            drawCustomMaskPolygon(ctx2d, points, x, y, width, height, item.width, item.height);
+            drawCustomMaskPolygon(ctx2d, points, -layout.width / 2, -layout.height / 2,
+                layout.width, layout.height, item.width, item.height);
         } else if (source.image) {
-            ctx2d.drawImage(source.image, x, y, width, height);
+            ctx2d.drawImage(source.image, -layout.width / 2, -layout.height / 2, layout.width, layout.height);
         }
+        ctx2d.restore();
     }
-    ctx2d.restore();
 }
 
 function buildUnionMaskCanvas(params, maskInfo, composite, geometry, bboxWidth, bboxHeight) {
@@ -274,12 +269,13 @@ function buildUnionMaskCanvas(params, maskInfo, composite, geometry, bboxWidth, 
  * 其余情况按统一包围盒把多个来源先并入同一张蒙版画布，再一次性 keep/cut 合成。
  */
 function drawMaskComposite(ctx2d, params, maskInfo, composite, geometry, bboxWidth, bboxHeight) {
-    const layout = composite?.layout;
-    if (!layout || layout.width <= 0 || layout.height <= 0) return;
-    const items = composite.items || [];
+    const items = composite?.items || [];
+    if (!items.length) return;
     if (composite.follow) {
-        const source = items[0]?.source;
-        if (source?.image) {
+        const item = items[0];
+        const layout = item?.layout;
+        const source = item?.source;
+        if (layout && source?.image) {
             ctx2d.drawImage(source.image, -layout.width / 2, -layout.height / 2, layout.width, layout.height);
         }
         return;

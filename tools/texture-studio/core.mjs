@@ -98,6 +98,46 @@ function normalizeMaskSources(raw) {
     return MASK_SOURCES.filter(key => selected.has(key));
 }
 
+const MASK_SOURCE_TRANSFORM_NUMERIC = Object.freeze({
+    MaskOffsetX: [0, -10000, 10000],
+    MaskOffsetY: [0, -10000, 10000],
+    MaskScaleX: [100, 0, 2000],
+    MaskScaleY: [100, 0, 2000],
+    MaskRotation: [0, -360, 360]
+});
+const MASK_SOURCE_TRANSFORM_BOOLEAN = Object.freeze({
+    MaskScaleLocked: true, MaskMirrorH: false, MaskMirrorV: false
+});
+function normalizeMaskSourceTransform(raw) {
+    const result = {
+        MaskOffsetX: 0, MaskOffsetY: 0, MaskScaleX: 100, MaskScaleY: 100,
+        MaskScaleLocked: true, MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false
+    };
+    if (!isRecord(raw)) return result;
+    for (const [field, [fallback, min, max]] of Object.entries(MASK_SOURCE_TRANSFORM_NUMERIC)) {
+        const value = raw[field];
+        if (value === undefined || value === null || value === "") {
+            result[field] = fallback;
+            continue;
+        }
+        const number = Number(value);
+        result[field] = Number.isFinite(number) ? clamp(Math.trunc(number), min, max) : fallback;
+    }
+    for (const [field, fallback] of Object.entries(MASK_SOURCE_TRANSFORM_BOOLEAN)) {
+        result[field] = typeof raw[field] === "boolean" ? raw[field] : fallback;
+    }
+    return result;
+}
+function normalizeMaskSourceTransforms(raw) {
+    if (!isRecord(raw)) return {};
+    const result = {};
+    for (const source of MASK_SOURCES) {
+        if (!isRecord(raw[source])) continue;
+        result[source] = normalizeMaskSourceTransform(raw[source]);
+    }
+    return result;
+}
+
 function resolveMaskSources(raw) {
     if (Array.isArray(raw?.MaskSources)) return normalizeMaskSources(raw.MaskSources);
     const shape = typeof raw?.MaskShape === "string" ? raw.MaskShape.trim() : "";
@@ -146,6 +186,7 @@ const DEFAULT_RENDER = Object.freeze({
     MaskURL: "",
     MaskMode: "keep",
     MaskSources: ["image"],
+    MaskSourceTransforms: {},
     MaskShape: "",
     MaskParts: [],
     MaskPoints: [],
@@ -352,6 +393,11 @@ export function normalizeRenderParams(raw, partial = false) {
     else if (!partial) result.MaskMode = "keep";
     if (raw.MaskSources !== undefined) result.MaskSources = normalizeMaskSources(raw.MaskSources);
     else if (raw.MaskShape !== undefined) result.MaskSources = resolveMaskSources({ MaskShape: raw.MaskShape });
+    if (raw.MaskSourceTransforms !== undefined) {
+        result.MaskSourceTransforms = normalizeMaskSourceTransforms(raw.MaskSourceTransforms);
+    } else if (!partial) {
+        result.MaskSourceTransforms = {};
+    }
     if (raw.MaskShape !== undefined) {
         const shape = typeof raw.MaskShape === "string" ? raw.MaskShape.trim() : "";
         result.MaskShape = MASK_SHAPES.includes(shape) ? shape : "";

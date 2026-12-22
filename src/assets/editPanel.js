@@ -58,10 +58,14 @@ import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
 import { getLiveTextureItem } from "./textureFocus.js";
 import { drawMaskEditPage, handleMaskEditClick, isMaskConfigured } from "./maskPanel.js";
-import { ensureMaskIndependent, setMaskSources } from "./maskTransform.js";
+import {
+    setMaskSources, getMaskTransformFields, setMaskSourceTransform,
+    prepareMaskTransformEdit, getSelectedMaskSource, ensureMaskSourceTransformEntry
+} from "./maskTransform.js";
 import {
     normalizeMaskParts, normalizeMaskPoints, normalizeMaskShape, normalizeMaskShapeSize,
-    normalizeMaskSources, resolveMaskParts, resolveMaskSources, legacyMaskShapeForSources,
+    normalizeMaskSources, normalizeMaskSourceTransform, normalizeMaskSourceTransforms, resolveMaskParts,
+    resolveMaskSources, legacyMaskShapeForSources, defaultMaskSourceTransform,
     MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM
 } from "../lib/textureMask.mjs";
 
@@ -103,6 +107,20 @@ function inheritGlobalFields(enabled = false) {
     const maskSources = resolveMaskSources(g);
     const storedMaskParts = normalizeMaskParts(g?.MaskParts);
     const maskParts = storedMaskParts.length ? storedMaskParts : resolveMaskParts(g);
+    const sourceTransforms = normalizeMaskSourceTransforms(g?.MaskSourceTransforms);
+    const legacyTransform = normalizeMaskSourceTransform({
+        MaskOffsetX: g?.MaskOffsetX,
+        MaskOffsetY: g?.MaskOffsetY,
+        MaskScaleX: g?.MaskScaleX,
+        MaskScaleY: g?.MaskScaleY,
+        MaskScaleLocked: g?.MaskScaleLocked,
+        MaskRotation: g?.MaskRotation,
+        MaskMirrorH: g?.MaskMirrorH,
+        MaskMirrorV: g?.MaskMirrorV
+    });
+    for (const source of maskSources) {
+        if (!sourceTransforms[source]) sourceTransforms[source] = { ...legacyTransform };
+    }
     return {
         enabled,
         TextureURL: g?.TextureURL || "",
@@ -119,6 +137,7 @@ function inheritGlobalFields(enabled = false) {
         MaskURL: g?.MaskURL || "",
         MaskMode: g?.MaskMode === "cut" ? "cut" : "keep",
         MaskSources: maskSources,
+        MaskSourceTransforms: sourceTransforms,
         MaskParts: maskParts,
         MaskShape: legacyMaskShapeForSources(maskSources, maskParts),
         MaskPoints: normalizeMaskPoints(g?.MaskPoints).map(point => [point[0], point[1]]),
@@ -1071,7 +1090,13 @@ export function getFieldValue(field) {
         return state.tempPriority;
     }
     const target = getEditTarget();
-    const v = target ? target[field.prop] : undefined;
+    if (!target) return field.def;
+    if (field.maskField) {
+        const fields = getMaskTransformFields(target);
+        const maskValue = fields?.[field.prop];
+        return typeof maskValue === "number" && Number.isFinite(maskValue) ? maskValue : field.def;
+    }
+    const v = target[field.prop];
     return typeof v === "number" && !isNaN(v) ? v : field.def;
 }
 
@@ -1086,11 +1111,19 @@ export function setFieldValue(field, value) {
     if (field.min !== null) value = Math.max(field.min, value);
     if (field.max !== null) value = Math.min(field.max, value);
 
-    const maskTarget = field.maskField ? getEditTarget() : null;
-    if (maskTarget && maskTarget.MaskFollowTexture !== false
-        && resolveMaskSources(maskTarget).includes(MASK_SOURCE_IMAGE)) {
-        // 首次调整蒙版变换：先把「跟随贴图」无损转换成独立字段，再写入目标字段
-        if (!ensureMaskIndependent(maskTarget)) return;
+    if (field.maskField) {
+        const target = getEditTarget();
+        if (!target || !prepareMaskTransformEdit(target)) return;
+        const source = getSelectedMaskSource(target);
+        const fields = getMaskTransformFields(target, source);
+        const changes = { [field.prop]: value };
+        if ((field.prop === "MaskScaleX" || field.prop === "MaskScaleY")
+            && fields?.MaskScaleLocked !== false) {
+            if (field.prop === "MaskScaleX") changes.MaskScaleY = value;
+            else changes.MaskScaleX = value;
+        }
+        setMaskSourceTransform(target, source, changes);
+        return;
     }
 
     if (field.prop === null) {
@@ -1123,15 +1156,6 @@ export function setFieldValue(field, value) {
                     state._fieldsDirty = true;
                 }
             }
-            if (field.maskField && target.MaskScaleLocked !== false) {
-                if (field.prop === "MaskScaleX" && target.MaskScaleY !== value) {
-                    target.MaskScaleY = value;
-                    state._fieldsDirty = true;
-                } else if (field.prop === "MaskScaleY" && target.MaskScaleX !== value) {
-                    target.MaskScaleX = value;
-                    state._fieldsDirty = true;
-                }
-            }
         }
     }
 }
@@ -1144,10 +1168,7 @@ export function setFieldValue(field, value) {
 export function applyStepperChange(field, delta) {
     if (field.maskField) {
         const target = getEditTarget();
-        if (target && target.MaskFollowTexture !== false
-            && resolveMaskSources(target).includes(MASK_SOURCE_IMAGE)) {
-            if (!ensureMaskIndependent(target)) return;
-        }
+        if (!target || !prepareMaskTransformEdit(target)) return;
     }
     setFieldValue(field, getFieldValue(field) + delta);
 }
@@ -1178,7 +1199,10 @@ export function createEditPanelDomInputs() {
         target.MaskURL = maskInput.value.trim();
         if (target.MaskURL) {
             const active = resolveMaskSources(target);
-            if (!active.includes(MASK_SOURCE_IMAGE)) setMaskSources(target, [...active, MASK_SOURCE_IMAGE]);
+            if (!active.includes(MASK_SOURCE_IMAGE)) {
+                setMaskSources(target, [...active, MASK_SOURCE_IMAGE]);
+                ensureMaskSourceTransformEntry(target, MASK_SOURCE_IMAGE, defaultMaskSourceTransform());
+            }
         }
         state._fieldsDirty = true;
     });
@@ -1235,7 +1259,7 @@ export function positionEditPanelInputs() {
 
     const maskInput = document.getElementById(FIELD_MASK_URL);
     if (maskInput) {
-        if (maskShowing && maskUsesImage) {
+        if (maskInputsShowing && maskUsesImage) {
             ElementPosition(FIELD_MASK_URL, MASK_URL_BOX_X + MASK_URL_BOX_W / 2,
                 MASK_URL_BOX_Y + MASK_URL_BOX_H / 2, MASK_URL_BOX_W, MASK_URL_BOX_H);
             if (document.activeElement !== maskInput) {
@@ -1762,6 +1786,7 @@ export function createEditInputs(texture) {
     state._fieldsDirty = false;
     resetActionState();
     state.maskEditing = false;
+    state.maskEditSource = null;
     state.maskPartSelecting = false;
     state.maskAutoConvertPending = false;
     state.maskTextureGeometry = null;
@@ -2072,6 +2097,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         resetDragState();
         hideTransformOverlay();
         state.maskEditing = true;
+        state.maskEditSource = null;
         state.maskPartSelecting = false;
         state.maskAutoConvertPending = true;
         return;
@@ -2123,6 +2149,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         const storedMaskParts = normalizeMaskParts(state.tempTextureData?.MaskParts);
         const maskParts = storedMaskParts.length ? storedMaskParts : resolveMaskParts(state.tempTextureData);
         finalTexture.MaskSources = normalizeMaskSources(maskSources);
+        finalTexture.MaskSourceTransforms = normalizeMaskSourceTransforms(state.tempTextureData?.MaskSourceTransforms);
         finalTexture.MaskParts = normalizeMaskParts(maskParts);
         finalTexture.MaskShape = legacyMaskShapeForSources(maskSources, maskParts);
         finalTexture.MaskPoints = normalizeMaskPoints(state.tempTextureData?.MaskPoints);
