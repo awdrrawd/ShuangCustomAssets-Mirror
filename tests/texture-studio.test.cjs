@@ -257,11 +257,11 @@ test("mask fields survive texture studio normalization and export", () => {
     assert.deepEqual(core.normalizeTexture({}).MaskSources, ["image"]);
     const additive = core.normalizeTexture({
         MaskSources: ["body", "image", "custom", "bad"],
-        MaskParts: ["feetLeft", "feet", "head"]
+        MaskParts: ["feetLeft", "hips", "feet", "head"]
     });
     assert.deepEqual(additive.MaskSources, ["image", "custom", "body"]);
     assert.equal(additive.MaskShape, "bodyParts");
-    assert.deepEqual(additive.MaskParts, ["head", "feet", "feetLeft"]);
+    assert.deepEqual(additive.MaskParts, ["head", "hips", "feet", "feetLeft"]);
 });
 test("buildConfig creates and updates v8 envelopes", () => {
     const fresh = core.buildConfig({

@@ -144,6 +144,7 @@ export default {
     "editPanel.mask_part_hands_left": "Левая кисть",
     "editPanel.mask_part_hands_right": "Правая кисть",
     "editPanel.mask_part_feet": "Ступни",
+    "editPanel.mask_part_hips": "Таз",
     "editPanel.mask_part_thigh_left": "Левое бедро",
     "editPanel.mask_part_thigh_right": "Правое бедро",
     "editPanel.mask_part_calf_left": "Левая голень",

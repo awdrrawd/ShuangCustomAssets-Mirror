@@ -30,7 +30,7 @@ import {
     MASK_SHAPE_IMAGE, MASK_SHAPE_CUSTOM, MASK_SHAPE_BODY_UPPER, MASK_SHAPE_BODY_LOWER,
     MASK_SHAPE_THIGH, MASK_SHAPE_CALF,
     MASK_PART_HEAD, MASK_PART_ARMS_LEFT, MASK_PART_ARMS_RIGHT,
-    MASK_PART_HANDS_LEFT, MASK_PART_HANDS_RIGHT, MASK_PART_FEET,
+    MASK_PART_HANDS_LEFT, MASK_PART_HANDS_RIGHT, MASK_PART_FEET, MASK_PART_HIPS,
     MASK_PART_THIGH_LEFT, MASK_PART_THIGH_RIGHT, MASK_PART_CALF_LEFT, MASK_PART_CALF_RIGHT,
     MASK_PART_FEET_LEFT, MASK_PART_FEET_RIGHT,
     MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM, MASK_SOURCE_BODY,
@@ -71,15 +71,16 @@ const BODY_PART_OPTIONS = [
     { key: MASK_PART_ARMS_RIGHT, labelKey: "editPanel.mask_part_arms_right", row: 1, col: 2 },
     { key: MASK_PART_HANDS_RIGHT, labelKey: "editPanel.mask_part_hands_right", row: 1, col: 3 },
     { key: MASK_SHAPE_BODY_LOWER, labelKey: "editPanel.mask_shape_body_lower", row: 2, col: 0 },
-    { key: MASK_SHAPE_THIGH, labelKey: "editPanel.mask_shape_thigh", row: 2, col: 1 },
-    { key: MASK_PART_THIGH_LEFT, labelKey: "editPanel.mask_part_thigh_left", row: 2, col: 2 },
-    { key: MASK_PART_THIGH_RIGHT, labelKey: "editPanel.mask_part_thigh_right", row: 2, col: 3 },
-    { key: MASK_SHAPE_CALF, labelKey: "editPanel.mask_shape_calf", row: 3, col: 1 },
-    { key: MASK_PART_CALF_LEFT, labelKey: "editPanel.mask_part_calf_left", row: 3, col: 2 },
-    { key: MASK_PART_CALF_RIGHT, labelKey: "editPanel.mask_part_calf_right", row: 3, col: 3 },
-    { key: MASK_PART_FEET, labelKey: "editPanel.mask_part_feet", row: 4, col: 1 },
-    { key: MASK_PART_FEET_LEFT, labelKey: "editPanel.mask_part_feet_left", row: 4, col: 2 },
-    { key: MASK_PART_FEET_RIGHT, labelKey: "editPanel.mask_part_feet_right", row: 4, col: 3 }
+    { key: MASK_PART_HIPS, labelKey: "editPanel.mask_part_hips", row: 2, col: 1 },
+    { key: MASK_SHAPE_THIGH, labelKey: "editPanel.mask_shape_thigh", row: 3, col: 1 },
+    { key: MASK_PART_THIGH_LEFT, labelKey: "editPanel.mask_part_thigh_left", row: 3, col: 2 },
+    { key: MASK_PART_THIGH_RIGHT, labelKey: "editPanel.mask_part_thigh_right", row: 3, col: 3 },
+    { key: MASK_SHAPE_CALF, labelKey: "editPanel.mask_shape_calf", row: 4, col: 1 },
+    { key: MASK_PART_CALF_LEFT, labelKey: "editPanel.mask_part_calf_left", row: 4, col: 2 },
+    { key: MASK_PART_CALF_RIGHT, labelKey: "editPanel.mask_part_calf_right", row: 4, col: 3 },
+    { key: MASK_PART_FEET, labelKey: "editPanel.mask_part_feet", row: 5, col: 1 },
+    { key: MASK_PART_FEET_LEFT, labelKey: "editPanel.mask_part_feet_left", row: 5, col: 2 },
+    { key: MASK_PART_FEET_RIGHT, labelKey: "editPanel.mask_part_feet_right", row: 5, col: 3 }
 ];
 
 function maskStatusText(mask) {

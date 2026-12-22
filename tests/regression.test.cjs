@@ -833,7 +833,7 @@ test('additive mask sources compose into one union and cascade body parts', () =
     assert.deepEqual(plainJson(withThigh), ['thigh', 'thighLeft', 'thighRight']);
     assert.deepEqual(plainJson(api.mask.toggleMaskPartSelection(withThigh, 'thighLeft')), ['thighRight']);
     assert.deepEqual(plainJson(api.mask.toggleMaskPartSelection([], 'bodyLower')), [
-        'bodyLower', 'thigh', 'thighLeft', 'thighRight',
+        'bodyLower', 'hips', 'thigh', 'thighLeft', 'thighRight',
         'calf', 'calfLeft', 'calfRight', 'feet', 'feetLeft', 'feetRight'
     ]);
 
@@ -1055,6 +1055,7 @@ test('body lower part band detection separates thigh and calf for standing and k
     const bands = api.mask.computeBodyLowerPartBands(standing, 20, 20);
     assert.equal(bands.folded, false);
     assert.equal(bands.crotch, 3);
+    assert.deepEqual(plainJson(bands.hips), { start: 0, end: 3 });
     assert.deepEqual(plainJson(bands.thigh), { start: 3, end: 10 });
     assert.deepEqual(plainJson(bands.calf), { start: 10, end: 16 });
     assert.deepEqual(plainJson(bands.feet), { start: 16, end: 20 });
@@ -1063,6 +1064,7 @@ test('body lower part band detection separates thigh and calf for standing and k
     const foldedBands = api.mask.computeBodyLowerPartBands(folded, 20, 20);
     assert.equal(foldedBands.folded, true);
     assert.equal(foldedBands.crotch, 3);
+    assert.deepEqual(plainJson(foldedBands.hips), { start: 0, end: 3 });
     assert.equal(foldedBands.thigh.start, 3);
     assert.equal(foldedBands.thigh.end, 10);
     assert.equal(foldedBands.calf.start, foldedBands.calf.end);
@@ -1074,6 +1076,8 @@ test('body lower part band detection separates thigh and calf for standing and k
         { minX: 0, maxX: 19, splitX: 10 });
     assert.equal(api.mask.computeBodyLowerSideSplit(new Uint8ClampedArray(20 * 20 * 4), 20, 20, bands.thigh), null);
     assert.equal(api.mask.getBodyPartGroupName('thighLeft'), 'BodyLower');
+    assert.equal(api.mask.getBodyPartGroupName('hips'), 'BodyLower');
+    assert.deepEqual(plainJson(api.mask.resolveBodyLowerPart('hips')), { band: 'hips', side: '' });
     assert.deepEqual(plainJson(api.mask.resolveBodyLowerPart('calfRight')), { band: 'calf', side: 'right' });
     assert.deepEqual(plainJson(api.mask.normalizeMaskParts(['feetRight', 'thighLeft', 'bad'])),
         ['thighLeft', 'feetRight']);
@@ -1114,9 +1118,10 @@ test('mask shape tabs toggle additive sources, cascade body parts and clear all 
     const partCells = {
         head: [0, 0], bodyUpper: [0, 1],
         armsLeft: [1, 0], handsLeft: [1, 1], armsRight: [1, 2], handsRight: [1, 3],
-        bodyLower: [2, 0], thigh: [2, 1], thighLeft: [2, 2], thighRight: [2, 3],
-        calf: [3, 1], calfLeft: [3, 2], calfRight: [3, 3],
-        feet: [4, 1], feetLeft: [4, 2], feetRight: [4, 3]
+        bodyLower: [2, 0], hips: [2, 1],
+        thigh: [3, 1], thighLeft: [3, 2], thighRight: [3, 3],
+        calf: [4, 1], calfLeft: [4, 2], calfRight: [4, 3],
+        feet: [5, 1], feetLeft: [5, 2], feetRight: [5, 3]
     };
     const clickPart = key => {
         const [row, col] = partCells[key];
@@ -1157,9 +1162,15 @@ test('mask shape tabs toggle additive sources, cascade body parts and clear all 
     // 父部位联动全部子部位，取消子部位时同步取消父部位
     clickPart('bodyLower');
     assert.deepEqual(plainJson(target.MaskParts), [
-        'head', 'bodyUpper', 'bodyLower', 'thigh', 'thighLeft', 'thighRight',
+        'head', 'bodyUpper', 'bodyLower', 'hips', 'thigh', 'thighLeft', 'thighRight',
         'calf', 'calfLeft', 'calfRight', 'feet', 'feetLeft', 'feetRight'
     ]);
+    clickPart('hips');
+    assert.ok(!target.MaskParts.includes('hips'));
+    assert.ok(!target.MaskParts.includes('bodyLower'));
+    assert.ok(target.MaskParts.includes('thigh'));
+    clickPart('bodyLower');
+    assert.ok(target.MaskParts.includes('hips'));
     clickPart('thighLeft');
     assert.ok(!target.MaskParts.includes('thighLeft'));
     assert.ok(!target.MaskParts.includes('thigh'));

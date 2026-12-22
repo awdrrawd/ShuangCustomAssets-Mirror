@@ -144,6 +144,7 @@ export default {
     "editPanel.mask_part_hands_left": "Linke Hand",
     "editPanel.mask_part_hands_right": "Rechte Hand",
     "editPanel.mask_part_feet": "Füße",
+    "editPanel.mask_part_hips": "Hüfte",
     "editPanel.mask_part_thigh_left": "Linker Oberschenkel",
     "editPanel.mask_part_thigh_right": "Rechter Oberschenkel",
     "editPanel.mask_part_calf_left": "Linke Wade",

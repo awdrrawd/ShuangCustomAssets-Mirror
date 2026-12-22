@@ -37,6 +37,7 @@ export const MASK_PART_ARMS_RIGHT = "armsRight";
 export const MASK_PART_HANDS_LEFT = "handsLeft";
 export const MASK_PART_HANDS_RIGHT = "handsRight";
 export const MASK_PART_FEET = "feet";
+export const MASK_PART_HIPS = "hips";
 export const MASK_PART_THIGH_LEFT = "thighLeft";
 export const MASK_PART_THIGH_RIGHT = "thighRight";
 export const MASK_PART_CALF_LEFT = "calfLeft";
@@ -47,13 +48,13 @@ export const MASK_PART_FEET_RIGHT = "feetRight";
 export const MASK_BODY_PART_KEYS = Object.freeze([
     MASK_PART_HEAD, MASK_SHAPE_BODY_UPPER,
     MASK_PART_ARMS_LEFT, MASK_PART_HANDS_LEFT, MASK_PART_ARMS_RIGHT, MASK_PART_HANDS_RIGHT,
-    MASK_SHAPE_BODY_LOWER, MASK_SHAPE_THIGH, MASK_PART_THIGH_LEFT, MASK_PART_THIGH_RIGHT,
+    MASK_SHAPE_BODY_LOWER, MASK_PART_HIPS, MASK_SHAPE_THIGH, MASK_PART_THIGH_LEFT, MASK_PART_THIGH_RIGHT,
     MASK_SHAPE_CALF, MASK_PART_CALF_LEFT, MASK_PART_CALF_RIGHT,
     MASK_PART_FEET, MASK_PART_FEET_LEFT, MASK_PART_FEET_RIGHT,
 ]);
 /** 身体部位包含关系：勾选父部位时联动勾选全部子部位；子部位全部选中时自动勾选父部位 */
 export const MASK_PART_CHILDREN = Object.freeze({
-    [MASK_SHAPE_BODY_LOWER]: Object.freeze([MASK_SHAPE_THIGH, MASK_SHAPE_CALF, MASK_PART_FEET]),
+    [MASK_SHAPE_BODY_LOWER]: Object.freeze([MASK_PART_HIPS, MASK_SHAPE_THIGH, MASK_SHAPE_CALF, MASK_PART_FEET]),
     [MASK_SHAPE_THIGH]: Object.freeze([MASK_PART_THIGH_LEFT, MASK_PART_THIGH_RIGHT]),
     [MASK_SHAPE_CALF]: Object.freeze([MASK_PART_CALF_LEFT, MASK_PART_CALF_RIGHT]),
     [MASK_PART_FEET]: Object.freeze([MASK_PART_FEET_LEFT, MASK_PART_FEET_RIGHT]),
@@ -240,6 +241,7 @@ export function getBodyPartGroupName(part) {
         case MASK_PART_HANDS_LEFT: return "HandsLeft";
         case MASK_PART_HANDS_RIGHT: return "HandsRight";
         case MASK_SHAPE_BODY_LOWER:
+        case MASK_PART_HIPS:
         case MASK_SHAPE_THIGH:
         case MASK_SHAPE_CALF:
         case MASK_PART_FEET:
@@ -258,6 +260,7 @@ export function getBodyPartGroupName(part) {
 /** 把大腿/小腿/脚的整段或左右拆分键解析成 BodyLower 的裁剪段与侧别。 */
 export function resolveBodyLowerPart(part) {
     switch (part) {
+        case MASK_PART_HIPS: return { band: MASK_PART_HIPS, side: "" };
         case MASK_SHAPE_THIGH: return { band: MASK_SHAPE_THIGH, side: "" };
         case MASK_SHAPE_CALF: return { band: MASK_SHAPE_CALF, side: "" };
         case MASK_PART_FEET: return { band: MASK_PART_FEET, side: "" };
@@ -636,6 +639,7 @@ export function computeBodyLowerPartBands(rgba, width, height, options = {}) {
         crotch,
         knee,
         ankle,
+        hips: { start: top, end: crotch },
         thigh: { start: crotch, end: folded ? bottom + 1 : knee },
         calf: { start: folded ? bottom + 1 : knee, end: folded ? bottom + 1 : Math.min(bottom + 1, ankle) },
         feet: { start: folded ? bottom + 1 : ankle, end: bottom + 1 },

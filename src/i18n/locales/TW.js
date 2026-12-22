@@ -144,6 +144,7 @@ export default {
     "editPanel.mask_part_hands_left": "左手",
     "editPanel.mask_part_hands_right": "右手",
     "editPanel.mask_part_feet": "腳",
+    "editPanel.mask_part_hips": "胯部",
     "editPanel.mask_part_thigh_left": "左大腿",
     "editPanel.mask_part_thigh_right": "右大腿",
     "editPanel.mask_part_calf_left": "左小腿",
