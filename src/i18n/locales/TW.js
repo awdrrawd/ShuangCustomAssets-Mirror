@@ -155,6 +155,7 @@ export default {
     "editPanel.mask_parts_choose": "選擇身體部位",
     "editPanel.mask_parts_none": "未選擇部位",
     "editPanel.mask_parts_selected": "已選部位：{0}",
+    "editPanel.mask_parts_count": "已選部位：{0} 個",
     "editPanel.mask_parts_back": "返回蒙版設定",
     "editPanel.mask_transform_target": "調整：{0} ⇄",
     "editPanel.mask_transform_target_help": "點擊切換下方變換調整的來源",

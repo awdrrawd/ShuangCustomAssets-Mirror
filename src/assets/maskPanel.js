@@ -153,8 +153,12 @@ function maskHints(target, sources) {
     if (drawing) hints.push(t("editPanel.mask_hint_draw"));
     if (sources.includes(MASK_SOURCE_BODY)) {
         const parts = selectedParts(target);
+        const labels = parts.map(partLabel);
+        // 父子联动可能带出十几个部位，提示行只列前几个，避免超出面板宽度
         hints.push(parts.length
-            ? t("editPanel.mask_parts_selected", [parts.map(partLabel).join(" + ")])
+            ? (labels.length <= 4
+                ? t("editPanel.mask_parts_selected", [labels.join(" + ")])
+                : t("editPanel.mask_parts_count", [String(parts.length)]))
             : t("editPanel.mask_parts_none"));
         if (hints.length < 2) hints.push(t("editPanel.mask_hint_parts_align"));
     }
@@ -284,7 +288,8 @@ export function drawMaskEditPage(target) {
     const mask = getMaskImage(target, undefined, character);
     DrawText(maskStatusText(mask), 1500, MASK_STATUS_Y, maskStatusColor(mask.state), "Black");
 
-    const hints = maskHints(target, sources);
+    // 底部只留一行提示的空间，避免与状态行和操作按钮重叠
+    const hints = maskHints(target, sources).slice(0, 1);
     for (let i = 0; i < hints.length; i++) {
         DrawText(hints[i], 1500, MASK_HINT_START_Y + i * MASK_HINT_STEP, "Yellow", "Black");
     }

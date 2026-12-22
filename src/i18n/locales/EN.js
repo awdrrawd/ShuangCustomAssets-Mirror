@@ -155,6 +155,7 @@ export default {
     "editPanel.mask_parts_choose": "Choose body parts",
     "editPanel.mask_parts_none": "No parts selected",
     "editPanel.mask_parts_selected": "Selected: {0}",
+    "editPanel.mask_parts_count": "Selected parts: {0}",
     "editPanel.mask_parts_back": "Back to mask",
     "editPanel.mask_transform_target": "Adjust: {0} ⇄",
     "editPanel.mask_transform_target_help": "Click to switch which enabled mask source the controls below move",

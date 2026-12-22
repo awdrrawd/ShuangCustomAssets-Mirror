@@ -155,6 +155,7 @@ export default {
     "editPanel.mask_parts_choose": "Körperteile wählen",
     "editPanel.mask_parts_none": "Keine Teile gewählt",
     "editPanel.mask_parts_selected": "Gewählt: {0}",
+    "editPanel.mask_parts_count": "Gewählte Teile: {0}",
     "editPanel.mask_parts_back": "Zurück zur Maske",
     "editPanel.mask_transform_target": "Regler: {0} ⇄",
     "editPanel.mask_transform_target_help": "Klicken, um die Quelle für die Regler unten zu wechseln",

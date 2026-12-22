@@ -155,6 +155,7 @@ export default {
     "editPanel.mask_parts_choose": "Выбрать части тела",
     "editPanel.mask_parts_none": "Части не выбраны",
     "editPanel.mask_parts_selected": "Выбрано: {0}",
+    "editPanel.mask_parts_count": "Выбрано частей: {0}",
     "editPanel.mask_parts_back": "Назад к маске",
     "editPanel.mask_transform_target": "Настр.: {0} ⇄",
     "editPanel.mask_transform_target_help": "Нажмите, чтобы сменить источник для параметров ниже",

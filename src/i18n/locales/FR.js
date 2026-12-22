@@ -155,6 +155,7 @@ export default {
     "editPanel.mask_parts_choose": "Choisir les parties du corps",
     "editPanel.mask_parts_none": "Aucune partie sélectionnée",
     "editPanel.mask_parts_selected": "Sélection : {0}",
+    "editPanel.mask_parts_count": "Parties sélectionnées : {0}",
     "editPanel.mask_parts_back": "Retour au masque",
     "editPanel.mask_transform_target": "Régler : {0} ⇄",
     "editPanel.mask_transform_target_help": "Cliquer pour changer la source modifiée par les réglages ci-dessous",
