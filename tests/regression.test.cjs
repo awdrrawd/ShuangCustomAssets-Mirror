@@ -21,6 +21,7 @@ before(async () => {
         downloadQueue: 'lib/downloadQueue',
         serverSync: 'assets/serverSync', focus: 'assets/textureFocus', mask: 'lib/textureMask.mjs', maskContour: 'lib/maskContour.mjs',
         maskPanel: 'assets/maskPanel', maskTransform: 'assets/maskTransform', maskOverlay: 'assets/maskOverlay',
+        dialogHooks: 'assets/dialogHooks',
         readiness: 'assets/textureReadiness', actionKeys: 'assets/actionKeys',
         restraintRules: 'assets/restraintRules',
         restraintPanel: 'assets/restraintPanel',
@@ -28,10 +29,12 @@ before(async () => {
     };
     const bundle = await rollup({
         input: 'test-entry',
-        plugins: [{ name: 'entry', resolveId: id => id === 'test-entry' ? id : null,
+        plugins: [{ name: 'entry',
+            resolveId: id => id === 'test-entry' ? id : id === '@sugarch/bc-asset-manager' ? '\0asset-manager-stub' : null,
             transform: (source, id) => id.endsWith('editPanel.js') ? source.replaceAll('import.meta.url', JSON.stringify('http://localhost:8080/assets/app-test.js')) : null,
             load: id => id === 'test-entry' ? Object.entries(modules).map(([name, file]) =>
-                `export * as ${name} from ${JSON.stringify(path.resolve('src', /\.m?js$/.test(file) ? file : file + '.js'))};`).join('\n') : null },
+                `export * as ${name} from ${JSON.stringify(path.resolve('src', /\.m?js$/.test(file) ? file : file + '.js'))};`).join('\n')
+                : id === '\0asset-manager-stub' ? 'export const AssetManager = { imageMapping: { storage: { mapImgSrc: src => src } } };' : null },
         alias({ entries: [{ find: /^@lib\/(.*)/, replacement: path.resolve('src/lib/$1') }] }), resolve(), commonjs()]
     });
     code = (await bundle.generate({ format: 'cjs' })).output[0].code;
@@ -1395,6 +1398,29 @@ test('mask subpage switches mode, clears mask and returns to edit panel', () => 
     api.maskPanel.handleMaskEditClick(null, 0, target);
     assert.equal(api.shared.state.maskEditing, false);
     assert.equal(api.shared.state._fieldsDirty, true);
+});
+
+test('top-right dialog exit from mask subpage returns to layer edit panel', () => {
+    const hooks = {};
+    const { api, context } = session({ DialogLeaveFocusItem() {} });
+    api.dialogHooks.setupDialogHooks({
+        hookFunction: (name, priority, callback) => { hooks[name] = callback; }
+    });
+    context.DialogFocusItem = item([{ ...texture(), MaskURL: 'https://example.com/mask.png' }]);
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        currentView: 'list',
+        maskEditing: true,
+        maskPartSelecting: true,
+        _fieldsDirty: false
+    });
+    let nextCalled = false;
+    hooks.DialogLeaveFocusItem([true], () => { nextCalled = true; });
+    assert.equal(nextCalled, false, '右上角退出不应关闭整个道具对话框');
+    assert.equal(api.shared.state.maskEditing, false);
+    assert.equal(api.shared.state.maskPartSelecting, false);
+    assert.equal(api.shared.state._fieldsDirty, true);
+    assert.equal(api.shared.state.currentEditTexture, 0, '应停留在图层编辑面板而不是返回列表');
 });
 
 test('confirming a layer saves normalized mask fields', () => {

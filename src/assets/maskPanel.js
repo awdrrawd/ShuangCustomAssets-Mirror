@@ -189,6 +189,16 @@ function drawMaskPartsSelector(target) {
         t("editPanel.mask_parts_back"), "White", null, null, false);
 }
 
+/** 离开蒙版子页回到图层编辑面板（底部返回按钮与右上角退出按钮共用）。 */
+export function leaveMaskEditPage() {
+    cancelMaskShapeDraw();
+    state.maskAutoConvertPending = false;
+    state.maskEditing = false;
+    state.maskPartSelecting = false;
+    state._fieldsDirty = true;
+    hideMaskOverlay(true);
+}
+
 /** 绘制蒙版子页（贴图 URL 与普通变换输入框由 positionEditPanelInputs 隐藏） */
 export function drawMaskEditPage(target) {
     maybeAutoConvertMask(target);
@@ -474,12 +484,7 @@ export function handleMaskEditClick(item, textureIndex, target) {
     }
 
     if (MouseIn(MASK_BACK_X, MASK_BACK_Y, MASK_ACTION_W, MASK_ACTION_H)) {
-        cancelMaskShapeDraw();
-        state.maskAutoConvertPending = false;
-        state.maskEditing = false;
-        state.maskPartSelecting = false;
-        state._fieldsDirty = true;
-        hideMaskOverlay(true);
+        leaveMaskEditPage();
         return true;
     }
     return false;

@@ -19,6 +19,7 @@ import { shouldExemptTextureBlock } from "./textureBlock.mjs";
 import { state } from "./state.js";
 import { returnToListFromSubview } from "./listView.js";
 import { exitActionSwitchMode } from "./editPanel.js";
+import { leaveMaskEditPage } from "./maskPanel.js";
 import { AssetManager } from "@sugarch/bc-asset-manager";
 
 // 内部命名空间：给 patchFunction 注入的全局作用域代码提供桥接入口
@@ -65,6 +66,11 @@ export function setupDialogHooks(HookManager) {
             const item = DialogFocusItem;
             const inSubview = state.currentEditTexture >= 0 || state.currentView !== "list";
             if (item?.Asset?.Name === ASSET_NAME && inSubview) {
+                // 蒙版子页（含身体部位选择页）：右上角退出只返回图层编辑面板，与底部返回按钮一致
+                if (state.maskEditing) {
+                    leaveMaskEditPage();
+                    return;
+                }
                 // 动作选择 / 批量编辑页面：退出并返回普通编辑面板（不退出整个对话框）
                 if (state.actionSwitchMode) {
                     exitActionSwitchMode();
