@@ -57,7 +57,7 @@ import { getAnimatedImage } from "@lib/gifPlayer.js";
 import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
 import { getLiveTextureItem } from "./textureFocus.js";
-import { drawMaskEditPage, handleMaskEditClick, isMaskConfigured } from "./maskPanel.js";
+import { drawMaskEditPage, handleMaskEditClick, isMaskConfigured, leaveMaskEditPage } from "./maskPanel.js";
 import {
     setMaskSources, getMaskTransformFields, setMaskSourceTransform,
     prepareMaskTransformEdit, getSelectedMaskSource, ensureMaskSourceTransformEntry
@@ -663,6 +663,7 @@ function openActionSwitchPage() {
 
 /** 取消/离开动作选择或批量编辑页，返回普通编辑面板 */
 export function exitActionSwitchMode() {
+    if (state.maskEditing) leaveMaskEditPage();
     removeComboDropdown();
     const C = CharacterGetCurrent();
     state.actionSwitchMode = false;
@@ -953,7 +954,7 @@ function positionComboDropdown() {
     sel.style.top = `${rect.top + POSE_COMBO_DROPDOWN_Y * scaleY}px`;
     sel.style.width = `${POSE_COMBO_DROPDOWN_W * scaleX}px`;
     sel.style.height = `${POSE_COMBO_DROPDOWN_H * scaleY}px`;
-    sel.style.display = state.actionSwitchMode === "special" ? "block" : "none";
+    sel.style.display = state.actionSwitchMode === "special" && !state.maskEditing ? "block" : "none";
 }
 
 /** 移除下拉框（离开批量编辑页面时调用） */
@@ -968,12 +969,14 @@ function removeComboDropdown() {
  * - 底部（Y=900）：启用/停用当前动作 + 保存并返回
  */
 function drawComboSelector() {
-    DrawButton(POSE_COMBO_LEFT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
-        POSE_COMBO_BTN_W, POSE_TOGGLE_H,
-        "\u25C0", "White", null, t("editPanel.previous_combo"), false);
-    DrawButton(POSE_COMBO_RIGHT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
-        POSE_COMBO_BTN_W, POSE_TOGGLE_H,
-        "\u25B6", "White", null, t("editPanel.next_combo"), false);
+    if (!state.maskEditing) {
+        DrawButton(POSE_COMBO_LEFT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
+            POSE_COMBO_BTN_W, POSE_TOGGLE_H,
+            "\u25C0", "White", null, t("editPanel.previous_combo"), false);
+        DrawButton(POSE_COMBO_RIGHT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
+            POSE_COMBO_BTN_W, POSE_TOGGLE_H,
+            "\u25B6", "White", null, t("editPanel.next_combo"), false);
+    }
     positionComboDropdown();
 
     const activeKey = state.actionComboList[state.actionComboIndex];
@@ -993,15 +996,18 @@ function drawComboSelector() {
  * @returns {boolean} 是否命中并处理了某个按钮
  */
 function handleActionSpecialConfigClick() {
-    if (MouseIn(POSE_COMBO_LEFT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
-            POSE_COMBO_BTN_W, POSE_TOGGLE_H)) {
-        setActiveActionCombo(state.actionComboIndex - 1);
-        return true;
-    }
-    if (MouseIn(POSE_COMBO_RIGHT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
-            POSE_COMBO_BTN_W, POSE_TOGGLE_H)) {
-        setActiveActionCombo(state.actionComboIndex + 1);
-        return true;
+    // 蒙版子页顶部是蒙版来源开关，不显示动作切换按钮（避免坐标重叠）
+    if (!state.maskEditing) {
+        if (MouseIn(POSE_COMBO_LEFT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
+                POSE_COMBO_BTN_W, POSE_TOGGLE_H)) {
+            setActiveActionCombo(state.actionComboIndex - 1);
+            return true;
+        }
+        if (MouseIn(POSE_COMBO_RIGHT_X, POSE_COMBO_NAME_Y - POSE_TOGGLE_H / 2,
+                POSE_COMBO_BTN_W, POSE_TOGGLE_H)) {
+            setActiveActionCombo(state.actionComboIndex + 1);
+            return true;
+        }
     }
     if (MouseIn(POSE_COMBO_ENABLED_X, POSE_COMBO_SAVE_Y - POSE_TOGGLE_H / 2,
             POSE_COMBO_ENABLED_W, POSE_TOGGLE_H)) {
@@ -1015,6 +1021,7 @@ function handleActionSpecialConfigClick() {
     }
     if (MouseIn(POSE_COMBO_SAVE_X, POSE_COMBO_SAVE_Y - POSE_TOGGLE_H / 2,
             POSE_COMBO_SAVE_W, POSE_TOGGLE_H)) {
+        if (state.maskEditing) leaveMaskEditPage();
         removeComboDropdown();
         state.actionSwitchMode = "select";
         state.actionEditing = null;
@@ -1238,7 +1245,7 @@ export function createEditPanelDomInputs() {
 export function positionEditPanelInputs() {
     const showing = state.currentEditTexture >= 0 && state.actionSwitchMode !== "select"
         && state.currentView === "list";
-    const maskShowing = showing && state.maskEditing && !state.actionSwitchMode;
+    const maskShowing = showing && state.maskEditing;
     const maskInputsShowing = maskShowing && !state.maskPartSelecting;
     const editShowing = showing && !maskShowing;
     const maskTarget = maskShowing ? getEditTarget() : null;
@@ -1933,9 +1940,10 @@ export function drawTextureEditPanel(item, textureIndex, data) {
     }
 
     // 底部：批量编辑页面用动作选择器；正常编辑用姿势信息栏 + 批量配置入口
-    if (state.maskEditing && !state.actionSwitchMode) {
+    if (state.maskEditing) {
         drawMaskEditPage(getEditTarget());
-        drawPoseBar();
+        if (state.actionSwitchMode === "special") drawComboSelector();
+        else drawPoseBar();
         return;
     }
 
@@ -2091,8 +2099,8 @@ export function handleTextureEditClick(item, textureIndex, data) {
         return;
     }
 
-    // 蒙版：进入蒙版子页
-    if (!state.actionSwitchMode && MouseIn(MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H)) {
+    // 蒙版：进入蒙版子页（普通编辑与批量动作编辑均可配置）
+    if (MouseIn(MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H)) {
         if (item.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return;
         resetDragState();
         hideTransformOverlay();

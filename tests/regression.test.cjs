@@ -1348,6 +1348,69 @@ test('multi-source mask transforms stay independent and target selector cycles s
     assert.equal(target.MaskMirrorH, false);
 });
 
+test('mask editing is available in batch action editor and targets the active action config', () => {
+    const { api, context } = session({
+        MouseX: 0,
+        MouseY: 0,
+        MouseIn: (x, y, w, h) => context.MouseX >= x && context.MouseX < x + w
+            && context.MouseY >= y && context.MouseY < y + h,
+        document: { getElementById: () => null }
+    });
+    const actionKey = 'Kneel';
+    const globalConfig = api.validation.sanitizeTexture({
+        ...texture(),
+        ActionSettings: {
+            [actionKey]: {
+                ...api.validation.sanitizeTexture({
+                    ...texture(),
+                    MaskURL: 'https://example.com/action-mask.png'
+                }),
+                enabled: true
+            }
+        }
+    });
+    const actionConfig = globalConfig.ActionSettings[actionKey];
+    const target = item([globalConfig]);
+    context.DialogFocusItem = target;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        currentView: 'list',
+        tempTextureData: globalConfig,
+        actionSwitchMode: 'special',
+        actionComboList: [actionKey, 'Yoked+Kneel'],
+        actionComboIndex: 0,
+        actionEditing: actionKey,
+        maskEditing: false
+    });
+    const click = (x, y) => {
+        context.MouseX = x;
+        context.MouseY = y;
+        api.editor.handleTextureEditClick(target, 0, {});
+    };
+
+    // 批量动作编辑页的「蒙版」按钮可进入子页
+    click(api.constants.MASK_BTN_X + 5, api.constants.MASK_BTN_Y + 5);
+    assert.equal(api.shared.state.maskEditing, true);
+    assert.equal(api.shared.state.actionEditing, actionKey);
+
+    // 蒙版字段写入当前动作配置，不污染全局配置
+    click(api.constants.MASK_MODE_CUT_X + 5, api.constants.MASK_MODE_Y + 5);
+    assert.equal(actionConfig.MaskMode, 'cut');
+    assert.notEqual(globalConfig.MaskMode, 'cut');
+
+    // 蒙版页顶部与动作切换按钮坐标重叠：不会误切动作，点击按蒙版来源开关处理
+    click(api.constants.POSE_COMBO_LEFT_X + 5, api.constants.POSE_COMBO_NAME_Y);
+    assert.equal(api.shared.state.actionEditing, actionKey);
+    assert.equal(api.shared.state.actionComboIndex, 0);
+    assert.ok(actionConfig.MaskSources.includes('custom'));
+
+    // 批量页的「保存并返回」从蒙版页退出时同时关闭蒙版子页
+    click(api.constants.POSE_COMBO_SAVE_X + 5, api.constants.POSE_COMBO_SAVE_Y);
+    assert.equal(api.shared.state.maskEditing, false);
+    assert.equal(api.shared.state.actionSwitchMode, 'select');
+    assert.equal(api.shared.state.actionEditing, null);
+});
+
 test('mask URL input hides while choosing body parts', () => {
     const positions = {};
     const maskInput = { value: '' };

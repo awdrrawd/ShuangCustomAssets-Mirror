@@ -54,7 +54,7 @@ function numberOr(value, fallback = 0) {
 }
 
 function overlayActive() {
-    if (!state.maskEditing || state.currentEditTexture < 0 || state.actionSwitchMode) return false;
+    if (!state.maskEditing || state.currentEditTexture < 0 || state.actionSwitchMode === "select") return false;
     if (typeof CharacterGetCurrent !== "function" || !CharacterGetCurrent()) return false;
     if (typeof getLiveTextureItem !== "function") return false;
     const item = getLiveTextureItem();

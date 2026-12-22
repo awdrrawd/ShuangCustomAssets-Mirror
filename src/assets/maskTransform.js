@@ -132,7 +132,7 @@ export function setMaskSourceTransform(target, source, changes = {}) {
 }
 
 function isMaskGeometryTarget(C, item, layer) {
-    if (!state.maskEditing || state.actionSwitchMode || state.currentEditTexture !== layer) return false;
+    if (!state.maskEditing || state.actionSwitchMode === "select" || state.currentEditTexture !== layer) return false;
     if (typeof CharacterGetCurrent === "function" && C !== CharacterGetCurrent()) return false;
     const live = getLiveTextureItem();
     return !(live && item && live !== item);
