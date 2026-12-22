@@ -62,7 +62,7 @@ BC（Bondage Club）游戏的自定义贴图/装扮插件，油猴脚本形式�
 - 用户支持入口：Discord `https://discord.gg/vdhWjMpm8C`（永久邀请）。README 中/英加「帮助与反馈」段（报 bug 模板要点），两个 loader 加 `@supportURL`，邀请链接集中在常量 `SUPPORT_DISCORD_URL`；设置页新增「关于」页（项目名 + 版本 + 标语、开发成员头像卡 `DEV_MEMBERS = ["叶霜", "Likulisu"]` 不翻译、联系我们 Discord 按钮 + 邀请地址、页脚 MIT / 仓库链接；七语 key `settings.about` / `about_tagline` / `credits` / `contact` / `contact_help` / `join_discord`），主控制里临时的两行已移除。服务器侧结构为 6 分类 14 频道、4 个论坛频道带标签、`#rules`/`#faq`/`#download` 置顶、`#bug-reports` 置顶模板帖、AutoMod 两条、`#changelog` webhook。
 - AssetManager 使用 SCA_INFO 安装标记限制自定义资产：未安装插件的目标角色不在道具列表显示贴图资产，操作来源也必须已广播 SCA 标记；标记按 MemberNumber 缓存，避免 BC 替换角色对象后误判，离房时清除。
 
-- HTML 使用手册 `docs/tutorial.html` 目录改为分层结构（主章节 + 小功能子项，支持搜索过滤、滚动高亮与侧栏自动跟随），并补充动作限制列表/编辑/房间效果、批量姿势与表情配置、贴图加载范围、贴图加载代理、贴图工坊、贴贴成员/管理页等实机截图；截图继续压缩为 WebP data URI 内嵌，原图保留在 `docs/tutorial-images/`。
+- HTML 使用手册 `docs/tutorial.html` 目录改为分层结构（主章节 + 小功能子项，支持搜索过滤、滚动高亮与侧栏自动跟随），并补充动作限制列表/编辑/房间效果、批量姿势与表情配置、贴图加载范围、贴图加载代理、图层蒙版（编辑页/身体部位多选）、贴图工坊、贴贴成员/管理页等实机截图；截图继续压缩为 WebP data URI 内嵌，原图保留在 `docs/tutorial-images/`。
 
 ### 技术要点 / 关键结构
 - **入口**：`src/main.js`（HookManager 注册所有 hooks）
