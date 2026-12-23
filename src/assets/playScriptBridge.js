@@ -16,33 +16,6 @@ const RESTRAINT_MODULE_ID = "restraint";
 const EYE_CODES = Object.freeze({ Open: "open", Closed: "closed" });
 const MOUTH_CODES = Object.freeze({ Open: "open", Closed: "closed", Tongue: "tongue" });
 
-let lastPlayScriptEvent = null;
-
-/**
- * 返回最近一次实际调用 PlayScript.ItemEvent 的结果，供动作限制列表页诊断显示。
- * 未调用 ItemEvent 的跳过路径（未安装、物品脱节、无变化）不会写入这里。
- */
-export function getPlayScriptBridgeStatus() {
-    const ps = typeof globalThis !== "undefined" ? globalThis.PlayScript : null;
-    return {
-        available: Boolean(ps && typeof ps.ItemEvent === "function"),
-        lastEvent: lastPlayScriptEvent ? { ...lastPlayScriptEvent } : null,
-    };
-}
-
-function recordPlayScriptEvent(result, data) {
-    const value = result && typeof result === "object" ? result : {};
-    lastPlayScriptEvent = {
-        at: Date.now(),
-        op: data.op || "",
-        name: data.name || "",
-        ok: value.ok === true,
-        fired: Number.isFinite(value.fired) ? value.fired : 0,
-        pkgId: typeof value.pkgId === "string" ? value.pkgId : "",
-        why: typeof value.why === "string" ? value.why : "",
-    };
-}
-
 function currentPlayer() {
     if (typeof Player !== "undefined" && Player) return Player;
     return typeof globalThis !== "undefined" ? globalThis.Player ?? null : null;
@@ -185,14 +158,10 @@ export function reportRestraintModeChange(item, beforeSnapshot, afterSnapshot, o
     if (previous?.signature && previous.name) data.previous = previous.name;
 
     try {
-        const result = ps.ItemEvent(liveItem, PLAYSCRIPT_EVENT_KIND, data);
-        recordPlayScriptEvent(result, data);
-        return result;
+        return ps.ItemEvent(liveItem, PLAYSCRIPT_EVENT_KIND, data);
     } catch (error) {
         console.warn("[ShuangAssets] PlayScript.ItemEvent 调用失败", error);
-        const result = { ok: false, why: "error" };
-        recordPlayScriptEvent(result, data);
-        return result;
+        return { ok: false, why: "error" };
     }
 }
 
