@@ -41,7 +41,7 @@ The list page provides two separate import buttons at the bottom — click eithe
 ```json
 {
   "type": "ShuangCustomAssets",
-  "version": 7,
+  "version": 8,
   "textures": [
     {
       "TextureURL": "https://example.com/image1.png",
@@ -54,11 +54,15 @@ The list page provides two separate import buttons at the bottom — click eithe
       "Opacity": 100,
       "MirrorH": false,
       "MirrorV": false,
-      "PoseSettings": {
+      "ActionSettings": {
         "Yoked+Kneel": {
           "enabled": true,
           "TextureURL": "https://example.com/image1_yoked.png",
           "OffsetX": 15
+        },
+        "Expression:Eyes:Shy": {
+          "enabled": true,
+          "OffsetX": 5
         }
       }
     }
@@ -74,7 +78,9 @@ The list page provides two separate import buttons at the bottom — click eithe
   "hideBodyUpper": false,
   "hideBodyLower": false,
   "hideClothing": false,
-  "hideItems": false
+  "hideItems": false,
+  "restraintStates": [],
+  "activeRestraintState": ""
 }
 ```
 
@@ -90,14 +96,17 @@ The list page provides two separate import buttons at the bottom — click eithe
 | `Visible` | boolean | Whether visible |
 | `Opacity` | number | Opacity (0–100) |
 | `MirrorH` / `MirrorV` | boolean | Horizontal / vertical mirror |
-| `PoseSettings` | object | Per-pose settings; keys are pose-combination names |
+| `ActionSettings` | object | Per-action settings; keys are pose combinations, `Expression:<group>:<value>`, `Blink`, or linked condition keys |
 | `overridePriority` | object | Layer priorities; keys are LayerN |
 | `hide*` | boolean | Hide category toggles (`hideEmoticon` / `hideCosplay` / `hideFacial` / `hideHead` / `hideBodyUpper` / `hideBodyLower` / `hideClothing` / `hideItems`) |
 | `hideOnlyWhenReady` | boolean | Texture failure guard: skip hiding while textures load, fail, or come from an untrusted domain; missing means `true` |
 | `hideOverrides` | object | Per-group fine-tuning: `{ "GroupName": true=hide / false=show }`; missing means an empty object |
+| `restraintStates` | array | Tie state list for pose/effect restriction: each entry `{id, name, allowPose, blindLevel, eyeExpression, gagLevel, mouthExpression}`, pose names are whitelisted, max 12 entries; missing means an empty array |
+| `activeRestraintState` | string | Active tie state id; empty string means no restriction; missing means empty |
 
 ## Compatibility
 
 - When importing older config versions, missing fields use default values
-- `PoseSettings` is optional; when absent, the layer has no per-pose overrides
+- `ActionSettings` is optional; when absent, the layer has no per-action overrides
+- Legacy `PoseSettings` and `StateSettings` are merged into `ActionSettings` automatically on import / item receive
 - When importing v5 and earlier configs, the old `hideBody=true` is automatically migrated to `hideHead` / `hideBodyUpper` / `hideBodyLower` all enabled (applies in replace mode; append mode does not modify hide toggles)

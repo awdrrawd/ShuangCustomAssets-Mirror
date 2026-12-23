@@ -8,22 +8,31 @@ import { LAYER_NAMES, MAX_TEXTURE_COUNT, HIDE_CATEGORIES, DEFAULT_PROPS, migrate
 import { state, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
+import { sanitizeRestraintStates, sanitizeActiveRestraintState, normalizeRestraintProperty, applyRestraintActivePose, applyRestraintFacialEffects, resolveRestraintItem } from "./restraintRules.js";
+import { getRestraintModeSnapshot, reportRestraintModeChange } from "./playScriptBridge.js";
 import { Logger } from "@lib/utils.js";
+import { getLiveTextureItem } from "./textureFocus.js";
 
 /**
  * 导出配置到剪贴板
  */
 export function exportConfig(item) {
+    item = getLiveTextureItem(item);
+    const { item: targetItem } = resolveRestraintItem(item);
+    if (targetItem !== item && targetItem.Property) item.Property = targetItem.Property;
     const textures = item.Property?.Textures || [];
     const usedCount = textures.filter(t => t != null).length;
     const overridePriority = (item.Property?.OverridePriority && typeof item.Property.OverridePriority === "object")
         ? item.Property.OverridePriority
         : {};
+    const restraintStates = sanitizeRestraintStates(item.Property?.RestraintStates);
     const config = {
         type: "ShuangCustomAssets",
-        version: 7,
+        version: 8,
         textures: textures, // 保留 null 以维持槽位位置
         overridePriority: overridePriority, // 图层优先级（键为 LayerN，值为 -99~99）
+        restraintStates,
+        activeRestraintState: sanitizeActiveRestraintState(item.Property?.ActiveRestraintState, restraintStates),
     };
 
     // 动态导出所有隐藏分类开关（兼容旧版：导入侧同样按 HIDE_CATEGORIES 动态读取）
@@ -80,8 +89,12 @@ export function sanitizePriorityMap(raw, layerCount) {
 export function importConfig(item, mode) {
     const targetCharacter = CharacterGetCurrent();
     return Promise.resolve().then(() => navigator.clipboard.readText()).then(text => {
-        if (DialogFocusItem !== item || CharacterGetCurrent() !== targetCharacter) return;
+        const liveItem = getLiveTextureItem(item);
+        if (!liveItem || liveItem !== getLiveTextureItem() || CharacterGetCurrent() !== targetCharacter) return;
+        item = liveItem;
         try {
+            const { item: liveItem } = resolveRestraintItem(item);
+            if (liveItem !== item && liveItem.Property) item.Property = liveItem.Property;
             const config = JSON.parse(text);
             if (config.type !== "ShuangCustomAssets") {
                 throw new Error(t("validation.invalid_type"));
@@ -97,6 +110,10 @@ export function importConfig(item, mode) {
                 cleaned.CurrentConfigurator = cleaned.TextureURLSource;
                 return cleaned;
             });
+            const incomingStates = Array.isArray(config.restraintStates)
+                ? sanitizeRestraintStates(config.restraintStates)
+                : [];
+            const incomingActive = sanitizeActiveRestraintState(config.activeRestraintState, incomingStates);
             // Validate capacity before touching the live item, including holes in the existing array.
             const existingCount = (item.Property?.Textures || []).filter(Boolean).length;
             const importCount = validTextures.filter(Boolean).length;
@@ -107,6 +124,7 @@ export function importConfig(item, mode) {
 
             if (!item.Property) item.Property = { ...DEFAULT_PROPS };
             if (!item.Property.Textures) item.Property.Textures = [];
+            const beforeMode = getRestraintModeSnapshot(item.Property);
 
             if (mode === "append") {
                 // 追加导入：优先填入现有空槽位，剩余追加到末尾
@@ -136,6 +154,15 @@ export function importConfig(item, mode) {
                     existing.push(nonNullImports[importIdx].texture);
                     targetMappings.push({ source: nonNullImports[importIdx].sourceIdx, target: existing.length - 1 });
                     importIdx++;
+                }
+
+                if (incomingStates.length > 0) {
+                    const merged = sanitizeRestraintStates([
+                        ...sanitizeRestraintStates(item.Property.RestraintStates),
+                        ...incomingStates,
+                    ]);
+                    item.Property.RestraintStates = merged;
+                    item.Property.ActiveRestraintState = sanitizeActiveRestraintState(item.Property.ActiveRestraintState, merged);
                 }
 
                 // 图层优先级：按实际目标位置映射
@@ -173,6 +200,9 @@ export function importConfig(item, mode) {
                     item.Property.HideBodyLower = true;
                 }
 
+                item.Property.RestraintStates = incomingStates;
+                item.Property.ActiveRestraintState = incomingActive;
+
                 // 图层优先级：覆盖模式直接用导入内容替换（兼容旧版配置：无该字段时清空）
                 const importedPriority = sanitizePriorityMap(config.overridePriority, MAX_TEXTURE_COUNT);
                 if (Object.keys(importedPriority).length > 0) {
@@ -183,6 +213,7 @@ export function importConfig(item, mode) {
             }
 
             updateHideArray(item, CharacterGetCurrent());
+            const activeRestraint = normalizeRestraintProperty(item.Property);
 
             const count = item.Property.Textures.filter(t => t != null).length;
             const modeText = mode === "append" ? "追加" : "覆盖";
@@ -193,7 +224,12 @@ export function importConfig(item, mode) {
             // 同步到服务器并刷新角色
             syncItemToServer(item);
             const C = CharacterGetCurrent();
-            if (C) CharacterRefresh(C, false, false);
+            if (C) {
+                CharacterRefresh(C, false, false);
+                if (activeRestraint) applyRestraintActivePose(C, activeRestraint);
+                applyRestraintFacialEffects(C, activeRestraint);
+            }
+            reportRestraintModeChange(item, beforeMode, getRestraintModeSnapshot(item.Property), { operator: C });
         } catch (err) {
             // 导入失败多半是剪贴板里不是本插件的配置 JSON（用户操作问题），不是程序错误，
             // 用 warn 而非 error，避免控制台弹红色报错吓到玩家；真正的提示走下方 showStatus

@@ -150,6 +150,15 @@ test("normalizeTexture mirrors SCA sanitization and legacy Scale migration", () 
             "Yoked+Kneel": { enabled: true, OffsetX: 12, Visible: false },
             "bad key": { enabled: true },
             "Hogtied": { enabled: 1 }
+        },
+        StateSettings: {
+            Blink: { enabled: true, TextureURL: "https://example.com/blink.png", FutureField: "keep" },
+            "Expression:Eyes:Shy": { enabled: true, OffsetX: 4 },
+            "Effect:Blind": { enabled: true, OffsetX: 9 }
+        },
+        ActionSettings: {
+            "Yoked+Kneel\u001fExpression:Eyes:Shy": { enabled: true, OffsetX: 8, FutureField: "drop" },
+            "bad action": { enabled: true }
         }
     });
     assert.equal(texture.TextureURL, "https://example.com/a.png");
@@ -162,14 +171,110 @@ test("normalizeTexture mirrors SCA sanitization and legacy Scale migration", () 
     assert.equal(texture.Visible, true);
     assert.equal(texture.MirrorH, true);
     assert.equal(texture.Alias.length, 200);
-    assert.equal(texture.PoseSettings["Yoked+Kneel"].enabled, true);
-    assert.equal(texture.PoseSettings["Yoked+Kneel"].OffsetX, 12);
-    assert.equal(texture.PoseSettings["Yoked+Kneel"].Visible, false);
-    assert.equal(texture.PoseSettings["bad key"], undefined);
-    assert.equal(texture.PoseSettings.Hogtied.enabled, false);
+    assert.equal(texture.PoseSettings, undefined);
+    assert.equal(texture.StateSettings, undefined);
+    assert.equal(texture.ActionSettings["Yoked+Kneel"].enabled, true);
+    assert.equal(texture.ActionSettings["Yoked+Kneel"].OffsetX, 12);
+    assert.equal(texture.ActionSettings["Yoked+Kneel"].Visible, false);
+    assert.equal(texture.ActionSettings["bad key"], undefined);
+    assert.equal(texture.ActionSettings.Hogtied.enabled, false);
+    assert.equal(texture.ActionSettings.Blink.enabled, true);
+    assert.equal(texture.ActionSettings.Blink.TextureURL, "https://example.com/blink.png");
+    assert.equal(texture.ActionSettings.Blink.FutureField, undefined);
+    assert.equal(texture.ActionSettings["Expression:Eyes:Shy"].OffsetX, 4);
+    assert.equal(texture.ActionSettings["Effect:Blind"], undefined);
+    assert.equal(texture.ActionSettings["Yoked+Kneel\u001fExpression:Eyes:Shy"].OffsetX, 8);
+    assert.equal(texture.ActionSettings["Yoked+Kneel\u001fExpression:Eyes:Shy"].FutureField, undefined);
+    assert.equal(texture.ActionSettings["bad action"], undefined);
 });
 
-test("buildConfig creates and updates v7 envelopes", () => {
+test("action layer priority survives texture studio normalization", () => {
+    const texture = core.normalizeTexture({
+        ActionSettings: {
+            "Yoked+Kneel": { enabled: true, LayerPriority: 20 },
+            "Expression:Eyes:Shy": { enabled: true, LayerPriority: 999 }
+        }
+    });
+    assert.equal(texture.ActionSettings["Yoked+Kneel"].LayerPriority, 20);
+    assert.equal(texture.ActionSettings["Expression:Eyes:Shy"].LayerPriority, 99);
+    assert.equal(texture.LayerPriority, undefined);
+});
+
+test("mask fields survive texture studio normalization and export", () => {
+    const texture = core.normalizeTexture({
+        MaskURL: "  https://example.com/mask.png  ",
+        MaskMode: "cut",
+        MaskSourceTransforms: {
+            custom: { MaskOffsetX: 99999, MaskOffsetY: -4, MaskScaleX: 120, MaskScaleLocked: false },
+            bad: { MaskOffsetX: 1 }
+        },
+        MaskShape: " custom ",
+        MaskParts: ["handsRight", "thighLeft", "head", "handsLeft", "head", "bad"],
+        MaskPoints: [[1.4, -2], [100, 200], [5000, 9000], null],
+        MaskShapeWidth: 99999,
+        MaskShapeHeight: -5,
+        MaskFollowTexture: false,
+        MaskOffsetX: 7,
+        MaskOffsetY: -8,
+        MaskScaleX: 50,
+        MaskScaleY: 150,
+        MaskScaleLocked: false,
+        MaskRotation: 30,
+        MaskMirrorH: true,
+        MaskMirrorV: true,
+        ActionSettings: {
+            Hogtied: {
+                enabled: true, MaskURL: "https://example.com/pose.png", MaskMode: "keep",
+                MaskShape: "bodyParts", MaskParts: ["feet", "head", "calfRight"], MaskOffsetX: 12, MaskFollowTexture: false
+            }
+        }
+    });
+    assert.equal(texture.MaskURL, "https://example.com/mask.png");
+    assert.equal(texture.MaskMode, "cut");
+    assert.deepEqual(texture.MaskSources, ["custom"]);
+    assert.equal(texture.MaskShape, "custom");
+    assert.deepEqual(texture.MaskSourceTransforms, {
+        custom: {
+            MaskOffsetX: 10000, MaskOffsetY: -4, MaskScaleX: 120, MaskScaleY: 100,
+            MaskScaleLocked: false, MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false
+        }
+    });
+    assert.deepEqual(texture.MaskParts, ["head", "handsLeft", "handsRight", "thighLeft"]);
+    assert.deepEqual(texture.MaskPoints, [[1, 0], [100, 200], [5000, 8192]]);
+    assert.equal(texture.MaskShapeWidth, 8192);
+    assert.equal(texture.MaskShapeHeight, 0);
+    assert.equal(texture.MaskFollowTexture, false);
+    assert.equal(texture.MaskOffsetX, 7);
+    assert.equal(texture.MaskOffsetY, -8);
+    assert.equal(texture.MaskScaleX, 50);
+    assert.equal(texture.MaskScaleY, 150);
+    assert.equal(texture.MaskScaleLocked, false);
+    assert.equal(texture.MaskRotation, 30);
+    assert.equal(texture.MaskMirrorH, true);
+    assert.equal(texture.MaskMirrorV, true);
+    assert.equal(texture.ActionSettings.Hogtied.MaskURL, "https://example.com/pose.png");
+    assert.equal(texture.ActionSettings.Hogtied.MaskMode, "keep");
+    assert.deepEqual(texture.ActionSettings.Hogtied.MaskSources, ["body"]);
+    assert.equal(texture.ActionSettings.Hogtied.MaskShape, "bodyParts");
+    assert.deepEqual(texture.ActionSettings.Hogtied.MaskParts, ["head", "calfRight", "feet"]);
+    assert.equal(texture.ActionSettings.Hogtied.MaskOffsetX, 12);
+    assert.equal(texture.ActionSettings.Hogtied.MaskFollowTexture, false);
+    assert.equal(core.normalizeTexture({ MaskMode: "weird" }).MaskMode, "keep");
+    assert.equal(core.normalizeTexture({ MaskURL: 123 }).MaskURL, "");
+    assert.equal(core.normalizeTexture({ MaskShape: "bogus" }).MaskShape, "");
+    assert.deepEqual(core.normalizeTexture({}).MaskParts, []);
+    assert.deepEqual(core.normalizeTexture({}).MaskPoints, []);
+    assert.deepEqual(core.normalizeTexture({}).MaskSources, ["image"]);
+    assert.deepEqual(core.normalizeTexture({}).MaskSourceTransforms, {});
+    const additive = core.normalizeTexture({
+        MaskSources: ["body", "image", "custom", "bad"],
+        MaskParts: ["feetLeft", "hips", "feet", "head"]
+    });
+    assert.deepEqual(additive.MaskSources, ["image", "custom", "body"]);
+    assert.equal(additive.MaskShape, "bodyParts");
+    assert.deepEqual(additive.MaskParts, ["head", "hips", "feet", "feetLeft"]);
+});
+test("buildConfig creates and updates v8 envelopes", () => {
     const fresh = core.buildConfig({
         texture: {
             TextureURL: "https://example.com/a.png",
@@ -180,7 +285,7 @@ test("buildConfig creates and updates v7 envelopes", () => {
         priority: 60
     });
     assert.equal(fresh.type, "ShuangCustomAssets");
-    assert.equal(fresh.version, 7);
+    assert.equal(fresh.version, 8);
     assert.equal(fresh.textures.length, 1);
     assert.equal(fresh.textures[0].OffsetX, 5);
     assert.equal(fresh.overridePriority.Layer3, 60);
@@ -189,7 +294,7 @@ test("buildConfig creates and updates v7 envelopes", () => {
 
     const base = {
         type: "ShuangCustomAssets",
-        version: 7,
+        version: 8,
         textures: [{ TextureURL: "a" }, { TextureURL: "b" }, null],
         overridePriority: { Layer1: 10 },
         hideClothing: true,

@@ -9,7 +9,7 @@ import {
     MAX_TEXTURE_COUNT, TEXTURES_PER_PAGE, LAYER_NAMES,
     DEFAULT_TEXTURE, DEFAULT_PROPS, HIDE_CATEGORIES, trimTrailingNulls
 } from "./constants.js";
-import { state, resetDragState, showStatus } from "./state.js";
+import { state, resetDragState, resetActionState, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, hasCategoryOverrides } from "./hideArray.js";
 import { drawHoverTooltip } from "./hoverTooltip.js";
@@ -17,12 +17,14 @@ import { createEditInputs, unregisterPoseHook } from "./editPanel.js";
 import { exportConfig, importConfig } from "./importExport.js";
 import { Logger } from "@lib/utils.js";
 import { extractDomain, addDomainToWhitelist, isPlayerBlocked, togglePlayerBlocked } from "./settings.js";
+import { getLiveTextureItem } from "./textureFocus.js";
 
 // 隐藏设置页布局：异常保护行 + 8 个分类行；说明改为悬浮提示，不再占用纵向空间
 const HIDE_GUARD_Y = 450;
 const HIDE_ROWS_START_Y = 505;
 const HIDE_ROW_HEIGHT = 55;
 const HIDE_DETAIL_BTN = { x: 1730, w: 140, h: 40 };
+const RESTRAINT_OPEN_BTN = { x: 1000, y: 25, w: 220, h: 50 };
 
 /**
  * 绘制添加可信域名确认页面
@@ -48,6 +50,7 @@ export function drawAddDomainConfirm() {
  */
 export function handleAddDomainConfirmClick(item, data) {
     const baseY = 440 + 35 * 11 + 10;
+    const returnToMask = state.returnToMaskAfterTrust === true;
     // 确认添加
     if (MouseIn(1250, baseY, 200, 50)) {
         if (state.pendingDomainToAdd) {
@@ -59,6 +62,11 @@ export function handleAddDomainConfirmClick(item, data) {
         }
         state.pendingDomainToAdd = null;
         state.currentView = "list";
+        if (returnToMask) {
+            state.returnToMaskAfterTrust = false;
+            state.maskEditing = true;
+            state.maskPartSelecting = false;
+        }
         // 刷新预览
         const C = CharacterGetCurrent();
         if (C) CharacterRefresh(C, false, false);
@@ -68,6 +76,11 @@ export function handleAddDomainConfirmClick(item, data) {
     if (MouseIn(1500, baseY, 200, 50)) {
         state.pendingDomainToAdd = null;
         state.currentView = "list";
+        if (returnToMask) {
+            state.returnToMaskAfterTrust = false;
+            state.maskEditing = true;
+            state.maskPartSelecting = false;
+        }
         return;
     }
 }
@@ -171,6 +184,9 @@ export function drawTextureListMain(item, data, locked = false) {
     const usedSlots = Math.min(MAX_TEXTURE_COUNT, textures.filter(t => t != null).length);
     DrawText(t("listView.slots_used", [usedSlots, MAX_TEXTURE_COUNT]), 1505, 410, "#ebfe58", "Gray");
 
+    DrawButton(RESTRAINT_OPEN_BTN.x, RESTRAINT_OPEN_BTN.y, RESTRAINT_OPEN_BTN.w, RESTRAINT_OPEN_BTN.h,
+        t("restraint.button"), "#8E24AA", null, t("restraint.button_hint"), false);
+
     // 隐藏设置跳转（右上角图标按钮）
     DrawButton(1665, 25, 90, 90, "", "White", "Icons/Naked.png",
         t("listView.hide_settings_hide_body_parts_clothing"));
@@ -229,6 +245,12 @@ export function drawTextureListMain(item, data, locked = false) {
  */
 export function handleTextureListClick(item, data) {
     if (clickTextureSlots(item, (action, index) => handleSlotAction(item, data, action, index))) return;
+
+    if (MouseIn(RESTRAINT_OPEN_BTN.x, RESTRAINT_OPEN_BTN.y, RESTRAINT_OPEN_BTN.w, RESTRAINT_OPEN_BTN.h)) {
+        state.currentView = "restraintList";
+        state.restraintPage = 0;
+        return;
+    }
 
     // 隐藏设置跳转
     if (MouseIn(1665, 25, 90, 90)) {
@@ -327,7 +349,7 @@ export function handlePlayerBlockClick() {
 export function returnToListFromSubview() {
     // 未确认就离开详细调整：还原进入前的逐组覆盖，避免本地预览状态残留
     if (state.currentView === "hideDetail" && state.originalHideOverrides !== null) {
-        const item = DialogFocusItem;
+        const item = getLiveTextureItem();
         if (item?.Property) {
             item.Property.HideOverrides = JSON.parse(JSON.stringify(state.originalHideOverrides));
             const C = CharacterGetCurrent();
@@ -336,14 +358,19 @@ export function returnToListFromSubview() {
         }
         state.originalHideOverrides = null;
     }
+    if (state.currentView === "restraintList" || state.currentView === "restraintEdit") {
+        state.restraintEditIndex = -1;
+        state.restraintDraft = null;
+        state.restraintPage = 0;
+    }
 
     if (state.currentEditTexture >= 0) {
-        const item = DialogFocusItem;
+        const item = getLiveTextureItem();
         if (item) {
             if (!item.Property) item.Property = { Textures: [] };
             if (!item.Property.Textures) item.Property.Textures = [];
             if (state.originalEditTexture) {
-                // 编辑已存在图层：深拷贝还原（避免 PoseSettings 引用共享）
+                // 编辑已存在图层：深拷贝还原（避免 ActionSettings 引用共享）
                 item.Property.Textures[state.currentEditTexture] = JSON.parse(JSON.stringify(state.originalEditTexture));
             } else {
                 // 新增但未确认的图层：取消即清空该槽位
@@ -364,10 +391,13 @@ export function returnToListFromSubview() {
     }
     state.currentEditTexture = -1;
     state.tempTextureData = null;
+    state.maskEditing = false;
+    state.maskPartSelecting = false;
+    state.returnToMaskAfterTrust = false;
     state.originalEditTexture = null;
     state.originalOverridePriority = undefined;
     state.pendingDomainToAdd = null;
-    state.poseSwitchMode = false;
+    resetActionState();
     unregisterPoseHook();
     resetDragState();
     state.currentView = "list";
@@ -375,7 +405,7 @@ export function returnToListFromSubview() {
 
 /** Shared by Canvas buttons; always recheck item and lock permissions. */
 export function handleSlotAction(item, data, action, index) {
-    if (DialogFocusItem !== item || state.currentView !== "list" || state.currentEditTexture >= 0) return;
+    if (getLiveTextureItem(item) !== item || state.currentView !== "list" || state.currentEditTexture >= 0) return;
     const C = CharacterGetCurrent();
     if (item.Property?.LockedBy && (!C || !DialogCanUnlock(C, item))) return;
     if (!item.Property) item.Property = { ...DEFAULT_PROPS, Textures: [] };

@@ -2,6 +2,7 @@ import { ASSET_NAME, DEFAULT_PROPS, MAX_TEXTURE_COUNT, trimTrailingNulls } from 
 import { TIETIE_ASSET_NAME, TIETIE_PROPERTY_KEY } from "./customTietie/constants.js";
 import { sanitizeTexturePreservingUnknown } from "./textureValidation.js";
 import { sanitizeHideOverrides } from "./hideArray.js";
+import { sanitizeRestraintStates, sanitizeRestraintPoseNames } from "./restraintRules.js";
 import { Logger } from "@lib/utils.js";
 
 /**
@@ -132,6 +133,39 @@ function validateSctGroup(prop, itemData, defaults) {
     return this.validateString(prop, defaults);
 }
 
+/** RestraintStates：捆法列表；只保留合法的姿势名与基本字段 */
+function validateRestraintStates(prop) {
+    if (!Array.isArray(prop)) {
+        return { status: "error", value: [], errorDescription: ["Invalid 'RestraintStates': expected an array"] };
+    }
+    return { status: "ok", value: sanitizeRestraintStates(prop) };
+}
+
+/** ActiveRestraintState：当前启用的捆法 id（空字符串表示不限制） */
+function validateActiveRestraintState(prop) {
+    if (prop == null) return { status: "ok", value: "" };
+    if (typeof prop !== "string") {
+        return { status: "error", value: "", errorDescription: ["Invalid 'ActiveRestraintState': expected a string"] };
+    }
+    return { status: "ok", value: prop.trim().slice(0, 64) };
+}
+
+/** SetPose / AllowActivePose：BC 原生字段；旧版未注册时做姿势名清洗保底 */
+function validatePoseList(prop) {
+    if (!Array.isArray(prop)) {
+        return { status: "error", value: [], errorDescription: ["Invalid pose property: expected an array"] };
+    }
+    return { status: "ok", value: sanitizeRestraintPoseNames(prop, false) };
+}
+
+/** Effect 兜底：真实 BC 自带 PropertyData.Effect；只在缺少原生注册时做数组兜底 */
+function validateEffectList(prop) {
+    if (!Array.isArray(prop)) {
+        return { status: "error", value: [], errorDescription: ["Invalid 'Effect': expected an array"] };
+    }
+    return { status: "ok", value: prop.filter(effect => typeof effect === "string") };
+}
+
 /**
  * 注册是按属性名全局生效的：BC 的 ItemPropertiesValidate 只按名字查 PropertyData，
  * 不区分字段属于哪个 asset。其他 mod 若也用了 Textures / HideOverrides 这类通用名，
@@ -218,5 +252,10 @@ export function registerScaPropertyData() {
         register(name, ASSET_NAME, validateBooleanProp);
     }
     register("HideOverrides", ASSET_NAME, validateHideOverrides);
+    register("RestraintStates", ASSET_NAME, validateRestraintStates);
+    register("ActiveRestraintState", ASSET_NAME, validateActiveRestraintState);
+    register("SetPose", ASSET_NAME, validatePoseList);
+    register("AllowActivePose", ASSET_NAME, validatePoseList);
+    register("Effect", ASSET_NAME, validateEffectList);
     register(TIETIE_PROPERTY_KEY, TIETIE_ASSET_NAME, validateSctGroup);
 }

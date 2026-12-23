@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { TEXTURES_PER_PAGE, MAX_TEXTURE_COUNT } from "./constants.js";
 import { getCorsImage } from "../lib/utils.js";
 import { getAnimatedImage } from "../lib/gifPlayer.js";
-import { resolvePoseParams, isTextureBlocked } from "./textureReadiness.js";
+import { resolveCharacterParams, isTextureBlocked } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, getAnimatedImageEnabled, getImageLoadingEnabled } from "./settings.js";
 
 export function slotActions(texture, deleting) {
@@ -15,7 +15,7 @@ export function slotActions(texture, deleting) {
 /** The list and renderer share caches; hovering never bypasses trust or player blocking. */
 export function textureStatus(texture, character) {
     if (!texture) return { state: "empty" };
-    const url = resolvePoseParams(texture, character?.DrawPose).TextureURL;
+    const url = resolveCharacterParams(texture, character).TextureURL;
     if (!url) return { state: "empty" };
     if (!getImageLoadingEnabled()) return { state: "disabled", url };
     if (isTextureBlocked(texture, character) || !isUrlAllowed(url)) return { state: "blocked", url };

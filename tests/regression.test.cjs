@@ -19,14 +19,22 @@ before(async () => {
         tietieConstants: 'assets/customTietie/constants',
         utils: 'lib/utils', cdnFallback: 'assets/cdnFallback',
         downloadQueue: 'lib/downloadQueue',
-        serverSync: 'assets/serverSync'
+        serverSync: 'assets/serverSync', focus: 'assets/textureFocus', mask: 'lib/textureMask.mjs', maskContour: 'lib/maskContour.mjs',
+        maskPanel: 'assets/maskPanel', maskTransform: 'assets/maskTransform', maskOverlay: 'assets/maskOverlay',
+        dialogHooks: 'assets/dialogHooks',
+        readiness: 'assets/textureReadiness', actionKeys: 'assets/actionKeys',
+        restraintRules: 'assets/restraintRules',
+        restraintPanel: 'assets/restraintPanel',
+        playScriptBridge: 'assets/playScriptBridge'
     };
     const bundle = await rollup({
         input: 'test-entry',
-        plugins: [{ name: 'entry', resolveId: id => id === 'test-entry' ? id : null,
+        plugins: [{ name: 'entry',
+            resolveId: id => id === 'test-entry' ? id : id === '@sugarch/bc-asset-manager' ? '\0asset-manager-stub' : null,
             transform: (source, id) => id.endsWith('editPanel.js') ? source.replaceAll('import.meta.url', JSON.stringify('http://localhost:8080/assets/app-test.js')) : null,
             load: id => id === 'test-entry' ? Object.entries(modules).map(([name, file]) =>
-                `export * as ${name} from ${JSON.stringify(path.resolve('src', file + '.js'))};`).join('\n') : null },
+                `export * as ${name} from ${JSON.stringify(path.resolve('src', /\.m?js$/.test(file) ? file : file + '.js'))};`).join('\n')
+                : id === '\0asset-manager-stub' ? 'export const AssetManager = { imageMapping: { storage: { mapImgSrc: src => src } } };' : null },
         alias({ entries: [{ find: /^@lib\/(.*)/, replacement: path.resolve('src/lib/$1') }] }), resolve(), commonjs()]
     });
     code = (await bundle.generate({ format: 'cjs' })).output[0].code;
@@ -359,6 +367,14 @@ test('crafting page writes plugin properties back into the craft slot', () => {
             Textures: [{ TextureURL: 'https://example.com/a.png' }],
             HideHead: true,
             HideOverrides: { Clothes: true },
+            RestraintStates: [{
+                id: 's1', name: 'Hands', allowPose: ['BackBoxTie'],
+                blindLevel: 1, eyeExpression: 'Closed', gagLevel: 2, mouthExpression: 'Open',
+            }],
+            ActiveRestraintState: 's1',
+            SetPose: [],
+            AllowActivePose: ['BackBoxTie'],
+            Effect: ['BlindLight', 'GagNormal'],
         },
     };
     context.CraftingPreview.Appearance.push(item);
@@ -369,6 +385,11 @@ test('crafting page writes plugin properties back into the craft slot', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.Textures)), item.Property.Textures);
     assert.equal(slot.ItemProperty.HideHead, true);
     assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.HideOverrides)), { Clothes: true });
+    assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.RestraintStates)), item.Property.RestraintStates);
+    assert.equal(slot.ItemProperty.ActiveRestraintState, 's1');
+    assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.SetPose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.AllowActivePose)), ['BackBoxTie']);
+    assert.deepEqual(JSON.parse(JSON.stringify(slot.ItemProperty.Effect)), ['BlindLight', 'GagNormal']);
     assert.equal(slot.ItemProperty.TypeRecord, undefined, 'TypeRecord 不留在 ItemProperty');
     assert.equal(calls.includes('item'), false, '制作页不走房间同步');
 });
@@ -392,6 +413,12 @@ test('crafting bundle whitelist keeps plugin properties and respects omit', () =
         () => ({ properties: new Set(), extendedOptions: [] }),
     );
     assert.equal(omitted.properties.has('Textures'), false, '调用方 omit 的键不补');
+
+    assert.equal(own.properties.has('RestraintStates'), true);
+    assert.equal(own.properties.has('ActiveRestraintState'), true);
+    assert.equal(own.properties.has('SetPose'), true);
+    assert.equal(own.properties.has('AllowActivePose'), true);
+    assert.equal(own.properties.has('Effect'), true);
 
     const other = hook([{ Asset: { Name: 'OtherAsset' } }, {}], () => ({ properties: new Set(), extendedOptions: [] }));
     assert.equal(other.properties.has('Textures'), false, '其他道具不受影响');
@@ -462,6 +489,9 @@ test('pose input is sanitized, legacy scale migrates, zero values remain valid',
     const value = api.validation.sanitizeTexture({ Scale: 0, Opacity: 0, PoseSettings: {
         'BaseUpper+Kneel': { enabled: true, TextureURL: 123, Rotation: 'Infinity', Scale: 25 }, broken: null
     } });
+    assert.equal(value.PoseSettings, undefined, 'legacy PoseSettings migrates into ActionSettings');
+    assert.equal(value.StateSettings, undefined, 'legacy StateSettings migrates into ActionSettings');
+    assert.equal(value.ActionSettings['BaseUpper+Kneel'].ScaleX, 25);
     const result = api.renderer.resolvePoseParams(value, ['BaseUpper', 'Kneel']);
     assert.equal(result.TextureURL, '');
     assert.equal(result.ScaleX, 25);
@@ -470,16 +500,1229 @@ test('pose input is sanitized, legacy scale migrates, zero values remain valid',
     assert.equal(result.Rotation, 0);
 });
 
-test('background removal survives sanitization and pose overrides', () => {
+test('mask fields are sanitized, defaulted and override per action', () => {
+    const { api } = session();
+    const value = api.validation.sanitizeTexture({
+        MaskURL: '  https://example.com/mask.png  ',
+        MaskMode: 'cut',
+        ActionSettings: {
+            'Yoked+Kneel': { enabled: true, MaskURL: ' https://example.com/pose.png ', MaskMode: 'keep' },
+            Hogtied: { enabled: true, OffsetX: 5 }
+        }
+    });
+    assert.equal(value.MaskURL, 'https://example.com/mask.png');
+    assert.equal(value.MaskMode, 'cut');
+    assert.equal(value.ActionSettings['Yoked+Kneel'].MaskURL, 'https://example.com/pose.png');
+    assert.equal(value.ActionSettings['Yoked+Kneel'].MaskMode, 'keep');
+    assert.equal(value.ActionSettings.Hogtied.MaskURL, undefined, '未设置的动作字段继续继承全局');
+    assert.equal(value.ActionSettings.Hogtied.MaskMode, undefined);
+
+    const base = api.renderer.resolvePoseParams(value, ['BaseUpper', 'BaseLower']);
+    assert.equal(base.MaskURL, 'https://example.com/mask.png');
+    assert.equal(base.MaskMode, 'cut');
+    const pose = api.renderer.resolvePoseParams(value, ['Yoked', 'Kneel']);
+    assert.equal(pose.MaskURL, 'https://example.com/pose.png');
+    assert.equal(pose.MaskMode, 'keep');
+    const inherited = api.renderer.resolvePoseParams(value, ['Hogtied']);
+    assert.equal(inherited.MaskURL, 'https://example.com/mask.png');
+    assert.equal(inherited.MaskMode, 'cut');
+
+    const legacy = api.validation.sanitizeTexture({
+        PoseSettings: { 'Yoked+Kneel': { enabled: true, MaskURL: 'https://example.com/legacy.png', MaskMode: 'cut' } }
+    });
+    assert.equal(legacy.PoseSettings, undefined);
+    assert.equal(legacy.ActionSettings['Yoked+Kneel'].MaskURL, 'https://example.com/legacy.png');
+    assert.equal(legacy.ActionSettings['Yoked+Kneel'].MaskMode, 'cut');
+
+    assert.equal(api.validation.sanitizeTexture({ MaskMode: 'weird' }).MaskMode, 'keep');
+    assert.equal(api.validation.sanitizeTexture({ MaskURL: 123 }).MaskURL, '');
+    assert.equal(api.validation.sanitizeTexture({ MaskURL: 'x'.repeat(1200) }).MaskURL.length, 1000);
+    assert.equal(api.validation.sanitizeTexture({}).MaskURL, '');
+    assert.equal(api.validation.sanitizeTexture({}).MaskMode, 'keep');
+
+    const preserved = api.validation.sanitizeTexturePreservingUnknown({
+        MaskURL: 'https://example.com/m.png', MaskMode: 'cut', FutureMaskField: true
+    });
+    assert.equal(preserved.MaskURL, 'https://example.com/m.png');
+    assert.equal(preserved.MaskMode, 'cut');
+    assert.equal(preserved.FutureMaskField, true);
+});
+
+test('mask plan resolves URL, domain, mode and size limits', () => {
+    const { api } = session();
+    const plan = api.mask.resolveMaskPlan(
+        { MaskURL: ' https://example.com/mask.png ', MaskMode: 'cut' },
+        { resolveUrl: url => 'resolved:' + url, isAllowed: () => true }
+    );
+    assert.equal(plan.configured, true);
+    assert.equal(plan.rawUrl, 'https://example.com/mask.png');
+    assert.equal(plan.url, 'resolved:https://example.com/mask.png');
+    assert.equal(plan.mode, 'cut');
+    assert.equal(plan.composite, 'destination-out');
+    assert.equal(plan.allowed, true);
+
+    const untrusted = api.mask.resolveMaskPlan(
+        { MaskURL: 'https://bad.example/mask.png', MaskMode: 'keep' },
+        { resolveUrl: url => 'resolved:' + url, isAllowed: () => false }
+    );
+    assert.equal(untrusted.configured, true);
+    assert.equal(untrusted.allowed, false);
+    assert.equal(untrusted.url, '');
+    assert.equal(untrusted.composite, 'destination-in');
+
+    const empty = api.mask.resolveMaskPlan({ MaskURL: '', MaskMode: 'weird' });
+    assert.equal(empty.configured, false);
+    assert.equal(empty.mode, 'keep');
+    assert.equal(empty.composite, 'destination-in');
+
+    assert.equal(api.mask.normalizeMaskMode('cut'), 'cut');
+    assert.equal(api.mask.normalizeMaskMode('nope'), 'keep');
+    assert.equal(api.mask.isMaskTooLarge(4096, 4096), false);
+    assert.equal(api.mask.isMaskTooLarge(4097, 4096), true);
+    assert.equal(api.mask.isMaskTooLarge(8192, 1), false);
+    assert.equal(api.mask.isMaskTooLarge(8193, 1), true);
+
+    assert.equal(api.mask.mergeMaskStatus('ready', 'ready', false), 'ready');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'loading', true), 'loading');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'failed', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'too_large', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('ready', 'untrusted', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('failed', 'ready', true), 'failed');
+    assert.equal(api.mask.mergeMaskStatus('loading', 'ready', true), 'loading');
+});
+
+const plainJson = value => JSON.parse(JSON.stringify(value));
+
+test('mask shape fields sanitize, clamp and inherit per action', () => {
+    const { api } = session();
+    const value = api.validation.sanitizeTexture({
+        MaskShape: ' thigh ',
+        MaskSourceTransforms: {
+            custom: {
+                MaskOffsetX: 99999, MaskOffsetY: -3.6, MaskScaleX: 150, MaskScaleY: 'bad',
+                MaskScaleLocked: false, MaskRotation: 400, MaskMirrorH: true
+            },
+            body: 'invalid',
+            unknown: { MaskOffsetX: 5 }
+        },
+        MaskPoints: [[1.4, -2], [300, 400], [5000, 9999], null, 'x', [NaN, 2]],
+        MaskShapeWidth: 99999,
+        MaskShapeHeight: -5,
+        MaskFollowTexture: false,
+        MaskOffsetX: 2.6,
+        MaskOffsetY: -400,
+        MaskScaleX: 2000.4,
+        MaskScaleY: 20,
+        MaskScaleLocked: false,
+        MaskRotation: -400,
+        MaskMirrorH: true,
+        MaskMirrorV: true,
+        ActionSettings: {
+            'Yoked+Kneel': {
+                enabled: true, MaskShape: 'calf', MaskFollowTexture: false, MaskMode: 'cut', MaskOffsetX: 10,
+                MaskSourceTransforms: { body: { MaskOffsetX: 25 } }
+            }
+        }
+    });
+    assert.equal(value.MaskShape, 'thigh');
+    assert.deepEqual(plainJson(value.MaskSourceTransforms), {
+        custom: {
+            MaskOffsetX: 10000, MaskOffsetY: -3, MaskScaleX: 150, MaskScaleY: 100,
+            MaskScaleLocked: false, MaskRotation: 360, MaskMirrorH: true, MaskMirrorV: false
+        }
+    });
+    assert.deepEqual(plainJson(value.MaskPoints), [[1, 0], [300, 400], [5000, 8192]]);
+    assert.equal(value.MaskShapeWidth, 8192);
+    assert.equal(value.MaskShapeHeight, 0);
+    assert.equal(value.MaskFollowTexture, false);
+    assert.equal(value.MaskOffsetX, 2);
+    assert.equal(value.MaskOffsetY, -400);
+    assert.equal(value.MaskScaleX, 2000);
+    assert.equal(value.MaskScaleY, 20);
+    assert.equal(value.MaskScaleLocked, false);
+    assert.equal(value.MaskRotation, -360);
+    assert.equal(value.MaskMirrorH, true);
+    assert.equal(value.MaskMirrorV, true);
+
+    const cow = value.ActionSettings['Yoked+Kneel'];
+    assert.equal(cow.MaskShape, 'calf');
+    assert.equal(cow.MaskMode, 'cut');
+    assert.equal(cow.MaskOffsetX, 10);
+    assert.equal(cow.MaskSourceTransforms.body.MaskOffsetX, 25);
+    assert.equal(cow.MaskSourceTransforms.body.MaskScaleX, 100);
+    assert.equal(cow.MaskOffsetY, undefined, '未设置的蒙版字段继续继承全局');
+
+    const base = api.renderer.resolvePoseParams(value, ['BaseUpper', 'BaseLower']);
+    assert.equal(base.MaskShape, 'thigh');
+    assert.equal(base.MaskOffsetX, 2);
+    const pose = api.renderer.resolvePoseParams(value, ['Yoked', 'Kneel']);
+    assert.equal(pose.MaskShape, 'calf');
+    assert.equal(pose.MaskMode, 'cut');
+    assert.equal(pose.MaskOffsetX, 10);
+    assert.equal(pose.MaskOffsetY, -400);
+    const fallback = api.renderer.resolvePoseParams(value, ['Hogtied']);
+    assert.equal(fallback.MaskShape, 'thigh');
+
+    const legacy = api.validation.sanitizeTexture({});
+    assert.equal(legacy.MaskShape, '');
+    assert.equal(legacy.MaskParts.length, 0);
+    assert.equal(legacy.MaskPoints.length, 0);
+    assert.equal(legacy.MaskFollowTexture, true);
+    assert.equal(legacy.MaskScaleLocked, true);
+    assert.equal(legacy.MaskOffsetX, 0);
+    assert.deepEqual(plainJson(legacy.MaskSourceTransforms), {});
+    assert.ok(Array.isArray(api.validation.sanitizeTexture({}).MaskPoints));
+    assert.equal(api.validation.sanitizeTexture({ MaskShape: 'nonsense' }).MaskShape, '');
+
+    const multi = api.validation.sanitizeTexture({
+        MaskShape: ' bodyParts ',
+        MaskParts: ['handsRight', 'head', 'handsLeft', 'head', 'unknown'],
+        ActionSettings: { Hogtied: { enabled: true, MaskParts: ['feet', 'head'] } }
+    });
+    assert.equal(multi.MaskShape, 'bodyParts');
+    assert.deepEqual(plainJson(multi.MaskParts), ['head', 'handsLeft', 'handsRight']);
+    assert.deepEqual(plainJson(multi.ActionSettings.Hogtied.MaskParts), ['head', 'feet']);
+    const multiPose = api.renderer.resolvePoseParams(multi, ['Hogtied']);
+    assert.deepEqual(plainJson(multiPose.MaskParts), ['head', 'feet']);
+    assert.equal(api.readiness.renderParamsEqual(
+        { MaskParts: ['head', 'handsLeft'] },
+        { MaskParts: ['handsLeft', 'head'] }
+    ), true);
+    assert.equal(api.readiness.renderParamsEqual(
+        { MaskParts: ['head'] },
+        { MaskParts: ['head', 'handsLeft'] }
+    ), false);
+});
+
+test('mask plan supports body presets and custom shapes, and layout maps independently', () => {
+    const { api } = session();
+    const body = api.mask.resolveMaskPlan({ MaskShape: 'thigh', MaskURL: 'https://example.com/fallback.png', MaskMode: 'cut' });
+    assert.equal(body.configured, true);
+    assert.equal(body.source, 'body');
+    assert.equal(body.shape, 'thigh');
+    assert.deepEqual(plainJson(body.parts), ['thigh']);
+    assert.equal(body.url, '');
+    assert.equal(body.rawUrl, 'https://example.com/fallback.png');
+    assert.equal(body.composite, 'destination-out');
+
+    const multiParts = api.mask.resolveMaskPlan({
+        MaskShape: 'bodyParts', MaskParts: ['handsRight', 'head', 'handsLeft', 'bad']
+    });
+    assert.equal(multiParts.configured, true);
+    assert.equal(multiParts.source, 'body');
+    assert.deepEqual(plainJson(multiParts.parts), ['head', 'handsLeft', 'handsRight']);
+    const emptyParts = api.mask.resolveMaskPlan({ MaskShape: 'bodyParts', MaskParts: [] });
+    assert.equal(emptyParts.configured, false);
+    assert.equal(emptyParts.invalid, true);
+    assert.deepEqual(plainJson(api.mask.normalizeMaskParts(['feet', 'handsLeft', 'nope', 'head', 'feet'])),
+        ['head', 'handsLeft', 'feet']);
+
+    const invalidCustom = api.mask.resolveMaskPlan({ MaskShape: 'custom', MaskPoints: [[0, 0], [10, 10]] });
+    assert.equal(invalidCustom.configured, false);
+    assert.equal(invalidCustom.invalid, true);
+    const custom = api.mask.resolveMaskPlan({ MaskShape: 'custom', MaskPoints: [[0, 0], [10, 0], [10, 10]] });
+    assert.equal(custom.configured, true);
+    assert.equal(custom.source, 'custom');
+    assert.equal(custom.shape, 'custom');
+
+    const geometry = {
+        anchorX: 125, anchorY: 925, width: 300, height: 150,
+        centerX: 275, centerY: 1000, rotation: 20
+    };
+    const legacy = api.mask.computeMaskLayout({ MaskFollowTexture: true, MirrorH: true }, geometry, 50, 60);
+    assert.equal(legacy.independent, false);
+    assert.equal(legacy.width, 300);
+    assert.equal(legacy.height, 150);
+    assert.equal(legacy.centerX, 275);
+    assert.equal(legacy.centerY, 1000);
+    assert.equal(legacy.rotation, 20);
+    assert.equal(legacy.mirrorH, true);
+
+    const independent = api.mask.computeMaskLayout({
+        MaskFollowTexture: false,
+        MaskOffsetX: 10, MaskOffsetY: 20,
+        MaskScaleX: 50, MaskScaleY: 200,
+        MaskRotation: -30, MaskMirrorH: true, MaskMirrorV: false
+    }, geometry, 200, 50);
+    assert.equal(independent.independent, true);
+    assert.equal(independent.width, 100);
+    assert.equal(independent.height, 100);
+    assert.equal(independent.centerX, 185);
+    assert.equal(independent.centerY, 995);
+    assert.equal(independent.rotation, -30);
+    assert.equal(independent.mirrorH, true);
+    assert.equal(independent.mirrorV, false);
+
+    const mappedCenter = api.mask.mapMaskPoint(independent, 0.5, 0.5);
+    assert.equal(mappedCenter.x, 185);
+    assert.equal(mappedCenter.y, 995);
+    const mirrored = api.mask.mapMaskPoint({ centerX: 100, centerY: 50, width: 40, height: 20, rotation: 0, mirrorH: true, mirrorV: false }, 1, 0);
+    assert.equal(mirrored.x, 80);
+    assert.equal(mirrored.y, 40);
+
+    const size = api.mask.normalizeMaskShapeSize(0, 0, [[10, 20], [300, 400]]);
+    assert.deepEqual(plainJson(size), { width: 300, height: 400 });
+    assert.deepEqual(plainJson(api.mask.getBodyShapeInitialFields('bodyUpper')), {
+        MaskFollowTexture: false, MaskOffsetX: 0, MaskOffsetY: 0,
+        MaskScaleX: 100, MaskScaleY: 100, MaskScaleLocked: true,
+        MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false
+    });
+    assert.deepEqual(plainJson(api.mask.getBodyShapeFallbackPlacement('bodyUpper', 700)), { x: 0, y: 700 });
+    assert.deepEqual(plainJson(api.mask.getBodyShapeFallbackPlacement('calf', 700)), { x: 0, y: 1162 });
+    const bodyLayout = api.mask.computeMaskLayout(
+        { MaskShape: 'bodyLower', MaskFollowTexture: false, MaskOffsetX: 4, MaskOffsetY: -6 },
+        geometry, 500, 538, { x: 0, y: 1162 }
+    );
+    assert.equal(bodyLayout.centerX, 4 + 250);
+    assert.equal(bodyLayout.centerY, -6 + 1162 + 269);
+
+    const fields = api.mask.computeIndependentMaskFields({
+        textureWidth: 300, textureHeight: 150,
+        textureOffsetX: 5, textureOffsetY: 7,
+        textureRotation: 45, textureMirrorH: true,
+        maskWidth: 500, maskHeight: 500
+    });
+    assert.equal(fields.MaskFollowTexture, false);
+    assert.equal(fields.MaskOffsetX, 5);
+    assert.equal(fields.MaskOffsetY, 7);
+    assert.equal(fields.MaskScaleX, 60);
+    assert.equal(fields.MaskScaleY, 30);
+    assert.equal(fields.MaskScaleLocked, false);
+    assert.equal(fields.MaskRotation, 45);
+    assert.equal(fields.MaskMirrorH, true);
+
+    const lowerUrl = 'https://cdn.example/Assets/Female3DCG/BodyLower/Kneel/Normal_White.png';
+    const upperUrl = 'https://cdn.example/Assets/Female3DCG/BodyUpper/Hogtied/Normal_White.png';
+    const armsLeftUrl = 'https://cdn.example/Assets/Female3DCG/ArmsLeft/Normal_White.png';
+    const handsLeftUrl = 'https://cdn.example/Assets/Female3DCG/HandsLeft/Normal_White.png';
+    const handsRightUrl = 'https://cdn.example/Assets/Female3DCG/HandsRight/Normal_White.png';
+    const headUrl = 'https://cdn.example/Assets/Female3DCG/Head/Default_White.png';
+    const character = { DrawnAssets: new Set([lowerUrl, upperUrl, armsLeftUrl, handsLeftUrl, handsRightUrl, headUrl]) };
+    assert.equal(api.mask.findBodyShapeAssetUrl(character, 'calf'), lowerUrl);
+    assert.equal(api.mask.findBodyShapeAssetUrl(character, 'bodyUpper'), upperUrl);
+    assert.equal(api.mask.findBodyShapeAssetUrl({ DrawnAssets: new Set([upperUrl]) }, 'thigh'), '');
+    assert.equal(api.mask.findBodyShapeAssetUrl(character, 'bodyLower'), lowerUrl);
+    assert.equal(api.mask.findBodyShapeAssetUrl(character, 'handsLeft'), handsLeftUrl);
+    assert.equal(api.mask.findBodyShapeAssetUrl(character, 'armsLeft'), armsLeftUrl);
+    assert.equal(api.mask.findBodyShapeAssetUrl(character, 'head'), headUrl);
+    assert.equal(api.mask.getBodyPartGroupName('handsRight'), 'HandsRight');
+    assert.equal(api.mask.getBodyPartGroupName('feet'), 'BodyLower');
+    assert.deepEqual(plainJson(api.mask.getBodyShapeFallbackPlacement('head', 700)), { x: 0, y: 700 });
+    assert.deepEqual(plainJson(api.mask.getBodyShapeFallbackPlacement('feet', 700)), { x: 0, y: 1162 });
+    const fullPose = { DrawPose: ['Hogtied'], DrawnAssets: new Set([upperUrl]) };
+    assert.equal(api.mask.findBodyShapeAssetUrl(fullPose, 'bodyLower'), '');
+    assert.equal(api.mask.findBodyShapeAssetUrl(fullPose, 'thigh'), '');
+    assert.equal(api.mask.findBodyShapeAssetUrl(fullPose, 'calf'), '');
+    assert.equal(api.mask.findBodyShapeAssetUrl(fullPose, 'feet'), '');
+});
+
+test('additive mask sources compose into one union and cascade body parts', () => {
+    const { api } = session();
+    const points = [[0, 0], [250, 0], [250, 300], [0, 300]];
+    const value = api.validation.sanitizeTexture({
+        MaskSources: ['body', 'image', 'custom'],
+        MaskURL: ' https://example.com/mask.png ',
+        MaskMode: 'cut',
+        MaskParts: ['feetLeft', 'feet', 'head'],
+        MaskPoints: points,
+        MaskShapeWidth: 250,
+        MaskShapeHeight: 300,
+        ActionSettings: {
+            Hogtied: {
+                enabled: true, MaskSources: ['custom', 'body'],
+                MaskParts: ['thighLeft', 'thighRight']
+            }
+        }
+    });
+    assert.deepEqual(plainJson(value.MaskSources), ['image', 'custom', 'body']);
+    assert.deepEqual(plainJson(value.MaskParts), ['head', 'feet', 'feetLeft']);
+    assert.equal(value.MaskShape, 'bodyParts');
+    assert.deepEqual(plainJson(value.ActionSettings.Hogtied.MaskSources), ['custom', 'body']);
+    assert.deepEqual(plainJson(value.ActionSettings.Hogtied.MaskParts), ['thighLeft', 'thighRight']);
+
+    const plan = api.mask.resolveMaskPlan(value, {
+        resolveUrl: url => 'resolved:' + url,
+        isAllowed: () => true
+    });
+    assert.equal(plan.configured, true);
+    assert.deepEqual(plainJson(plan.sources.map(source => source.kind)), ['image', 'custom', 'body']);
+    assert.equal(plan.url, 'resolved:https://example.com/mask.png');
+    assert.equal(plan.composite, 'destination-out');
+
+    assert.deepEqual(plainJson(api.mask.toggleMaskPartSelection([], 'feet')),
+        ['feet', 'feetLeft', 'feetRight']);
+    assert.deepEqual(plainJson(api.mask.toggleMaskPartSelection([], 'thighLeft')), ['thighLeft']);
+    const withThigh = api.mask.toggleMaskPartSelection(['thighLeft'], 'thighRight');
+    assert.deepEqual(plainJson(withThigh), ['thigh', 'thighLeft', 'thighRight']);
+    assert.deepEqual(plainJson(api.mask.toggleMaskPartSelection(withThigh, 'thighLeft')), ['thighRight']);
+    assert.deepEqual(plainJson(api.mask.toggleMaskPartSelection([], 'bodyLower')), [
+        'bodyLower', 'hips', 'thigh', 'thighLeft', 'thighRight',
+        'calf', 'calfLeft', 'calfRight', 'feet', 'feetLeft', 'feetRight'
+    ]);
+
+    const geometry = {
+        anchorX: 125, anchorY: 925, width: 500, height: 400,
+        centerX: 375, centerY: 1125, rotation: 0
+    };
+    const sources = [
+        { kind: 'image', width: 500, height: 400, image: {} },
+        { kind: 'custom', width: 250, height: 300, points, image: null },
+        { kind: 'body', width: 500, height: 462, placement: { x: 0, y: 700 }, image: {} }
+    ];
+    const composite = api.mask.computeMaskComposite({
+        MaskOffsetX: 10, MaskOffsetY: 20, MaskScaleX: 50, MaskScaleY: 50,
+        MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false
+    }, geometry, sources);
+    assert.equal(composite.follow, false);
+    assert.deepEqual(plainJson(composite.items.map(item => ({
+        kind: item.source.kind,
+        width: item.layout.width, height: item.layout.height,
+        centerX: item.layout.centerX, centerY: item.layout.centerY
+    }))), [
+        { kind: 'image', width: 250, height: 200, centerX: 260, centerY: 1045 },
+        { kind: 'custom', width: 125, height: 150, centerX: 197.5, centerY: 1020 },
+        { kind: 'body', width: 250, height: 231, centerX: 135, centerY: 835.5 }
+    ]);
+
+    // 各来源独立变换：调整自定义不会影响图片或身体部位的位置
+    const independent = api.mask.computeMaskComposite({
+        MaskSourceTransforms: {
+            image: {
+                MaskOffsetX: 0, MaskOffsetY: 0, MaskScaleX: 100, MaskScaleY: 100,
+                MaskScaleLocked: true, MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false
+            },
+            custom: {
+                MaskOffsetX: 100, MaskOffsetY: -40, MaskScaleX: 200, MaskScaleY: 200,
+                MaskScaleLocked: true, MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false
+            },
+            body: {
+                MaskOffsetX: 0, MaskOffsetY: 0, MaskScaleX: 100, MaskScaleY: 100,
+                MaskScaleLocked: true, MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false
+            }
+        }
+    }, geometry, sources);
+    assert.deepEqual(plainJson(independent.items.map(item => ({
+        kind: item.source.kind,
+        centerX: item.layout.centerX, centerY: item.layout.centerY,
+        width: item.layout.width, height: item.layout.height
+    }))), [
+        { kind: 'image', centerX: 375, centerY: 1125, width: 500, height: 400 },
+        { kind: 'custom', centerX: 475, centerY: 1185, width: 500, height: 600 },
+        { kind: 'body', centerX: 250, centerY: 931, width: 500, height: 462 }
+    ]);
+
+    const follow = api.mask.computeMaskComposite({ MaskFollowTexture: true }, geometry, [sources[0]]);
+    assert.equal(follow.follow, true);
+    assert.equal(follow.layout.independent, false);
+});
+
+test('mask overlay geometry follows the actual GL atlas and layer draw offset', () => {
+    const { api, player, context } = session();
+    const selected = item();
+    context.DialogFocusItem = selected;
+    const hooks = {};
+    api.maskOverlay.setupMaskOverlayHooks({ hookFunction: (name, priority, callback) => { hooks[name] = callback; } });
+    Object.assign(api.shared.state, {
+        maskEditing: true, actionSwitchMode: null, currentEditTexture: 0
+    });
+    const geometry = { anchorX: 125, anchorY: 925, centerX: 375, centerY: 1100, width: 500, height: 350 };
+    api.maskTransform.captureMaskGeometry(player, selected, 0, geometry);
+    const canvas = {};
+    api.maskTransform.withMaskDrawCapture(player, selected, 0, canvas, 60, 270, () => {
+        // 其他画布和已应用后的重复回调都不应再次平移几何
+        hooks.GLDraw2DCanvas([{}, {}, 60, 270, 250, 7, 9], () => {});
+        assert.equal(api.shared.state.maskTextureGeometry.anchorX, 125);
+        hooks.GLDraw2DCanvas([{}, canvas, 60, 270, 250, [], [], {}], () => {});
+        hooks.GLDraw2DCanvas([{}, canvas, 60, 270, 250, [], [], {}], () => {});
+    });
+    assert.equal(api.shared.state.maskTextureGeometry.anchorX, 375);
+    assert.equal(api.shared.state.maskTextureGeometry.anchorY, 925);
+    assert.equal(api.shared.state.maskTextureGeometry.centerX, 625);
+    assert.equal(api.shared.state.maskTextureGeometry.centerY, 1100);
+    assert.equal(api.shared.state.maskTextureGeometry.drawOffsetX, 250);
+    assert.equal(api.shared.state.maskTextureGeometry.drawOffsetY, 0);
+
+    const bodyTarget = {
+        MaskShape: 'bodyUpper', MaskFollowTexture: false, MaskMode: 'keep',
+        MaskOffsetX: 0, MaskOffsetY: 0, MaskScaleX: 100, MaskScaleY: 100
+    };
+    const bodyInfo = api.maskTransform.computeClientMaskLayout(bodyTarget, {
+        width: 500, height: 462, placement: { x: 10, y: 900 }
+    });
+    assert.equal(bodyInfo.layout.centerX, 10 + 250 + 250);
+    assert.equal(bodyInfo.layout.centerY, 900 + 231);
+
+    const translated = { ...geometry };
+    api.maskTransform.captureMaskGeometry(player, selected, 0, translated);
+    api.maskTransform.withMaskDrawCapture(player, selected, 0, canvas, 60, 270, () => {
+        api.maskTransform.applyMaskDrawOffset(70, 290, 0, canvas);
+    });
+    assert.equal(api.shared.state.maskTextureGeometry.anchorX, 135);
+    assert.equal(api.shared.state.maskTextureGeometry.anchorY, 945);
+    assert.equal(api.shared.state.maskTextureGeometry.centerX, 385);
+    assert.equal(api.shared.state.maskTextureGeometry.centerY, 1120);
+});
+
+test('missing body-part mask hides the entire texture layer in keep and cut modes', () => {
+    let fetches = 0;
+    const { api, player } = session({ fetch: () => { fetches++; throw new Error('unexpected request'); } });
+    const lowerMask = { MaskShape: 'bodyLower', MaskFollowTexture: false };
+    const maskTexture = { ...texture(), ...lowerMask, MaskMode: 'keep' };
+    const target = item([texture(), maskTexture]);
+    const upperUrl = 'https://cdn.example/Assets/Female3DCG/BodyUpper/Hogtied/Normal_White.png';
+    player.DrawPose = ['Hogtied'];
+    player.DrawnAssets = new Set([upperUrl]);
+
+    const maskInfo = api.readiness.getMaskImage(maskTexture, undefined, player);
+    assert.equal(maskInfo.plan.configured, true);
+    assert.equal(maskInfo.state, 'unavailable');
+    assert.equal(api.mask.findBodyShapeAssetUrl(player, 'bodyLower'), '');
+
+    for (const mode of ['keep', 'cut']) {
+        maskTexture.MaskMode = mode;
+        let draws = 0;
+        let blinks = 0;
+        api.renderer.renderTexture({}, () => {}, {
+            X: 0, Y: 0, C: player, CA: target, L: api.constants.LAYER_NAMES[1],
+            drawCanvas: () => { draws++; },
+            drawCanvasBlink: () => { blinks++; }
+        });
+        assert.equal(draws, 0, `${mode}: 整个贴图图层不应绘制`);
+        assert.equal(blinks, 0, `${mode}: 眨眼图层也不应绘制`);
+    }
+    assert.equal(fetches, 0, '部位不可用时不回退加载贴图或蒙版');
+
+    // 多选里任意部位在当前姿势缺失也整体不可用，不会只保留其余部位偷偷显示
+    maskTexture.MaskShape = 'bodyParts';
+    maskTexture.MaskParts = ['bodyUpper', 'bodyLower'];
+    maskTexture.MaskMode = 'keep';
+    const multiInfo = api.readiness.getMaskImage(maskTexture, undefined, player);
+    assert.equal(multiInfo.state, 'unavailable');
+    let multiDraws = 0;
+    api.renderer.renderTexture({}, () => {}, {
+        X: 0, Y: 0, C: player, CA: target, L: api.constants.LAYER_NAMES[1],
+        drawCanvas: () => { multiDraws++; },
+        drawCanvasBlink: () => { multiDraws++; }
+    });
+    assert.equal(multiDraws, 0);
+    assert.equal(fetches, 0);
+});
+
+test('multi-part body mask unions game part images at their game placements', () => {
+    const draws = [];
+    class FakeImage {
+        constructor() {
+            this.complete = false;
+            this.naturalWidth = 0;
+            this.naturalHeight = 0;
+            this._listeners = {};
+        }
+        addEventListener(type, fn) { (this._listeners[type] ||= []).push(fn); }
+        set src(value) {
+            this._src = value;
+            if (!value) return;
+            const size = /Head\//.test(value) ? [500, 275] : /BodyLower\//.test(value) ? [500, 538] : [500, 462];
+            this.naturalWidth = size[0];
+            this.naturalHeight = size[1];
+            this.width = size[0];
+            this.height = size[1];
+            this.complete = true;
+            for (const fn of this._listeners.load || []) fn();
+        }
+        get src() { return this._src || ""; }
+    }
+    const fakeDocument = {
+        createElement(tag) {
+            if (tag !== "canvas") return {};
+            const ctx = {
+                clearRect() {},
+                drawImage(img, x, y) { draws.push({ img, x, y }); },
+                getImageData(x, y, w, h) { return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h }; }
+            };
+            return { width: 300, height: 150, getContext: () => ctx };
+        }
+    };
+    const urls = {
+        Head: 'https://cdn.example/Assets/Female3DCG/Head/Default_White.png',
+        HandsLeft: 'https://cdn.example/Assets/Female3DCG/HandsLeft/Normal_White.png',
+        HandsRight: 'https://cdn.example/Assets/Female3DCG/HandsRight/Normal_White.png'
+    };
+    const { api, player } = session({
+        Image: FakeImage,
+        document: fakeDocument,
+        CanvasUpperOverflow: 700,
+        CommonDrawComputeDrawingCoordinates(_C, _asset, _layer, groupName) {
+            return { X: 0, Y: groupName === "BodyLower" ? 1162 : 700 };
+        }
+    });
+    player.DrawnAssets = new Set(Object.values(urls));
+    player.Appearance = Object.entries(urls).map(([group]) => ({
+        Asset: { Group: { Name: group }, Layer: [{ HasImage: true }] },
+        Property: {}
+    }));
+    const target = {
+        MaskShape: 'bodyParts', MaskParts: ['handsRight', 'head', 'handsLeft'],
+        MaskFollowTexture: false, MaskMode: 'keep',
+        MaskOffsetX: 0, MaskOffsetY: 0, MaskScaleX: 100, MaskScaleY: 100, MaskRotation: 0
+    };
+    const info = api.readiness.getMaskImage(target, undefined, player);
+    assert.equal(info.state, 'ready');
+    assert.equal(info.width, 500);
+    assert.equal(info.height, 462);
+    assert.deepEqual(plainJson(info.placement), { x: 0, y: 700 });
+    assert.equal(draws.length, 3);
+    assert.ok(draws.every(draw => draw.x === 0 && draw.y === 0));
+    assert.equal(info.image.width, 500);
+    assert.equal(info.image.height, 462);
+    assert.deepEqual(plainJson(info.sourceUrls), [urls.Head, urls.HandsLeft, urls.HandsRight]);
+
+    // 缓存命中后不会重复创建合成画布
+    const again = api.readiness.getMaskImage(target, undefined, player);
+    assert.equal(again.state, 'ready');
+    assert.equal(draws.length, 3);
+
+    const layout = api.mask.computeMaskLayout(target, { anchorX: 125, anchorY: 925 },
+        info.width, info.height, info.placement);
+    assert.equal(layout.centerX, 250);
+    assert.equal(layout.centerY, 931);
+});
+
+test('body lower part band detection separates thigh and calf for standing and kneeling art', () => {
+    const { api } = session();
+    const makeAlpha = (width, height, draw) => {
+        const rgba = new Uint8ClampedArray(width * height * 4);
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                if (draw(x, y)) rgba[(y * width + x) * 4 + 3] = 255;
+            }
+        }
+        return rgba;
+    };
+    const standing = makeAlpha(20, 20, (x, y) => y <= 2 || ((x <= 7 || x >= 12) && y >= 3));
+    const bands = api.mask.computeBodyLowerPartBands(standing, 20, 20);
+    assert.equal(bands.folded, false);
+    assert.equal(bands.crotch, 3);
+    assert.deepEqual(plainJson(bands.hips), { start: 0, end: 3 });
+    assert.deepEqual(plainJson(bands.thigh), { start: 3, end: 10 });
+    assert.deepEqual(plainJson(bands.calf), { start: 10, end: 16 });
+    assert.deepEqual(plainJson(bands.feet), { start: 16, end: 20 });
+
+    const folded = makeAlpha(20, 20, (x, y) => y <= 9 && (y <= 2 || x <= 7 || x >= 12));
+    const foldedBands = api.mask.computeBodyLowerPartBands(folded, 20, 20);
+    assert.equal(foldedBands.folded, true);
+    assert.equal(foldedBands.crotch, 3);
+    assert.deepEqual(plainJson(foldedBands.hips), { start: 0, end: 3 });
+    assert.equal(foldedBands.thigh.start, 3);
+    assert.equal(foldedBands.thigh.end, 10);
+    assert.equal(foldedBands.calf.start, foldedBands.calf.end);
+    assert.equal(foldedBands.feet.start, foldedBands.feet.end);
+    assert.equal(api.mask.computeBodyLowerPartBands(new Uint8ClampedArray(16), 2, 2), null);
+
+    // 大腿/小腿/脚额外支持左右拆分；左右分界线按该段 alpha 包围盒中线计算
+    assert.deepEqual(plainJson(api.mask.computeBodyLowerSideSplit(standing, 20, 20, bands.thigh)),
+        { minX: 0, maxX: 19, splitX: 10 });
+    assert.equal(api.mask.computeBodyLowerSideSplit(new Uint8ClampedArray(20 * 20 * 4), 20, 20, bands.thigh), null);
+    assert.equal(api.mask.getBodyPartGroupName('thighLeft'), 'BodyLower');
+    assert.equal(api.mask.getBodyPartGroupName('hips'), 'BodyLower');
+    assert.deepEqual(plainJson(api.mask.resolveBodyLowerPart('hips')), { band: 'hips', side: '' });
+    assert.deepEqual(plainJson(api.mask.resolveBodyLowerPart('calfRight')), { band: 'calf', side: 'right' });
+    assert.deepEqual(plainJson(api.mask.normalizeMaskParts(['feetRight', 'thighLeft', 'bad'])),
+        ['thighLeft', 'feetRight']);
+    assert.equal(api.mask.resolveMaskPlan({ MaskShape: 'bodyParts', MaskParts: ['thighLeft', 'calfRight'] }).configured, true);
+});
+
+test('mask contour tracing returns disjoint loops for alpha islands', () => {
+    const { api } = session();
+    const width = 6;
+    const height = 4;
+    const alpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < 2; x++) alpha[y * width + x] = 255;
+        for (let x = 4; x < 6; x++) alpha[y * width + x] = 255;
+    }
+    const loops = api.maskContour.traceAlphaContours(alpha, width, height);
+    assert.equal(loops.length, 2);
+    const boxes = loops.map(loop => {
+        const xs = loop.map(point => point[0]);
+        const ys = loop.map(point => point[1]);
+        return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    }).sort((a, b) => a[0] - b[0]);
+    assert.deepEqual(plainJson(boxes), [[0, 0, 2, 4], [4, 0, 6, 4]]);
+    assert.equal(api.maskContour.traceAlphaContours(new Uint8Array(width * height), width, height).length, 0);
+});
+
+test('mask shape tabs toggle additive sources, cascade body parts and clear all mask state', () => {
+    let hit = null;
+    const { api } = session({ MouseIn: (x, y) => hit && x === hit.x && y === hit.y });
+    const target = { ...api.constants.DEFAULT_TEXTURE, MaskURL: 'https://example.com/mask.png' };
+    const clickShape = index => {
+        hit = {
+            x: api.constants.MASK_SHAPE_START_X + index * (api.constants.MASK_SHAPE_BTN_W + api.constants.MASK_SHAPE_GAP),
+            y: api.constants.MASK_SHAPE_Y
+        };
+        api.maskPanel.handleMaskEditClick(null, 0, target);
+    };
+    const partCells = {
+        head: [0, 0], bodyUpper: [0, 1],
+        armsLeft: [1, 0], handsLeft: [1, 1], armsRight: [1, 2], handsRight: [1, 3],
+        bodyLower: [2, 0], hips: [2, 1],
+        thigh: [3, 1], thighLeft: [3, 2], thighRight: [3, 3],
+        calf: [4, 1], calfLeft: [4, 2], calfRight: [4, 3],
+        feet: [5, 1], feetLeft: [5, 2], feetRight: [5, 3]
+    };
+    const clickPart = key => {
+        const [row, col] = partCells[key];
+        hit = {
+            x: api.constants.MASK_PART_GRID_X + col * (api.constants.MASK_PART_BTN_W + api.constants.MASK_PART_GRID_GAP_X),
+            y: api.constants.MASK_PART_GRID_Y + row * (api.constants.MASK_PART_BTN_H + api.constants.MASK_PART_GRID_GAP_Y)
+        };
+        api.maskPanel.handleMaskEditClick(null, 0, target);
+    };
+
+    // 三个来源可叠加：开启自定义不会关闭图片
+    assert.deepEqual(plainJson(target.MaskSources), ['image']);
+    clickShape(1);
+    assert.deepEqual(plainJson(target.MaskSources), ['image', 'custom']);
+    assert.equal(target.MaskShape, 'custom');
+    assert.equal(target.MaskShapeWidth, 250);
+    assert.equal(target.MaskShapeHeight, 300);
+    assert.deepEqual(plainJson(target.MaskPoints), [[0, 0], [250, 0], [250, 300], [0, 300]]);
+    assert.equal(target.MaskSourceTransforms.custom.MaskOffsetY, 125);
+    assert.equal(target.MaskSourceTransforms.image.MaskOffsetY, 0);
+
+    // 再开启身体部位：只启用来源并显示「选择部位」按钮，不自动跳到多选页
+    api.shared.state._fieldsDirty = false;
+    clickShape(2);
+    assert.deepEqual(plainJson(target.MaskSources), ['image', 'custom', 'body']);
+    assert.deepEqual(Object.keys(target.MaskSourceTransforms).sort(), ['body', 'custom', 'image']);
+    assert.equal(target.MaskSourceTransforms.body.MaskScaleX, 100);
+    assert.equal(api.shared.state.maskPartSelecting, false);
+    assert.equal(api.shared.state.maskEditSource, 'body');
+    assert.equal(target.MaskShape, 'bodyUpper');
+    assert.deepEqual(plainJson(target.MaskParts), ['bodyUpper']);
+    assert.equal(api.shared.state._fieldsDirty, true);
+
+    // 通过「选择部位」按钮进入多选页
+    hit = { x: api.constants.MASK_PARTS_BTN_X, y: api.constants.MASK_PARTS_BTN_Y };
+    assert.equal(api.maskPanel.handleMaskEditClick(null, 0, target), true);
+    assert.equal(api.shared.state.maskPartSelecting, true);
+
+    // 选择立即生效，没有确认按钮
+    clickPart('head');
+    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper']);
+    clickPart('feet');
+    assert.deepEqual(plainJson(target.MaskParts),
+        ['head', 'bodyUpper', 'feet', 'feetLeft', 'feetRight']);
+    clickPart('feetLeft');
+    assert.deepEqual(plainJson(target.MaskParts), ['head', 'bodyUpper', 'feetRight']);
+
+    // 父部位联动全部子部位，取消子部位时同步取消父部位
+    clickPart('bodyLower');
+    assert.deepEqual(plainJson(target.MaskParts), [
+        'head', 'bodyUpper', 'bodyLower', 'hips', 'thigh', 'thighLeft', 'thighRight',
+        'calf', 'calfLeft', 'calfRight', 'feet', 'feetLeft', 'feetRight'
+    ]);
+    clickPart('hips');
+    assert.ok(!target.MaskParts.includes('hips'));
+    assert.ok(!target.MaskParts.includes('bodyLower'));
+    assert.ok(target.MaskParts.includes('thigh'));
+    clickPart('bodyLower');
+    assert.ok(target.MaskParts.includes('hips'));
+    clickPart('thighLeft');
+    assert.ok(!target.MaskParts.includes('thighLeft'));
+    assert.ok(!target.MaskParts.includes('thigh'));
+    assert.ok(target.MaskParts.includes('thighRight'));
+    const beforeConsumedClick = plainJson(target.MaskParts);
+    hit = { x: 1700, y: 704 };
+    assert.equal(api.maskPanel.handleMaskEditClick(null, 0, target), true);
+    assert.equal(api.shared.state.maskPartSelecting, true);
+    assert.deepEqual(plainJson(target.MaskParts), beforeConsumedClick);
+
+    // 显式「返回蒙版设置」按钮退出选择页，不改变来源
+    hit = { x: api.constants.MASK_PARTS_BACK_X, y: api.constants.MASK_PARTS_BACK_Y };
+    assert.equal(api.maskPanel.handleMaskEditClick(null, 0, target), true);
+    assert.equal(api.shared.state.maskPartSelecting, false);
+    assert.deepEqual(plainJson(target.MaskSources), ['image', 'custom', 'body']);
+    hit = { x: api.constants.MASK_PARTS_BTN_X, y: api.constants.MASK_PARTS_BTN_Y };
+    assert.equal(api.maskPanel.handleMaskEditClick(null, 0, target), true);
+    assert.equal(api.shared.state.maskPartSelecting, true);
+    assert.equal(api.shared.state.maskEditSource, 'body');
+    // 再次点当前「身体部位」只返回蒙版主页面，不关闭来源
+    clickShape(2);
+    assert.equal(api.shared.state.maskPartSelecting, false);
+    assert.deepEqual(plainJson(target.MaskSources), ['image', 'custom', 'body']);
+    clickShape(2);
+    assert.deepEqual(plainJson(target.MaskSources), ['image', 'custom']);
+    assert.equal(target.MaskShape, 'custom');
+    clickShape(0);
+    assert.deepEqual(plainJson(target.MaskSources), ['custom']);
+
+    // 旧数据里的单选形状和普通多选仍按原值兼容
+    const legacyCombined = { MaskShape: 'bodyParts', MaskParts: ['bodyUpper', 'handsLeft', 'handsRight'] };
+    assert.deepEqual(plainJson(api.mask.resolveMaskParts(legacyCombined)),
+        ['bodyUpper', 'handsLeft', 'handsRight']);
+    const legacyTarget = { MaskShape: 'calf', MaskParts: [] };
+    api.maskTransform.applyMaskPartsPreset(legacyTarget, [], { resetTransform: false, activate: false });
+    assert.deepEqual(plainJson(legacyTarget.MaskParts), []);
+    assert.equal(legacyTarget.MaskShape, 'bodyParts');
+
+    hit = { x: api.constants.MASK_CLEAR_X, y: api.constants.MASK_CLEAR_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(target.MaskURL, '');
+    assert.deepEqual(plainJson(target.MaskSources), []);
+    assert.equal(target.MaskShape, '');
+    assert.deepEqual(plainJson(target.MaskParts), []);
+    assert.equal(target.MaskPoints.length, 0);
+    assert.equal(target.MaskFollowTexture, true);
+    assert.equal(target.MaskMode, 'keep');
+    assert.equal(api.shared.state.maskPartSelecting, false);
+    clickShape(0);
+    assert.deepEqual(plainJson(target.MaskSources), ['image']);
+});
+
+test('multi-source mask transforms stay independent and target selector cycles sources', () => {
+    let hit = null;
+    const { api } = session({ MouseIn: (x, y) => hit && x === hit.x && y === hit.y });
+    const transform = (overrides = {}) => ({
+        MaskOffsetX: 0, MaskOffsetY: 0, MaskScaleX: 100, MaskScaleY: 100,
+        MaskScaleLocked: true, MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false,
+        ...overrides
+    });
+    const target = {
+        ...api.constants.DEFAULT_TEXTURE,
+        MaskFollowTexture: false,
+        MaskSources: ['image', 'custom', 'body'],
+        MaskPoints: [[0, 0], [250, 0], [250, 300], [0, 300]],
+        MaskShapeWidth: 250,
+        MaskShapeHeight: 300,
+        MaskParts: ['bodyUpper'],
+        MaskSourceTransforms: {
+            image: transform({ MaskOffsetX: 5 }),
+            custom: transform({ MaskOffsetX: 25, MaskOffsetY: 125 }),
+            body: transform()
+        }
+    };
+    Object.assign(api.shared.state, {
+        tempTextureData: target,
+        currentEditTexture: 0,
+        actionEditing: null,
+        maskEditing: true,
+        maskEditSource: 'image'
+    });
+    const offsetX = api.constants.MASK_STEPPER_FIELDS.find(field => field.prop === 'MaskOffsetX');
+    const scaleX = api.constants.MASK_STEPPER_FIELDS.find(field => field.prop === 'MaskScaleX');
+    assert.equal(api.editor.getFieldValue(offsetX), 5);
+    api.editor.setFieldValue(offsetX, 40);
+    assert.equal(target.MaskSourceTransforms.image.MaskOffsetX, 40);
+    assert.equal(target.MaskSourceTransforms.custom.MaskOffsetX, 25);
+    assert.equal(target.MaskSourceTransforms.body.MaskOffsetX, 0);
+
+    hit = { x: api.constants.MASK_TARGET_BTN_X, y: api.constants.MASK_TARGET_BTN_Y };
+    assert.equal(api.maskPanel.handleMaskEditClick(null, 0, target), true);
+    assert.equal(api.shared.state.maskEditSource, 'custom');
+    assert.equal(api.editor.getFieldValue(offsetX), 25);
+    api.editor.setFieldValue(offsetX, -15);
+    api.editor.setFieldValue(scaleX, 150);
+    assert.equal(target.MaskSourceTransforms.custom.MaskOffsetX, -15);
+    assert.equal(target.MaskSourceTransforms.custom.MaskScaleX, 150);
+    assert.equal(target.MaskSourceTransforms.custom.MaskScaleY, 150);
+    assert.equal(target.MaskSourceTransforms.image.MaskOffsetX, 40);
+    assert.equal(target.MaskSourceTransforms.image.MaskScaleX, 100);
+    assert.equal(target.MaskSourceTransforms.body.MaskOffsetX, 0);
+
+    hit = { x: api.constants.MASK_TARGET_BTN_X, y: api.constants.MASK_TARGET_BTN_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(api.shared.state.maskEditSource, 'body');
+    hit = { x: api.constants.MASK_MIRROR_H_X, y: api.constants.MASK_MIRROR_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(target.MaskSourceTransforms.body.MaskMirrorH, true);
+    assert.equal(target.MaskSourceTransforms.custom.MaskMirrorH, false);
+    assert.equal(target.MaskSourceTransforms.image.MaskMirrorH, false);
+
+    // 收回到单一来源时同步回旧字段，保持旧客户端/旧逻辑兼容
+    api.maskTransform.setMaskSources(target, ['custom']);
+    assert.equal(target.MaskFollowTexture, false);
+    assert.equal(target.MaskOffsetX, -15);
+    assert.equal(target.MaskOffsetY, 125);
+    assert.equal(target.MaskScaleX, 150);
+    assert.equal(target.MaskMirrorH, false);
+});
+
+test('mask editing is available in batch action editor and targets the active action config', () => {
+    const { api, context } = session({
+        MouseX: 0,
+        MouseY: 0,
+        MouseIn: (x, y, w, h) => context.MouseX >= x && context.MouseX < x + w
+            && context.MouseY >= y && context.MouseY < y + h,
+        document: { getElementById: () => null }
+    });
+    const actionKey = 'Kneel';
+    const globalConfig = api.validation.sanitizeTexture({
+        ...texture(),
+        ActionSettings: {
+            [actionKey]: {
+                ...api.validation.sanitizeTexture({
+                    ...texture(),
+                    MaskURL: 'https://example.com/action-mask.png'
+                }),
+                enabled: true
+            }
+        }
+    });
+    const actionConfig = globalConfig.ActionSettings[actionKey];
+    const target = item([globalConfig]);
+    context.DialogFocusItem = target;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        currentView: 'list',
+        tempTextureData: globalConfig,
+        actionSwitchMode: 'special',
+        actionComboList: [actionKey, 'Yoked+Kneel'],
+        actionComboIndex: 0,
+        actionEditing: actionKey,
+        maskEditing: false
+    });
+    const click = (x, y) => {
+        context.MouseX = x;
+        context.MouseY = y;
+        api.editor.handleTextureEditClick(target, 0, {});
+    };
+
+    // 批量动作编辑页的「蒙版」按钮可进入子页
+    click(api.constants.MASK_BTN_X + 5, api.constants.MASK_BTN_Y + 5);
+    assert.equal(api.shared.state.maskEditing, true);
+    assert.equal(api.shared.state.actionEditing, actionKey);
+
+    // 蒙版字段写入当前动作配置，不污染全局配置
+    click(api.constants.MASK_MODE_CUT_X + 5, api.constants.MASK_MODE_Y + 5);
+    assert.equal(actionConfig.MaskMode, 'cut');
+    assert.notEqual(globalConfig.MaskMode, 'cut');
+
+    // 蒙版页顶部与动作切换按钮坐标重叠：不会误切动作，点击按蒙版来源开关处理
+    click(api.constants.POSE_COMBO_LEFT_X + 5, api.constants.POSE_COMBO_NAME_Y);
+    assert.equal(api.shared.state.actionEditing, actionKey);
+    assert.equal(api.shared.state.actionComboIndex, 0);
+    assert.ok(actionConfig.MaskSources.includes('custom'));
+
+    // 批量页的「保存并返回」从蒙版页退出时同时关闭蒙版子页
+    click(api.constants.POSE_COMBO_SAVE_X + 5, api.constants.POSE_COMBO_SAVE_Y);
+    assert.equal(api.shared.state.maskEditing, false);
+    assert.equal(api.shared.state.actionSwitchMode, 'select');
+    assert.equal(api.shared.state.actionEditing, null);
+});
+
+test('mask URL input hides while choosing body parts', () => {
+    const positions = {};
+    const maskInput = { value: '' };
+    const { api } = session({
+        document: {
+            getElementById: id => id === 'CustomTextureMaskURLInput' ? maskInput : null,
+            activeElement: null
+        },
+        ElementPosition: (id, x, y, w, h) => { positions[id] = { x, y, w, h }; }
+    });
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        currentView: 'list',
+        actionSwitchMode: false,
+        maskEditing: true,
+        maskPartSelecting: false,
+        tempTextureData: {
+            ...api.constants.DEFAULT_TEXTURE,
+            MaskSources: ['image', 'body'],
+            MaskURL: 'https://example.com/mask.png'
+        }
+    });
+    api.editor.positionEditPanelInputs();
+    assert.equal(positions.CustomTextureMaskURLInput.x,
+        api.constants.MASK_URL_BOX_X + api.constants.MASK_URL_BOX_W / 2);
+    assert.equal(positions.CustomTextureMaskURLInput.y,
+        api.constants.MASK_URL_BOX_Y + api.constants.MASK_URL_BOX_H / 2);
+    api.shared.state.maskPartSelecting = true;
+    api.editor.positionEditPanelInputs();
+    assert.equal(positions.CustomTextureMaskURLInput.x, -999);
+    assert.equal(positions.CustomTextureMaskURLInput.y, -999);
+});
+
+test('mask subpage switches mode, clears mask and returns to edit panel', () => {
+    let hit = null;
+    const { api } = session({ MouseIn: (x, y) => hit && x === hit.x && y === hit.y });
+    const target = { MaskURL: 'https://example.com/mask.png', MaskMode: 'keep' };
+
+    hit = { x: api.constants.MASK_MODE_CUT_X, y: api.constants.MASK_MODE_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(target.MaskMode, 'cut');
+    assert.equal(api.shared.state._fieldsDirty, true);
+
+    api.shared.state._fieldsDirty = false;
+    hit = { x: api.constants.MASK_CLEAR_X, y: api.constants.MASK_CLEAR_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(target.MaskURL, '');
+    assert.equal(api.shared.state._fieldsDirty, true);
+
+    api.shared.state.maskEditing = true;
+    api.shared.state._fieldsDirty = false;
+    hit = { x: api.constants.MASK_BACK_X, y: api.constants.MASK_BACK_Y };
+    api.maskPanel.handleMaskEditClick(null, 0, target);
+    assert.equal(api.shared.state.maskEditing, false);
+    assert.equal(api.shared.state._fieldsDirty, true);
+});
+
+test('top-right dialog exit from mask subpage returns to layer edit panel', () => {
+    const hooks = {};
+    const { api, context } = session({ DialogLeaveFocusItem() {} });
+    api.dialogHooks.setupDialogHooks({
+        hookFunction: (name, priority, callback) => { hooks[name] = callback; }
+    });
+    context.DialogFocusItem = item([{ ...texture(), MaskURL: 'https://example.com/mask.png' }]);
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        currentView: 'list',
+        maskEditing: true,
+        maskPartSelecting: true,
+        _fieldsDirty: false
+    });
+    let nextCalled = false;
+    hooks.DialogLeaveFocusItem([true], () => { nextCalled = true; });
+    assert.equal(nextCalled, false, '右上角退出不应关闭整个道具对话框');
+    assert.equal(api.shared.state.maskEditing, false);
+    assert.equal(api.shared.state.maskPartSelecting, false);
+    assert.equal(api.shared.state._fieldsDirty, true);
+    assert.equal(api.shared.state.currentEditTexture, 0, '应停留在图层编辑面板而不是返回列表');
+});
+
+test('confirming a layer saves normalized mask fields', () => {
+    const { api, context, player } = session({ MouseIn: (x, y) => x === 1885 && y === 135 });
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const target = { Asset: asset, Property: { Textures: [texture()] } };
+    player.Appearance = [target];
+    context.DialogFocusItem = target;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        tempTextureData: {
+            ...api.constants.DEFAULT_TEXTURE,
+            TextureURL: 'https://example.com/image.png',
+            MaskURL: '  https://example.com/mask.png  ',
+            MaskMode: 'cut'
+        },
+        originalEditTexture: texture(),
+        originalOverridePriority: undefined,
+        tempPriority: 50,
+        actionEditing: null,
+        actionSwitchMode: false,
+        currentView: 'list',
+        maskEditing: false
+    });
+    api.editor.handleTextureEditClick(target, 0, {});
+    assert.equal(target.Property.Textures[0].MaskURL, 'https://example.com/mask.png');
+    assert.equal(target.Property.Textures[0].MaskMode, 'cut');
+
+    // 非法模式回退 keep
+    const target2 = { Asset: asset, Property: { Textures: [texture()] } };
+    player.Appearance = [target2];
+    context.DialogFocusItem = target2;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        tempTextureData: {
+            ...api.constants.DEFAULT_TEXTURE,
+            TextureURL: 'https://example.com/image.png',
+            MaskURL: 'https://example.com/mask.png',
+            MaskMode: 'bogus'
+        },
+        originalEditTexture: texture(),
+        originalOverridePriority: undefined,
+        tempPriority: 50,
+        actionEditing: null,
+        actionSwitchMode: false,
+        currentView: 'list',
+        maskEditing: false
+    });
+    api.editor.handleTextureEditClick(target2, 0, {});
+    assert.equal(target2.Property.Textures[0].MaskMode, 'keep');
+
+    const target3 = { Asset: asset, Property: { Textures: [texture()] } };
+    player.Appearance = [target3];
+    context.DialogFocusItem = target3;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        tempTextureData: {
+            ...api.constants.DEFAULT_TEXTURE,
+            TextureURL: 'https://example.com/image.png',
+            MaskURL: 'https://example.com/mask.png',
+            MaskSources: ['custom'],
+            MaskShape: 'custom',
+            MaskParts: ['handsRight', 'head', 'handsLeft', 'head', 'bogus'],
+            MaskPoints: [[1.4, 2], [100, 2], [100, 200.5]],
+            MaskShapeWidth: 500,
+            MaskShapeHeight: 700,
+            MaskFollowTexture: false,
+            MaskOffsetX: 12.6,
+            MaskOffsetY: -3,
+            MaskScaleX: 150,
+            MaskScaleY: 80,
+            MaskScaleLocked: false,
+            MaskRotation: 400,
+            MaskMirrorH: true,
+            MaskMirrorV: true
+        },
+        originalEditTexture: texture(),
+        originalOverridePriority: undefined,
+        tempPriority: 50,
+        actionEditing: null,
+        actionSwitchMode: false,
+        currentView: 'list',
+        maskEditing: false
+    });
+    api.editor.handleTextureEditClick(target3, 0, {});
+    const savedMask = target3.Property.Textures[0];
+    assert.equal(savedMask.MaskShape, 'custom');
+    assert.deepEqual(plainJson(savedMask.MaskSources), ['custom']);
+    assert.deepEqual(plainJson(savedMask.MaskParts), ['head', 'handsLeft', 'handsRight']);
+    assert.deepEqual(plainJson(savedMask.MaskPoints), [[1, 2], [100, 2], [100, 201]]);
+    assert.equal(savedMask.MaskShapeWidth, 500);
+    assert.equal(savedMask.MaskShapeHeight, 700);
+    assert.equal(savedMask.MaskFollowTexture, false);
+    assert.equal(savedMask.MaskOffsetX, 12);
+    assert.equal(savedMask.MaskOffsetY, -3);
+    assert.equal(savedMask.MaskScaleX, 150);
+    assert.equal(savedMask.MaskScaleY, 80);
+    assert.equal(savedMask.MaskScaleLocked, false);
+    assert.equal(savedMask.MaskRotation, 360);
+    assert.equal(savedMask.MaskMirrorH, true);
+    assert.equal(savedMask.MaskMirrorV, true);
+
+    const target4 = { Asset: asset, Property: { Textures: [texture()] } };
+    player.Appearance = [target4];
+    context.DialogFocusItem = target4;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        tempTextureData: {
+            ...api.constants.DEFAULT_TEXTURE,
+            TextureURL: 'https://example.com/image.png',
+            MaskURL: 'https://example.com/mask.png',
+            MaskSources: ['image', 'custom', 'body'],
+            MaskSourceTransforms: {
+                image: { MaskOffsetX: 10, MaskOffsetY: 20, MaskScaleX: 100, MaskScaleY: 100 },
+                custom: { MaskOffsetX: 66, MaskOffsetY: -77, MaskScaleX: 150, MaskScaleY: 150 },
+                body: { MaskRotation: 45 }
+            },
+            MaskParts: ['feetRight', 'feetLeft', 'feet'],
+            MaskPoints: [[1, 2], [100, 2], [100, 201]],
+            MaskShapeWidth: 500,
+            MaskShapeHeight: 700,
+            MaskFollowTexture: false
+        },
+        originalEditTexture: texture(),
+        originalOverridePriority: undefined,
+        tempPriority: 50,
+        actionEditing: null,
+        actionSwitchMode: false,
+        currentView: 'list',
+        maskEditing: false
+    });
+    api.editor.handleTextureEditClick(target4, 0, {});
+    const savedAdditive = target4.Property.Textures[0];
+    assert.deepEqual(plainJson(savedAdditive.MaskSources), ['image', 'custom', 'body']);
+    assert.equal(savedAdditive.MaskSourceTransforms.image.MaskOffsetX, 10);
+    assert.equal(savedAdditive.MaskSourceTransforms.custom.MaskOffsetX, 66);
+    assert.equal(savedAdditive.MaskSourceTransforms.custom.MaskOffsetY, -77);
+    assert.equal(savedAdditive.MaskSourceTransforms.custom.MaskScaleX, 150);
+    assert.equal(savedAdditive.MaskSourceTransforms.body.MaskRotation, 45);
+    assert.equal(savedAdditive.MaskSourceTransforms.body.MaskScaleX, 100);
+    assert.deepEqual(plainJson(savedAdditive.MaskParts), ['feet', 'feetLeft', 'feetRight']);
+    assert.equal(savedAdditive.MaskShape, 'bodyParts');
+    assert.equal(savedAdditive.MaskShapeWidth, 500);
+    assert.equal(savedAdditive.MaskShapeHeight, 700);
+    assert.deepEqual(plainJson(savedAdditive.MaskPoints), [[1, 2], [100, 2], [100, 201]]);
+});
+
+test('action layer priority is per-action, editable and restored after BC sorting', () => {
+    const { api, player, context } = session();
+    const field = api.constants.BAR_FIELDS.find(f => f.id === api.constants.FIELD_PRIORITY);
+    const target = {
+        ...texture(),
+        ActionSettings: {
+            'Yoked+Kneel': { enabled: true, LayerPriority: 50 },
+            Hogtied: { enabled: true, LayerPriority: 50 }
+        }
+    };
+    Object.assign(api.shared.state, {
+        tempTextureData: target, tempPriority: 50, actionEditing: 'Yoked+Kneel', _fieldsDirty: false
+    });
+    assert.equal(api.editor.getFieldValue(field), 50);
+    api.editor.setFieldValue(field, 20);
+    assert.equal(target.ActionSettings['Yoked+Kneel'].LayerPriority, 20);
+    assert.equal(target.ActionSettings.Hogtied.LayerPriority, 50);
+    assert.equal(api.shared.state.tempPriority, 50);
+    assert.equal(api.shared.state._fieldsDirty, true);
+    assert.equal(api.editor.getFieldValue(field), 20);
+    api.shared.state.actionEditing = 'Hogtied';
+    assert.equal(api.editor.getFieldValue(field), 50);
+    api.shared.state.actionEditing = null;
+    api.editor.setFieldValue(field, 30);
+    assert.equal(api.shared.state.tempPriority, 30);
+    assert.equal(target.ActionSettings['Yoked+Kneel'].LayerPriority, 20);
+    assert.equal(target.ActionSettings.Hogtied.LayerPriority, 50);
+
+    const cleaned = api.validation.sanitizeTexture(target);
+    assert.equal(cleaned.ActionSettings['Yoked+Kneel'].LayerPriority, 20);
+    assert.equal(cleaned.LayerPriority, undefined);
+    player.DrawPose = ['Yoked', 'Kneel'];
+    assert.equal(api.renderer.resolveCharacterParams(cleaned, player).LayerPriority, 20);
+    player.DrawPose = ['Hogtied'];
+    assert.equal(api.renderer.resolveCharacterParams(cleaned, player).LayerPriority, 50);
+    player.DrawPose = ['BaseUpper', 'BaseLower'];
+    assert.equal(api.renderer.resolveCharacterParams(cleaned, player).LayerPriority, undefined);
+
+    // 为当前姿势新建独特配置时继承当前全局优先级
+    player.DrawPose = ['Yoked', 'Kneel'];
+    context.MouseIn = (x, y, w, h) => x === api.constants.POSE_ACTIVE_TOGGLE_X
+        && w === api.constants.POSE_ACTIVE_TOGGLE_W && h === api.constants.POSE_TOGGLE_H;
+    Object.assign(api.shared.state, {
+        tempTextureData: { ...api.constants.DEFAULT_TEXTURE, ActionSettings: {} },
+        tempPriority: 77, actionEditing: null, poseViewMode: true
+    });
+    api.editor.handlePoseBarClick();
+    assert.equal(api.shared.state.tempTextureData.ActionSettings['Yoked+Kneel'].LayerPriority, 77);
+    assert.equal(api.shared.state.actionEditing, 'Yoked+Kneel');
+
+    // 排序钩子只在排序期间替换 OverridePriority，结束后还原原对象
+    const priorityMap = { Layer1: 50, Layer2: 60 };
+    const item = {
+        Asset: { Name: api.constants.ASSET_NAME },
+        Property: {
+            OverridePriority: priorityMap,
+            Textures: [
+                { ...texture(), ActionSettings: { 'Yoked+Kneel': { enabled: true, LayerPriority: 20 } } },
+                { ...texture() }
+            ]
+        }
+    };
+    player.DrawPose = ['Yoked', 'Kneel'];
+    player.DrawAppearance = [item];
+    let seen;
+    const hooks = {};
+    api.renderer.setupLayerPriorityHooks({ hookFunction: (name, priority, callback) => { hooks[name] = callback; } });
+    const result = hooks.CharacterAppearanceSortLayers([player], () => {
+        seen = { ...item.Property.OverridePriority };
+        return 'sorted';
+    });
+    assert.equal(result, 'sorted');
+    assert.deepEqual(seen, { Layer1: 20, Layer2: 60 });
+    assert.equal(item.Property.OverridePriority, priorityMap);
+    assert.deepEqual(item.Property.OverridePriority, { Layer1: 50, Layer2: 60 });
+});
+
+test('background removal survives sanitization and action overrides', () => {
     const { api } = session();
     const value = api.validation.sanitizeTexture({
         RemoveBackground: true,
-        PoseSettings: {
+        ActionSettings: {
             'BaseUpper+Kneel': { enabled: true, RemoveBackground: false }
         }
     });
     assert.equal(value.RemoveBackground, true);
-    assert.equal(value.PoseSettings['BaseUpper+Kneel'].RemoveBackground, false);
+    assert.equal(value.ActionSettings['BaseUpper+Kneel'].RemoveBackground, false);
     assert.equal(api.renderer.resolvePoseParams(value, ['BaseUpper', 'Kneel']).RemoveBackground, false);
     assert.equal(api.renderer.resolvePoseParams(value, ['BaseUpper', 'BaseLower']).RemoveBackground, true);
     assert.equal(api.validation.sanitizeTexture({}).RemoveBackground, false);
@@ -607,6 +1850,43 @@ test('append maps priorities to holes and preserves occupied slots', async () =>
     assert.equal(target.Property.OverridePriority.Layer2, 12);
 });
 
+test('config export v8 includes restraint states and overwrite import restores derived poses', async () => {
+    let exported = '';
+    const { context, api } = session({
+        navigator: { clipboard: {
+            writeText: async text => { exported = text; },
+            readText: async () => exported,
+        } },
+    });
+    const target = context.DialogFocusItem = item([]);
+    target.Property.RestraintStates = [{
+        id: 'r1', name: 'Back hands', allowPose: ['BackBoxTie', 'BaseLower'],
+        blindLevel: 1, eyeExpression: 'Closed', gagLevel: 2, mouthExpression: 'Tongue',
+    }];
+    target.Property.ActiveRestraintState = 'r1';
+    target.Property.SetPose = [];
+    target.Property.AllowActivePose = ['BackBoxTie', 'BaseLower'];
+    target.Property.Effect = ['BlindLight', 'GagNormal'];
+
+    api.importer.exportConfig(target);
+    await new Promise(resolve => setImmediate(resolve));
+    const config = JSON.parse(exported);
+    assert.equal(config.version, 8);
+    assert.equal(config.restraintStates.length, 1);
+    assert.equal(config.activeRestraintState, 'r1');
+
+    const other = item([]);
+    context.DialogFocusItem = other;
+    await api.importer.importConfig(other, 'overwrite');
+    assert.equal(other.Property.RestraintStates.length, 1);
+    assert.equal(other.Property.ActiveRestraintState, 'r1');
+    assert.equal(other.Property.RestraintStates[0].eyeExpression, 'Closed');
+    assert.equal(other.Property.RestraintStates[0].mouthExpression, 'Tongue');
+    assert.deepEqual(JSON.parse(JSON.stringify(other.Property.SetPose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(other.Property.AllowActivePose)), ['BackBoxTie', 'BaseLower']);
+    assert.deepEqual(JSON.parse(JSON.stringify(other.Property.Effect)), ['BlindLight', 'GagNormal']);
+});
+
 test('clipboard completion cannot modify a dialog that has already closed', async () => {
     const { context, api } = session();
     const target = context.DialogFocusItem = item();
@@ -614,6 +1894,84 @@ test('clipboard completion cannot modify a dialog that has already closed', asyn
     context.navigator.clipboard.readText = async () => { context.DialogFocusItem = null; return JSON.stringify({ type: 'ShuangCustomAssets', textures: [] }); };
     await api.importer.importConfig(target, 'overwrite');
     assert.equal(JSON.stringify(target), original);
+});
+
+test('R135 stale DialogFocusItem resolves to the live texture item in Appearance', () => {
+    const { api, context, player } = session();
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const stale = { Asset: asset, Property: { Textures: [texture()] } };
+    const live = { Asset: asset, Property: { Textures: [texture()] } };
+    const headAsset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemHead' } };
+    const head = { Asset: headAsset, Property: { Textures: [] } };
+    context.DialogFocusItem = stale;
+    player.Appearance = [head, live];
+    assert.equal(api.focus.getLiveTextureItem(), live);
+    assert.equal(api.focus.getLiveTextureItem(stale), live);
+    assert.equal(api.focus.getLiveTextureItem(live), live);
+
+    // 同资产不同组的贴图不能误匹配到别的部位
+    const headStale = { Asset: headAsset, Property: { Textures: [] } };
+    context.DialogFocusItem = headStale;
+    assert.equal(api.focus.getLiveTextureItem(), head);
+
+    // 制作页预览外观同样会被 InventoryReplaceAppearance 重建
+    const previewLive = { Asset: asset, Property: { Textures: [texture()] } };
+    context.CurrentScreen = 'Crafting';
+    context.CraftingPreview = { Appearance: [previewLive] };
+    context.DialogFocusItem = stale;
+    player.Appearance = [];
+    assert.equal(api.focus.getLiveTextureItem(), previewLive);
+});
+
+test('R135 slot actions and cancel edit target the replacement item', () => {
+    const { api, context, player } = session();
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const stale = { Asset: asset, Property: { Textures: [texture()] } };
+    const live = { Asset: asset, Property: { Textures: [texture(), texture()], OverridePriority: { Layer1: 80 } } };
+    context.DialogFocusItem = stale;
+    player.Appearance = [live];
+
+    api.shared.state.deleteMode = true;
+    api.list.handleSlotAction(live, {}, 'delete', 0);
+    assert.equal(live.Property.Textures[0], null);
+    assert.equal(live.Property.Textures[1].TextureURL, 'https://example.com/image.png');
+
+    // 取消编辑时还原的是当前实际佩戴的道具，不是脱节的旧实例
+    Object.assign(api.shared.state, {
+        deleteMode: false, currentEditTexture: 0, originalEditTexture: texture(),
+        originalOverridePriority: { Layer1: 10 },
+    });
+    live.Property.Textures[0] = { ...texture(), OffsetX: 99 };
+    api.list.returnToListFromSubview();
+    assert.equal(live.Property.Textures[0].TextureURL, 'https://example.com/image.png');
+    assert.equal(live.Property.OverridePriority.Layer1, 10);
+    assert.equal(stale.Property.Textures[0].TextureURL, 'https://example.com/image.png');
+});
+
+test('R135 import and sync resolve the live item instead of the detached focus item', async () => {
+    const { api, context, player } = session();
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const stale = { Asset: asset, Property: { Textures: [texture()] } };
+    const live = { Asset: asset, Property: { Textures: [texture()] } };
+    live.Property.Textures[0].Alias = 'live';
+    stale.Property.Textures[0].Alias = 'stale';
+    context.DialogFocusItem = stale;
+    player.Appearance = [live];
+
+    let syncedAlias = null;
+    context.ChatRoomCharacterItemUpdate = (C, group) => {
+        syncedAlias = C.Appearance.find(i => i.Asset.Group.Name === group)?.Property?.Textures?.[0]?.Alias ?? null;
+    };
+    api.serverSync.syncItemToServer(stale);
+    assert.equal(syncedAlias, 'live');
+
+    context.navigator.clipboard.readText = async () => JSON.stringify({
+        type: 'ShuangCustomAssets',
+        textures: [{ ...texture(), Alias: 'imported' }],
+    });
+    await api.importer.importConfig(stale, 'overwrite');
+    assert.equal(live.Property.Textures[0].Alias, 'imported');
+    assert.equal(stale.Property.Textures[0].Alias, 'stale');
 });
 
 test('cancel restores priority and removes a new unconfirmed slot', () => {
@@ -1681,23 +3039,23 @@ test('direct preview movement needs no image geometry or canvas hooks and preser
     assert.equal(focused.Property.Textures[0].OffsetY, 23);
 });
 
-test('direct movement respects locks, preview boundaries and pose editing', () => {
+test('direct movement respects locks, preview boundaries and action editing', () => {
     const { api, context } = session({ MouseX: 1200, MouseY: 200 });
-    const target = { ...texture(), PoseSettings: { Kneel: { OffsetX: 0, OffsetY: 0 } } };
+    const target = { ...texture(), ActionSettings: { Kneel: { OffsetX: 0, OffsetY: 0 } } };
     const focused = context.DialogFocusItem = item([target]);
-    Object.assign(api.shared.state, { currentEditTexture: 0, tempTextureData: target, poseEditing: 'Kneel', isDragMode: true, _pointerDown: true });
+    Object.assign(api.shared.state, { currentEditTexture: 0, tempTextureData: target, actionEditing: 'Kneel', isDragMode: true, _pointerDown: true });
     api.editor.updateDragMove(); assert.equal(api.shared.state.dragActive, false);
     context.MouseX = 600;
     api.editor.updateDragMove();
     context.MouseX = 620; api.editor.updateDragMove();
-    assert.equal(target.PoseSettings.Kneel.OffsetX, 20);
+    assert.equal(target.ActionSettings.Kneel.OffsetX, 20);
     assert.equal(target.OffsetX, undefined);
     focused.Property.LockedBy = 'Padlock'; context.DialogCanUnlock = () => false;
     context.MouseX = 640; api.editor.updateDragMove();
-    assert.equal(target.PoseSettings.Kneel.OffsetX, 20);
+    assert.equal(target.ActionSettings.Kneel.OffsetX, 20);
     assert.equal(api.shared.state.dragActive, false);
     focused.Property.LockedBy = null;
-    api.shared.state.poseSwitchMode = 'select';
+    api.shared.state.actionSwitchMode = 'select';
     api.editor.updateDragMove(); assert.equal(api.shared.state.dragActive, false);
 });
 
@@ -2044,6 +3402,798 @@ test('locale aliases, Traditional Chinese and localized legacy labels follow lan
     assert.equal(api.i18n.t('settings.backup_export'), '导出备份');
 });
 
+test('restraint runtime hooks apply persisted active state on load and refresh', () => {
+    const hooks = {};
+    const priorities = {};
+    const { api, context, player } = session({
+        ServerSend: () => {},
+        ServerPlayerIsInChatRoom: () => true,
+        ChatRoomCharacterExpressionUpdate: () => {},
+        SpeechGagLevelLookup: { GagTotal: 8, GagNormal: 4 },
+    });
+    player.GetBlindLevel = () => 0;
+    api.restraintRules.setupRestraintHooks({ hookFunction: (name, priority, fn) => { hooks[name] = fn; priorities[name] = priority; } });
+    assert.equal(typeof hooks.CharacterLoadEffect, 'function');
+    assert.equal(typeof hooks.PoseRefresh, 'function');
+    assert.equal(typeof hooks.CharacterLoadCanvas, 'function');
+    assert.equal(typeof hooks.SpeechGetGagLevel, 'function');
+    assert.equal(typeof hooks.ActivityExpression, 'function');
+    assert.equal(typeof hooks.DrawCharacter, 'function');
+    assert.equal(typeof hooks['Player.GetBlindLevel'], 'function', 'outer compatibility hook restores native blind cache');
+    assert.ok(priorities['Player.GetBlindLevel'] >= 1000000, 'blind compatibility hook runs outside third-party hooks');
+    // 外部钩子把 BC 原版缓存值吞成 0 时，恢复原版算好的 _BlindLevel；不自算等级
+    player._BlindLevel = 3;
+    assert.equal(hooks['Player.GetBlindLevel'].call(player, [false], () => 0), 3);
+    assert.equal(hooks['Player.GetBlindLevel'].call(player, [true], () => 1), 1, 'eyesOnly keeps inner result');
+    player._BlindLevel = undefined;
+
+    const item = {
+        Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } },
+        Property: {
+            RestraintStates: [{
+                id: 'r1', name: 'Kneel',
+                allowPose: ['Kneel', 'KneelingSpread', 'Spread'],
+                blindLevel: 3, eyeExpression: 'Closed', gagLevel: 4, mouthExpression: 'Tongue',
+            }],
+            ActiveRestraintState: 'r1',
+            // 模拟旧数据或服务端未保存派生字段的状态
+            AllowActivePose: [], Effect: [], SetPose: ['Kneel'],
+        },
+    };
+    player.Appearance = [
+        item,
+        { Asset: { Group: { Name: 'Eyes' } }, Property: { Expression: null } },
+        { Asset: { Group: { Name: 'Eyes2' } }, Property: { Expression: null } },
+        { Asset: { Group: { Name: 'Mouth' } }, Property: { Expression: null } },
+    ];
+    context.DialogFocusItem = item;
+    player.ActivePoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+    player.PoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+
+    let nextCalled = false;
+    const loadResult = hooks.CharacterLoadEffect([player], () => {
+        nextCalled = true;
+        player.Effect = [...item.Property.Effect];
+        return 'loaded';
+    });
+    assert.equal(loadResult, 'loaded');
+    assert.equal(nextCalled, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), ['Kneel', 'KneelingSpread', 'Spread']);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindHeavy', 'GagTotal']);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(player.Effect)), ['BlindHeavy', 'GagTotal']);
+    // 闭眼控制不写入 Closed 表情，避免 BC 把双眼 Closed 额外算成 2 级失明；视觉由眨眼画布实现
+    assert.equal(player.Appearance[1].Property.Expression, null);
+    assert.equal(player.Appearance[2].Property.Expression, null);
+    assert.equal(player.Appearance[3].Property.Expression, 'Ahegao', 'tongue uses BC native Ahegao mouth expression');
+
+    // 闭眼时绘制使用 CanvasBlink，确保所有眼部素材都能显示闭眼
+    player.Canvas = { name: 'normal' };
+    player.CanvasBlink = { name: 'closed' };
+    let usedCanvas = null;
+    const drawResult = hooks.DrawCharacter([player], () => {
+        usedCanvas = player.Canvas;
+        return 'drawn';
+    });
+    assert.equal(drawResult, 'drawn');
+    assert.equal(usedCanvas, player.CanvasBlink, 'closed eyes draw the blink canvas');
+    assert.equal(player.Canvas.name, 'normal', 'canvas is restored after drawing');
+
+    // 自定义贴图不在 BC 语音混淆统计的分组内时也要计入
+    const mouthGroups = ['ItemMouth', 'ItemMouth2', 'ItemMouth3', 'ItemHead', 'ItemHood', 'ItemNeck', 'ItemDevices'];
+    assert.equal(api.restraintRules.extraRestraintGagLevel(player, mouthGroups), 8);
+    assert.equal(hooks.SpeechGetGagLevel([player, mouthGroups], () => 0), 8);
+    // 若贴图就穿在统计分组内，原本已计入的部分不重复加
+    item.Asset.Group.Name = 'ItemMouth';
+    assert.equal(api.restraintRules.extraRestraintGagLevel(player, mouthGroups), 0);
+    item.Property.Effect = [];
+    assert.equal(api.restraintRules.extraRestraintGagLevel(player, mouthGroups), 8);
+    item.Asset.Group.Name = 'ItemTorso';
+
+    const poseResult = hooks.PoseRefresh([player], () => {
+        player.AllowedActivePoseMapping = {
+            BodyLower: ['Kneel', 'KneelingSpread', 'Spread'],
+            BodyFull: [],
+        };
+        player.PoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+        return 'posed';
+    });
+    assert.equal(poseResult, 'posed');
+    assert.deepEqual(JSON.parse(JSON.stringify(player.ActivePoseMapping)), { BodyUpper: 'BaseUpper', BodyLower: 'Kneel' });
+    assert.equal(player.PoseMapping.BodyLower, 'Kneel');
+
+    // 停用后下一次刷新会清除原生字段并恢复原表情
+    // 兴奋度表情改写眼睛后，捆法要求的睁眼（null）会被重新写回
+    hooks.ActivityExpression([player, 50], () => {
+        player.Appearance[1].Property.Expression = 'Dazed';
+        player.Appearance[2].Property.Expression = 'Dazed';
+        return 'activity';
+    });
+    assert.equal(player.Appearance[1].Property.Expression, null);
+    assert.equal(player.Appearance[2].Property.Expression, null);
+
+    item.Property.ActiveRestraintState = '';
+    let usedAfterStop = null;
+    hooks.DrawCharacter([player], () => { usedAfterStop = player.Canvas; return 'drawn'; });
+    assert.equal(usedAfterStop, player.Canvas, 'inactive restraint does not force blink canvas');
+    hooks.CharacterLoadEffect([player], () => {});
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), []);
+    assert.equal(player.Appearance[1].Property.Expression, null);
+    assert.equal(player.Appearance[2].Property.Expression, null);
+    assert.equal(player.Appearance[3].Property.Expression, null);
+});
+
+test('restraint rules sanitize tie states, derive native fields and apply facial effects', () => {
+    const { api } = session();
+    const rules = api.restraintRules;
+    const states = rules.sanitizeRestraintStates([
+        {
+            id: 's1', name: ' 背手 ',
+            setPose: ['BackBoxTie', 'Nope'],
+            allowPose: ['BaseLower', 'Kneel', 'Kneel', 'Bogus'],
+            blindLevel: 2, eyeExpression: 'Closed', gagLevel: 3, mouthExpression: 'Tongue',
+        },
+        { id: 's1', name: '跪', setPose: ['Kneel', 'KneelingSpread'], allowPose: [], blindLevel: 9, eyeExpression: 'Bad', gagLevel: -1, mouthExpression: 'Nope' },
+        { name: '', allowPose: [] },
+        null,
+    ]);
+    assert.equal(states.length, 3);
+    assert.equal(states[0].name, '背手');
+    assert.equal('setPose' in states[0], false, 'legacy forced poses are folded into allowPose');
+    assert.deepEqual(JSON.parse(JSON.stringify(states[0].allowPose)), ['BackBoxTie', 'BaseLower', 'Kneel']);
+    assert.equal(states[0].allowPose.includes('Bogus'), false);
+    assert.equal(states[0].blindLevel, 2);
+    assert.equal(states[0].eyeExpression, 'Closed');
+    assert.equal(states[0].gagLevel, 3);
+    assert.equal(states[0].mouthExpression, 'Tongue');
+    assert.equal(states[1].id, 's1-2');
+    assert.deepEqual(JSON.parse(JSON.stringify(states[1].allowPose)), ['Kneel', 'KneelingSpread']);
+    assert.equal(states[1].blindLevel, 0);
+    assert.equal(states[1].eyeExpression, '');
+    assert.equal(states[1].gagLevel, 0);
+    assert.equal(states[1].mouthExpression, '');
+    assert.equal(states[2].id, 'state-3');
+    assert.equal(states[2].name, '', 'unnamed states are auto-named by the panel');
+
+    const tooMany = Array.from({ length: 20 }, (_, i) => ({ id: `s${i}`, name: `t${i}`, allowPose: [] }));
+    assert.equal(rules.sanitizeRestraintStates(tooMany).length, api.constants.RESTRAINT_MAX_STATES);
+
+    const property = {
+        RestraintStates: states,
+        ActiveRestraintState: 's1',
+        SetPose: ['Stale'],
+        AllowActivePose: ['Stale'],
+        Effect: ['StaleEffect'],
+    };
+    const active = rules.normalizeRestraintProperty(property);
+    assert.equal(active.id, 's1');
+    assert.deepEqual(JSON.parse(JSON.stringify(property.SetPose)), [], 'forced pose is no longer written');
+    assert.deepEqual(JSON.parse(JSON.stringify(property.AllowActivePose)), ['BackBoxTie', 'BaseLower', 'Kneel']);
+    assert.deepEqual(JSON.parse(JSON.stringify(property.Effect)), ['BlindNormal', 'GagHeavy']);
+
+    property.ActiveRestraintState = 'missing';
+    assert.equal(rules.normalizeRestraintProperty(property), null);
+    assert.equal(property.ActiveRestraintState, '');
+    assert.deepEqual(JSON.parse(JSON.stringify(property.SetPose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(property.AllowActivePose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(property.Effect)), []);
+
+    const fallback = rules.computeRestraintActivePose(
+        { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' },
+        { BodyUpper: ['BackBoxTie'], BodyLower: ['Kneel', 'KneelingSpread'], BodyFull: [] },
+        { allowPose: ['BackBoxTie', 'Kneel', 'KneelingSpread'] },
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(fallback)), { BodyUpper: 'BackBoxTie', BodyLower: 'Kneel' });
+
+    const full = rules.computeRestraintActivePose(
+        { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' },
+        { BodyFull: ['Hogtied'] },
+        { allowPose: ['Hogtied'] },
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(full)), { BodyFull: 'Hogtied' });
+
+    const leaveFull = rules.computeRestraintActivePose(
+        { BodyFull: 'Hogtied' },
+        { BodyUpper: ['BackBoxTie'], BodyLower: ['Kneel'], BodyFull: [] },
+        { allowPose: ['BackBoxTie', 'Kneel'] },
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(leaveFull)), { BodyUpper: 'BackBoxTie', BodyLower: 'Kneel' });
+
+    const eyes = { Asset: { Group: { Name: 'Eyes' } }, Property: { Expression: 'Dazed' } };
+    const eyes2 = { Asset: { Group: { Name: 'Eyes2' } }, Property: { Expression: null } };
+    const mouth = { Asset: { Group: { Name: 'Mouth' } }, Property: { Expression: 'Smile' } };
+    const character = { Appearance: [eyes, eyes2, mouth] };
+    rules.applyRestraintFacialEffects(character, { eyeExpression: 'Closed', mouthExpression: 'Tongue' });
+    assert.equal(eyes.Property.Expression, null, 'closed eye control uses blink canvas instead of Closed expression');
+    assert.equal(eyes2.Property.Expression, null);
+    assert.equal(mouth.Property.Expression, 'Ahegao');
+    rules.applyRestraintFacialEffects(character, { eyeExpression: '', mouthExpression: 'Open' });
+    assert.equal(eyes.Property.Expression, 'Dazed', 'removed eye control restores original expression');
+    assert.equal(eyes2.Property.Expression, null);
+    assert.equal(mouth.Property.Expression, 'Open');
+    rules.applyRestraintFacialEffects(character, null);
+    assert.equal(mouth.Property.Expression, 'Smile', 'removed mouth control restores original expression');
+});
+
+test('restraint panel creates, names, configures, activates and deactivates a tie state', () => {
+    let mouse = { x: 0, y: 0 };
+    let item;
+    const sentPose = [];
+    const { api, context, player } = session({
+        MouseIn: (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h,
+        prompt: () => 'Back hands',
+        confirm: () => true,
+        ServerSend: (type, payload) => sentPose.push({ type, payload }),
+        CharacterRefresh: C => {
+            if (!item || C !== player) return;
+            const allow = new Set(item.Property.AllowActivePose || []);
+            C.AllowedActivePoseMapping = allow.size ? {
+                BodyUpper: ['BackBoxTie', 'BackElbowTouch'].filter(pose => allow.has(pose)),
+                BodyLower: ['BaseLower', 'LegsClosed', 'Spread', 'Kneel', 'KneelingSpread'].filter(pose => allow.has(pose)),
+                BodyFull: [],
+            } : {};
+        },
+    });
+    Object.defineProperty(player, 'ActivePose', { get() { return Object.values(this.ActivePoseMapping || {}); } });
+    player.ActivePoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+    const liveItem = {
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Property: { Textures: [], RestraintStates: [], ActiveRestraintState: '', SetPose: [], AllowActivePose: [], Effect: [] },
+    };
+    player.Appearance = [
+        liveItem,
+        { Asset: { Group: { Name: 'Eyes' } }, Property: { Expression: null } },
+        { Asset: { Group: { Name: 'Eyes2' } }, Property: { Expression: null } },
+        { Asset: { Group: { Name: 'Mouth' } }, Property: { Expression: null } },
+    ];
+    // 模拟 BC 重建 Appearance 后 DialogFocusItem 指向旧对象的情况
+    item = {
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Property: { Textures: [], RestraintStates: [], ActiveRestraintState: '', SetPose: [], AllowActivePose: [], Effect: [] },
+    };
+    context.DialogFocusItem = item;
+    const click = (x, y) => {
+        mouse = { x, y };
+        if (api.shared.state.currentView === 'restraintEdit') api.restraintPanel.handleRestraintEditorClick(item);
+        else if (api.shared.state.currentView === 'restraintList') api.restraintPanel.handleRestraintListClick(item);
+        else assert.fail(`unexpected view ${api.shared.state.currentView}`);
+    };
+
+    api.shared.state.currentView = 'restraintList';
+    click(1180, 860); // 新建方案
+    assert.equal(api.shared.state.currentView, 'restraintEdit');
+    assert.equal(api.shared.state.restraintDraft.name, '', 'new states are auto-named on save unless renamed');
+    assert.equal(api.shared.state.restraintDraftAutoName, true);
+
+    click(1410, 448); // 点击名称
+    assert.equal(api.shared.state.restraintDraft.name, 'Back hands');
+
+    click(1597, 504); // 手臂 BackBoxTie 允许
+    click(1177, 548); // 腿部 BaseLower 允许
+    click(1397, 644); // 失明：中
+    click(1422, 682); // 眼睛：闭眼
+    click(1478, 728); // 混淆：重
+    click(1548, 766); // 口部：伸舌
+
+    click(1370, 840); // 保存
+    assert.equal(api.shared.state.currentView, 'restraintList');
+    assert.equal(item.Property.RestraintStates.length, 1);
+    const saved = item.Property.RestraintStates[0];
+    assert.equal(saved.name, 'Back hands');
+    assert.equal('setPose' in saved, false);
+    assert.equal(saved.allowPose.includes('BaseLower'), true);
+    assert.equal(saved.allowPose.includes('BackBoxTie'), true);
+    assert.equal(saved.blindLevel, 2);
+    assert.equal(saved.eyeExpression, 'Closed');
+    assert.equal(saved.gagLevel, 3);
+    assert.equal(saved.mouthExpression, 'Tongue');
+    assert.equal(item.Property.ActiveRestraintState, '');
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), []);
+
+    click(1087, 472); // 启用第一行
+    assert.equal(item.Property, liveItem.Property, 'stale focus shares the live equipped item property');
+    assert.equal(liveItem.Property.ActiveRestraintState, saved.id);
+    assert.deepEqual(JSON.parse(JSON.stringify(liveItem.Property.SetPose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(liveItem.Property.Effect)), ['BlindNormal', 'GagHeavy']);
+    assert.equal(liveItem.Property.AllowActivePose.includes('BaseLower'), true);
+    assert.deepEqual(JSON.parse(JSON.stringify(player.ActivePoseMapping)), { BodyUpper: 'BackBoxTie', BodyLower: 'BaseLower' });
+    assert.equal(player.Appearance[1].Property.Expression, null);
+    assert.equal(player.Appearance[2].Property.Expression, null);
+    assert.equal(player.Appearance[3].Property.Expression, 'Ahegao');
+    const poseUpdates = sentPose.filter(entry => entry.type === 'ChatRoomCharacterPoseUpdate');
+    assert.deepEqual(JSON.parse(JSON.stringify(poseUpdates)), [{
+        type: 'ChatRoomCharacterPoseUpdate',
+        payload: { Pose: ['BackBoxTie', 'BaseLower'] },
+    }]);
+    const emoteBroadcasts = () => sentPose
+        .filter(entry => entry.type === 'ChatRoomChat' && entry.payload?.Type === 'Emote')
+        .map(entry => entry.payload.Content);
+    assert.equal(emoteBroadcasts().length, 1);
+    assert.match(emoteBroadcasts()[0], /Back hands/);
+
+    click(1087, 472); // 再次点击停用
+    assert.equal(item.Property.ActiveRestraintState, '');
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), []);
+    assert.equal(player.Appearance[1].Property.Expression, null);
+    assert.equal(player.Appearance[2].Property.Expression, null);
+    assert.equal(player.Appearance[3].Property.Expression, null);
+    assert.equal(emoteBroadcasts().length, 2, 'disabling also broadcasts a room emote');
+    assert.match(emoteBroadcasts()[1], /pose restriction/i);
+
+    // 新建方案不手动改名时，保存会按允许姿势自动起名（不再是「Tie 1」）
+    click(1180, 860); // 新建方案
+    click(1597, 504); // 手臂：Box Tie
+    click(1420, 548); // 腿部：Kneel
+    click(1370, 840); // 保存
+    assert.equal(item.Property.RestraintStates.length, 2);
+    const autoNamed = item.Property.RestraintStates[1];
+    assert.equal(autoNamed.name, 'Box Tie · Kneel');
+
+    // 再次编辑自动命名的方案，改动姿势后保存会按新内容更新名称
+    click(1780, 513); // 编辑第二行
+    assert.equal(api.shared.state.currentView, 'restraintEdit');
+    assert.equal(api.shared.state.restraintDraftAutoName, true);
+    click(1177, 548); // 腿部：Standing
+    click(1370, 840); // 保存
+    assert.equal(item.Property.RestraintStates[1].name, 'Box Tie · Standing/Kneel');
+});
+
+test('playScript bridge reports local restraint mode transitions through PlayScript.ItemEvent', () => {
+    let mouse = { x: 0, y: 0 };
+    const events = [];
+    const { api, context, player } = session({
+        MouseIn: (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h,
+        prompt: () => 'Old renamed',
+        confirm: () => true,
+        ServerSend: () => {},
+        ServerPlayerIsInChatRoom: () => true,
+        PlayScript: {
+            ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
+        },
+    });
+    player.Nickname = 'B';
+    player.ActivePose = [];
+    player.ActivePoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+    const liveItem = {
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Craft: { Name: 'Test Craft', MemberNumber: 7 },
+        Property: {
+            Textures: [],
+            RestraintStates: [
+                { id: 'r1', name: 'Old', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+                { id: 'r2', name: 'Second', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+            ],
+            ActiveRestraintState: '',
+            SetPose: [],
+            AllowActivePose: [],
+            Effect: [],
+        },
+    };
+    player.Appearance = [liveItem];
+    context.DialogFocusItem = liveItem;
+    api.shared.state.currentView = 'restraintList';
+    const plain = value => JSON.parse(JSON.stringify(value));
+    const click = (x, y) => {
+        mouse = { x, y };
+        if (api.shared.state.currentView === 'restraintEdit') api.restraintPanel.handleRestraintEditorClick(liveItem);
+        else api.restraintPanel.handleRestraintListClick(liveItem);
+    };
+
+    click(1087, 472); // 启用第一行
+    assert.equal(events.length, 1);
+    assert.equal(events[0][0], liveItem);
+    assert.equal(events[0][1], 'mode');
+    assert.deepEqual(plain(events[0][2]), {
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r1',
+        name: 'Old', index: 1, operator: 'B', op: 'enabled',
+        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r1',
+    });
+
+    click(1780, 472); // 编辑当前启用的第一行
+    assert.equal(api.shared.state.currentView, 'restraintEdit');
+    click(1410, 448); // 改名
+    click(1370, 840); // 保存
+    assert.equal(liveItem.Property.RestraintStates[0].name, 'Old renamed');
+    assert.equal(events.length, 2);
+    assert.equal(events[1][2].op, 'updated');
+    assert.equal(events[1][2].name, 'Old renamed');
+    assert.equal(events[1][2].previous, 'Old');
+
+    click(1087, 513); // 切换到第二行
+    assert.equal(events.length, 3);
+    assert.equal(events[2][2].op, 'switched');
+    assert.equal(events[2][2].name, 'Second');
+    assert.equal(events[2][2].index, 2);
+    assert.equal(events[2][2].previous, 'Old renamed');
+
+    click(1087, 513); // 再次点击停用
+    assert.equal(events.length, 4);
+    assert.deepEqual(plain(events[3][2]), {
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: '',
+        name: 'Released', index: 0, operator: 'B', op: 'disabled',
+        blind: 0, gag: 0, eyes: '', mouth: '', previous: 'Second',
+    });
+    assert.equal('id' in events[3][2], false);
+
+    click(1087, 513); // 重新启用第二行
+    click(1880, 513); // 删除当前启用方案
+    assert.equal(events.length, 6);
+    assert.equal(events[4][2].op, 'enabled');
+    assert.equal(events[5][2].op, 'disabled');
+    assert.equal(events[5][2].previous, 'Second');
+    assert.equal(liveItem.Property.RestraintStates.length, 1);
+});
+
+test('playScript bridge skips unavailable, stale and unchanged reports and reports active edits', () => {
+    const events = [];
+    const { api, context, player } = session();
+    player.Nickname = 'B';
+    const makeItem = (craft = 'Test Craft') => ({
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Craft: { Name: craft, MemberNumber: 7 },
+        Property: {
+            Textures: [],
+            RestraintStates: [
+                { id: 'r1', name: 'Old', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+            ],
+            ActiveRestraintState: 'r1',
+            SetPose: [],
+            AllowActivePose: [],
+            Effect: [],
+        },
+    });
+    const live = makeItem();
+    player.Appearance = [live];
+    const before = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
+    live.Property.RestraintStates[0].name = 'Renamed';
+    const after = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
+
+    assert.equal(api.playScriptBridge.reportRestraintModeChange(live, before, after).why, 'unavailable');
+    assert.deepEqual(JSON.parse(JSON.stringify(api.playScriptBridge.getPlayScriptBridgeStatus())),
+        { available: false, lastEvent: null });
+    context.PlayScript = {
+        ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
+    };
+    assert.equal(api.playScriptBridge.reportRestraintModeChange(makeItem('Other Craft'), before, after).why, 'stale-item');
+    assert.equal(api.playScriptBridge.reportRestraintModeChange(live, before, before).why, 'unchanged');
+    const result = api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' });
+    assert.equal(result.ok, true);
+    assert.equal(events.length, 1);
+    assert.equal(events[0][0], live);
+    assert.equal(events[0][1], 'mode');
+    assert.deepEqual(JSON.parse(JSON.stringify(events[0][2])), {
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r1',
+        name: 'Renamed', index: 1, operator: 'B', op: 'updated',
+        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r1', previous: 'Old',
+    });
+});
+
+test('playScript bridge reports stable contract fields and records the last ItemEvent result', () => {
+    let shouldThrow = false;
+    let nextResult = { ok: false, fired: 0, why: 'nomarker' };
+    const fitted = [];
+    const { api, player } = session({
+        DrawButton() {},
+        DrawText() {},
+        DrawTextFit: (...args) => fitted.push(args),
+        PlayScript: {
+            ItemEvent: () => {
+                if (shouldThrow) throw new Error('boom');
+                return nextResult;
+            },
+        },
+    });
+    player.Nickname = 'B';
+    const live = {
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Property: {
+            Textures: [],
+            RestraintStates: [{
+                id: 'r1', name: 'Bound', allowPose: [],
+                blindLevel: 2, eyeExpression: 'Closed', gagLevel: 3, mouthExpression: 'Tongue',
+            }],
+            ActiveRestraintState: '',
+            SetPose: [], AllowActivePose: [], Effect: [],
+        },
+    };
+    player.Appearance = [live];
+    const before = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
+    live.Property.ActiveRestraintState = 'r1';
+    const after = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
+
+    const first = api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' });
+    assert.equal(first.why, 'nomarker');
+    let status = api.playScriptBridge.getPlayScriptBridgeStatus();
+    assert.equal(status.available, true);
+    assert.equal(typeof status.lastEvent.at, 'number');
+    assert.equal(status.lastEvent.op, 'enabled');
+    assert.equal(status.lastEvent.name, 'Bound');
+    assert.equal(status.lastEvent.ok, false);
+    assert.equal(status.lastEvent.fired, 0);
+    assert.equal(status.lastEvent.pkgId, '');
+    assert.equal(status.lastEvent.why, 'nomarker');
+
+    nextResult = { ok: true, fired: 1, pkgId: 'pkg-abcdef123' };
+    const second = api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' });
+    assert.equal(second.ok, true);
+    status = api.playScriptBridge.getPlayScriptBridgeStatus();
+    assert.equal(status.lastEvent.ok, true);
+    assert.equal(status.lastEvent.fired, 1);
+    assert.equal(status.lastEvent.pkgId, 'pkg-abcdef123');
+    assert.equal(status.lastEvent.why, '');
+    api.restraintPanel.drawRestraintList(live);
+    const diagnostic = fitted.find(args => String(args[0]).includes('[诊断]'));
+    assert.ok(diagnostic);
+    assert.match(diagnostic[0], /PS:enabled ok fired=1 pkg=pkg-abcd/);
+
+    shouldThrow = true;
+    assert.deepEqual(JSON.parse(JSON.stringify(
+        api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' }))),
+        { ok: false, why: 'error' });
+    status = api.playScriptBridge.getPlayScriptBridgeStatus();
+    assert.equal(status.lastEvent.ok, false);
+    assert.equal(status.lastEvent.fired, 0);
+    assert.equal(status.lastEvent.pkgId, '');
+    assert.equal(status.lastEvent.why, 'error');
+});
+
+test('playScript bridge reports remote wearer changes once through ChatRoomSyncItem', () => {
+    const events = [];
+    const hooks = {};
+    const { api, context, player } = session({
+        PlayScript: {
+            ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
+        },
+    });
+    player.Nickname = 'B';
+    const operator = { MemberNumber: 9, Nickname: 'C', Name: 'C', IsPlayer: () => false };
+    const plain = value => JSON.parse(JSON.stringify(value));
+    const makeItem = (active, craft = 'Test Craft') => ({
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Craft: { Name: craft, MemberNumber: 7 },
+        Property: {
+            Textures: [],
+            RestraintStates: [
+                { id: 'r1', name: 'Old', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+                { id: 'r2', name: 'New', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+            ],
+            ActiveRestraintState: active,
+            SetPose: [],
+            AllowActivePose: [],
+            Effect: [],
+        },
+    });
+    let current = makeItem('r1');
+    player.Appearance = [current];
+    context.ChatRoomCharacter = [player, operator];
+    api.playScriptBridge.setupPlayScriptBridgeHooks({
+        hookFunction: (name, priority, handler) => { hooks[name] = { priority, handler }; },
+    });
+    assert.equal(hooks.ChatRoomSyncItem.priority, 0);
+    const sync = (source, next) => hooks.ChatRoomSyncItem.handler(
+        [{ Source: source, Item: { Target: 7, Group: 'ItemTorso' } }],
+        next,
+    );
+
+    assert.equal(sync(9, () => {
+        current = makeItem('r2');
+        player.Appearance = [current];
+        return 'synced';
+    }), 'synced');
+    assert.equal(events.length, 1);
+    assert.equal(events[0][0], current);
+    assert.equal(events[0][1], 'mode');
+    assert.deepEqual(plain(events[0][2]), {
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r2',
+        name: 'New', index: 2, operator: 'C', op: 'switched',
+        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r2', previous: 'Old',
+    });
+
+    // 重复同步、仅颜色/其他字段变化不重复上报
+    sync(9, () => { player.Appearance = [makeItem('r2')]; });
+    sync(9, () => { current = makeItem('r2'); current.Property.Textures = [texture()]; player.Appearance = [current]; });
+    assert.equal(events.length, 1);
+
+    // 自己操作的回显（Source === Player）不重复上报
+    sync(7, () => { current = makeItem('r1'); player.Appearance = [current]; });
+    assert.equal(events.length, 1);
+
+    // 远端停用
+    sync(9, () => { current = makeItem(''); player.Appearance = [current]; });
+    assert.equal(events.length, 2);
+    assert.deepEqual(plain(events[1][2]), {
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: '',
+        name: 'Released', index: 0, operator: 'C', op: 'disabled',
+        blind: 0, gag: 0, eyes: '', mouth: '', previous: 'Old',
+    });
+    assert.equal('id' in events[1][2], false);
+
+    // 初次穿戴/换件（旧物品不存在或指纹改变）不算模式切换
+    player.Appearance = [];
+    sync(9, () => { player.Appearance = [makeItem('r2')]; });
+    assert.equal(events.length, 2);
+    player.Appearance = [makeItem('r1', 'Craft A')];
+    sync(9, () => { player.Appearance = [makeItem('r2', 'Craft B')]; });
+    assert.equal(events.length, 2);
+
+    // 卸下物品由 PlayScript 自身处理关联，不主动上报
+    current = makeItem('r1');
+    player.Appearance = [current];
+    sync(9, () => { player.Appearance = []; });
+    assert.equal(events.length, 2);
+    assert.equal(typeof context.PlayScript.ItemEvent, 'function');
+});
+
+test('importing an active restraint state notifies PlayScript once after applying', async () => {
+    let exported = '';
+    const events = [];
+    const { api, context, player } = session({
+        navigator: {
+            clipboard: {
+                writeText: async value => { exported = value; },
+                readText: async () => exported,
+            },
+        },
+        PlayScript: {
+            ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
+        },
+    });
+    player.Nickname = 'B';
+    const source = item([]);
+    source.Property.RestraintStates = [{ id: 'r1', name: 'Imported', allowPose: [] }];
+    source.Property.ActiveRestraintState = 'r1';
+    context.DialogFocusItem = source;
+    api.importer.exportConfig(source);
+    await new Promise(resolve => setImmediate(resolve));
+
+    const target = item([]);
+    player.Appearance = [target];
+    context.DialogFocusItem = target;
+    await api.importer.importConfig(target, 'overwrite');
+    assert.equal(target.Property.ActiveRestraintState, 'r1');
+    assert.equal(events.length, 1);
+    assert.equal(events[0][0], target);
+    assert.deepEqual(JSON.parse(JSON.stringify(events[0][2])), {
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r1',
+        name: 'Imported', index: 1, operator: 'B', op: 'enabled',
+        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r1',
+    });
+});
+
+test('restraint switchable poses follow BC intersections and ignore the edited item', () => {
+    const { api } = session();
+    const rules = api.restraintRules;
+    const all = Object.values(api.constants.POSE_CATEGORIES).flatMap(category => category.poses).sort();
+    const sorted = value => [...value].sort();
+
+    assert.deepEqual(sorted(rules.getSwitchableRestraintPoses(null)), all, 'no target means every pose is selectable');
+    const edited = { Asset: { Name: '自定义贴图' }, Property: { AllowActivePose: ['BackBoxTie'] } };
+    const onlyEdited = { Appearance: [edited] };
+    assert.equal(rules.getSwitchableRestraintPoses(onlyEdited).has('BaseUpper'), false);
+    assert.equal(rules.getSwitchableRestraintPoses(onlyEdited).has('BaseLower'), true);
+    assert.deepEqual(sorted(rules.getSwitchableRestraintPoses(onlyEdited, edited)), all, 'edited item restriction is ignored');
+
+    const rope = { Property: { AllowActivePose: ['BackBoxTie', 'BaseLower', 'Kneel', 'Hogtied'] } };
+    const glove = { Property: { AllowActivePose: ['BackBoxTie', 'BaseLower', 'KneelingSpread', 'Hogtied'] } };
+    assert.deepEqual(sorted(rules.getSwitchableRestraintPoses({ Appearance: [rope, glove] })),
+        ['BackBoxTie', 'BaseLower', 'Hogtied'], 'intersection per category, including BodyFull');
+
+    const emptyOverride = { Asset: { AllowActivePose: ['BaseUpper'] }, Property: { AllowActivePose: [] } };
+    assert.deepEqual(sorted(rules.getSwitchableRestraintPoses({ Appearance: [emptyOverride] })), all,
+        'an empty Property.AllowActivePose takes precedence over Asset.AllowActivePose like BC');
+    const assetFallback = { Asset: { AllowActivePose: ['Kneel'] }, Property: {} };
+    const fallback = rules.getSwitchableRestraintPoses({ Appearance: [assetFallback] });
+    assert.equal(fallback.has('Kneel'), true);
+    assert.equal(fallback.has('Spread'), false);
+    assert.equal(fallback.has('Hogtied'), false, 'upper/lower restriction excludes BodyFull');
+});
+
+test('restraint editor only toggles poses switchable by the target and preserves imported limits', () => {
+    let mouse = { x: 0, y: 0 };
+    const { api, context, player } = session({
+        MouseIn: (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h,
+        CharacterRefresh: () => {},
+        ServerSend: () => {},
+    });
+    const item = {
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Property: {
+            Textures: [],
+            RestraintStates: [{
+                id: 's1', name: 'Imported', allowPose: ['Hogtied'],
+                blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '',
+            }],
+            ActiveRestraintState: '', SetPose: [], AllowActivePose: [], Effect: [],
+        },
+    };
+    const rope = {
+        Asset: { Name: 'Rope', Group: { Name: 'ItemArms' } },
+        Property: { AllowActivePose: ['BackBoxTie', 'BaseLower', 'Kneel'] },
+    };
+    player.Appearance = [item, rope];
+    context.DialogFocusItem = item;
+    const click = (x, y) => {
+        mouse = { x, y };
+        if (api.shared.state.currentView === 'restraintEdit') api.restraintPanel.handleRestraintEditorClick(item);
+        else if (api.shared.state.currentView === 'restraintList') api.restraintPanel.handleRestraintListClick(item);
+        else assert.fail(`unexpected view ${api.shared.state.currentView}`);
+    };
+
+    api.shared.state.currentView = 'restraintList';
+    click(1200, 472); // 编辑已导入方案
+    assert.equal(api.shared.state.currentView, 'restraintEdit');
+    assert.deepEqual(JSON.parse(JSON.stringify(api.shared.state.restraintDraft.allowPose)), ['Hogtied']);
+    click(1370, 840); // 不改任何内容直接保存
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.RestraintStates[0].allowPose)), ['Hogtied'],
+        'opening and saving does not filter pre-existing imported restrictions');
+
+    click(1200, 472); // 再次进入编辑
+    click(1177, 592); // 取消已选但当前不可切换的 Hogtied
+    assert.equal(api.shared.state.restraintDraft.allowPose.includes('Hogtied'), false);
+    click(1177, 504); // BaseUpper：目标被绳子限制，不允许选择
+    assert.equal(api.shared.state.restraintDraft.allowPose.includes('BaseUpper'), false);
+    assert.equal(api.shared.state.statusMessage?.text, api.i18n.t('restraint.pose_unavailable'));
+    click(1597, 504); // BackBoxTie：绳子允许
+    click(1420, 548); // Kneel：绳子允许
+    click(1700, 548); // Spread：绳子不允许
+    assert.deepEqual(JSON.parse(JSON.stringify(api.shared.state.restraintDraft.allowPose)),
+        ['BackBoxTie', 'Kneel']);
+    click(1370, 840);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.RestraintStates[0].allowPose)),
+        ['BackBoxTie', 'Kneel']);
+});
+
+test('restraint editor buttons show native pose and expression icons with text fallback', () => {
+    const fitted = [], icons = [];
+    let iconReady = false;
+    const { api, context } = session({
+        DrawButton() {},
+        DrawText() {},
+        DrawTextFit: (...args) => fitted.push(args),
+        DrawImageResize: (...args) => { icons.push(args); return iconReady; },
+    });
+    context.TranslationLanguage = 'CN';
+    const shared = api.shared.state;
+    shared.restraintEditIndex = -1;
+    shared.restraintDraftAutoName = true;
+    shared.restraintDraft = {
+        id: 'r1', name: '', allowPose: ['BackBoxTie'],
+        blindLevel: 0, eyeExpression: 'Closed', gagLevel: 0, mouthExpression: 'Tongue',
+    };
+
+    api.restraintPanel.drawRestraintEditor();
+    for (const icon of [
+        'Icons/Poses/BackBoxTie.png',
+        'Icons/Poses/Kneel.png',
+        'Icons/Expressions/Eyes/Default.png',
+        'Icons/Expressions/Eyes/Closed.png',
+        'Icons/Expressions/Mouth/Open.png',
+        'Icons/Expressions/Mouth/Default.png',
+        'Icons/Expressions/Mouth/Ahegao.png',
+    ]) {
+        assert.ok(icons.some(args => args[0] === icon), `missing icon ${icon}`);
+    }
+
+    const poseLabel = api.i18n.L(api.constants.POSE_LABELS.BackBoxTie.cn, api.constants.POSE_LABELS.BackBoxTie.en);
+    const textWithoutIcon = fitted.find(args => args[0] === poseLabel);
+    assert.ok(textWithoutIcon, 'pose label stays visible without its icon');
+    const closedLabel = api.i18n.t('restraint.eye_closed');
+    assert.ok(fitted.some(args => args[0] === closedLabel), 'eye option label stays visible without its icon');
+
+    iconReady = true;
+    fitted.length = 0;
+    icons.length = 0;
+    api.restraintPanel.drawRestraintEditor();
+    assert.ok(icons.some(args => args[0] === 'Icons/Poses/BackBoxTie.png' && args[3] === 22 && args[4] === 22));
+    const textWithIcon = fitted.find(args => args[0] === poseLabel);
+    assert.ok(textWithIcon);
+    assert.ok(textWithIcon[3] < textWithoutIcon[3], 'icon reserves horizontal space for itself');
+});
+
 test('all tutorial pages render the current locale, including after a language switch', () => {
     const drawn = [];
     const { api, context } = session({DrawText: text => drawn.push(text), DrawButton() {}});
@@ -2077,13 +4227,23 @@ test('R134 property validation keeps SCA custom fields but leaves registered fie
     });
 
     const textures = [{ TextureURL: 'https://example.com/image.png', ScaleX: 100, ScaleY: 100 }];
-    const input = { Textures: textures, HideOverrides: { Clothes: true }, Hide: ['Clothes'], LockedBy: 'MetalPadlock' };
+    const restraintStates = [{ id: 's1', name: 'Hands', allowPose: ['BackBoxTie'], blindLevel: 2, gagLevel: 1 }];
+    const input = {
+        Textures: textures, HideOverrides: { Clothes: true }, Hide: ['Clothes'], LockedBy: 'MetalPadlock',
+        RestraintStates: restraintStates, ActiveRestraintState: 's1', SetPose: [], AllowActivePose: ['BackBoxTie'],
+        Effect: ['BlindNormal', 'GagLight'],
+    };
     const nextOutput = { value: { Hide: ['Clothes'], LockedBy: 'MetalPadlock' }, status: 'ok', errorDescriptions: {} };
     const result = hook([input, { Name: api.constants.ASSET_NAME }, undefined], () => nextOutput);
 
     assert.equal(result, nextOutput);
     assert.equal(result.value.Textures, textures);
     assert.deepEqual(result.value.HideOverrides, { Clothes: true });
+    assert.equal(result.value.RestraintStates, restraintStates);
+    assert.equal(result.value.ActiveRestraintState, 's1');
+    assert.deepEqual(result.value.SetPose, []);
+    assert.deepEqual(result.value.AllowActivePose, ['BackBoxTie']);
+    assert.deepEqual(result.value.Effect, ['BlindNormal', 'GagLight']);
 
     const other = hook([input, { Name: 'OtherMod' }, undefined], () => ({ value: {} }));
     assert.deepEqual(other.value, {}, 'other assets keep BC validation output');
@@ -2161,6 +4321,32 @@ test('R1: registered property validators are scoped to SCA assets', () => {
     assert.equal(ownSctGroup.status, 'error');
     assert.equal(ownSctGroup.value, '');
 
+    // 动作限制字段按 SCA 资产收口，并清洗非法数据和姿势名
+    assert.equal(data.RestraintStates.validate(['foreign'], foreign).value[0], 'foreign');
+    const ownStates = data.RestraintStates.validate([
+        {
+            id: 's1', name: 'Tie', setPose: ['BackBoxTie', 'UnknownPose'], allowPose: ['BaseLower', 'Kneel'],
+            blindLevel: 9, eyeExpression: 'Closed', gagLevel: 2, mouthExpression: 'Tongue',
+        },
+        null,
+    ], own);
+    assert.equal(ownStates.status, 'ok');
+    assert.equal(ownStates.value.length, 1);
+    assert.equal('setPose' in ownStates.value[0], false, 'legacy forced poses fold into allowPose');
+    assert.ok(ownStates.value[0].allowPose.includes('BackBoxTie'));
+    assert.ok(ownStates.value[0].allowPose.includes('Kneel'));
+    assert.equal(ownStates.value[0].allowPose.includes('UnknownPose'), false);
+    assert.equal(ownStates.value[0].blindLevel, 0);
+    assert.equal(ownStates.value[0].eyeExpression, 'Closed');
+    assert.equal(ownStates.value[0].gagLevel, 2);
+    assert.equal(ownStates.value[0].mouthExpression, 'Tongue');
+    assert.equal(data.RestraintStates.validate('bad', own).status, 'error');
+    assert.equal(data.ActiveRestraintState.validate(7, own).status, 'error');
+    assert.equal(data.ActiveRestraintState.validate(' s1 ', own).value, 's1');
+    assert.deepEqual(JSON.parse(JSON.stringify(data.SetPose.validate(['Nope', 'Kneel'], own).value)), ['Kneel']);
+    assert.deepEqual(JSON.parse(JSON.stringify(data.AllowActivePose.validate(['Nope', 'BaseLower'], own).value)), ['BaseLower']);
+    assert.deepEqual(JSON.parse(JSON.stringify(data.Effect.validate(['Nope', 7], own).value)), ['Nope']);
+
     // DEFAULT_PROPS 的每个键都必须有校验器，避免布尔清单漏登记
     for (const name of Object.keys(api.constants.DEFAULT_PROPS)) {
         assert.ok(data[name], `missing PropertyData.${name}`);
@@ -2216,30 +4402,54 @@ test('R4: receive-time texture validation preserves unknown fields', () => {
             Suspended: { enabled: true, OffsetX: 7, FuturePoseField: 'keep' },
             'bad key!': { enabled: true },
         },
+        StateSettings: {
+            Blink: { enabled: true, OffsetX: 3, FutureStateField: 'keep' },
+            'Effect:Blind': { enabled: true, OffsetX: 4, FutureStateField: 'keep' },
+            'Expression:a:b:c': { enabled: true },
+        },
+        ActionSettings: {
+            'Yoked\u001fExpression:Eyes:Shy': { enabled: true, OffsetX: 9, FutureActionField: 'keep' },
+            'bad action': { enabled: true },
+        },
     };
 
-    // 显式导入/导出仍然严格：未知字段不进入结果
+    // 显式导入/导出仍然严格：未知字段不进入结果，旧段有序并入 ActionSettings
     const strict = api.validation.sanitizeTexture(raw);
     assert.equal(strict.FutureTopLevel, undefined);
-    assert.equal(strict.PoseSettings.Yoked.FuturePoseField, undefined);
+    assert.equal(strict.PoseSettings, undefined);
+    assert.equal(strict.StateSettings, undefined);
+    assert.equal(strict.ActionSettings.Yoked.FuturePoseField, undefined);
+    assert.equal(strict.ActionSettings.Blink.OffsetX, 3);
+    assert.equal(strict.ActionSettings['Effect:Blind'], undefined);
+    assert.equal(strict.ActionSettings['Yoked\u001fExpression:Eyes:Shy'].OffsetX, 9);
+    assert.equal(strict.ActionSettings['Expression:a:b:c'], undefined);
 
-    // 收道具/打开编辑框：已知字段清洗，未知字段保留
+    // 收道具/打开编辑框：已知字段清洗，未知字段保留（含旧段保留的未知动作键）
     const preserved = api.validation.sanitizeTexturePreservingUnknown(raw);
     assert.equal(preserved.FutureTopLevel.mode, 'multiply');
     assert.equal(preserved.Scale, undefined, 'legacy Scale is still migrated away');
     assert.equal(preserved.ScaleX, 100);
-    assert.equal(preserved.PoseSettings.Yoked.FuturePoseField, 'keep');
-    assert.equal(preserved.PoseSettings.Yoked.OffsetX, 5);
-    assert.equal(preserved.PoseSettings.Yoked.Scale, undefined);
-    assert.equal(preserved.PoseSettings.Suspended.FuturePoseField, 'keep');
-    assert.equal(preserved.PoseSettings['bad key!'], undefined);
+    assert.equal(preserved.PoseSettings, undefined);
+    assert.equal(preserved.StateSettings, undefined);
+    assert.equal(preserved.ActionSettings.Yoked.FuturePoseField, 'keep');
+    assert.equal(preserved.ActionSettings.Yoked.OffsetX, 5);
+    assert.equal(preserved.ActionSettings.Yoked.Scale, undefined);
+    assert.equal(preserved.ActionSettings.Suspended.FuturePoseField, 'keep');
+    assert.equal(preserved.ActionSettings.Blink.FutureStateField, 'keep');
+    assert.equal(preserved.ActionSettings['Effect:Blind'].OffsetX, 4);
+    assert.equal(preserved.ActionSettings['Yoked\u001fExpression:Eyes:Shy'].FutureActionField, 'keep');
+    assert.equal(preserved.ActionSettings['bad key!'], undefined);
+    assert.equal(preserved.ActionSettings['bad action'], undefined);
 
     // 注册后的 Textures 校验器走同一条保留路径
     const result = context.PropertyData.Textures.validate([raw], own);
     assert.equal(result.status, 'ok');
     assert.equal(result.value[0].FutureTopLevel.mode, 'multiply');
-    assert.equal(result.value[0].PoseSettings.Yoked.FuturePoseField, 'keep');
-    assert.equal(result.value[0].PoseSettings['bad key!'], undefined);
+    assert.equal(result.value[0].PoseSettings, undefined);
+    assert.equal(result.value[0].StateSettings, undefined);
+    assert.equal(result.value[0].ActionSettings.Yoked.FuturePoseField, 'keep');
+    assert.equal(result.value[0].ActionSettings['Effect:Blind'].OffsetX, 4);
+    assert.equal(result.value[0].ActionSettings['bad action'], undefined);
 });
 
 test('R11: over-limit Textures are preserved and trailing nulls are trimmed', () => {
@@ -2351,4 +4561,391 @@ test('refresh widget groups entries by texture url and keeps the most severe sta
     ]);
     assert.equal(inactive[0].state, 'hidden');
     assert.equal(widget.groupEntriesByTexture([]).length, 0);
+});
+
+test('unified actions resolve live expressions, poses, blink and linked conditions', () => {
+    const { api, player } = session();
+    const appearanceItem = (group, expression, allow) => ({
+        Asset: { Group: { Name: group, AllowExpression: allow } },
+        Property: { Expression: expression }
+    });
+    player.DrawPose = ['Yoked', 'Kneel'];
+    player.Appearance = [
+        appearanceItem('Eyes', 'Shy', ['Shy']),
+        appearanceItem('Mouth', 'Happy', ['Happy']),
+        appearanceItem('画稿子组', '奇遇', ['奇遇']),
+    ];
+    const flat = api.validation.sanitizeTexture({
+        TextureURL: 'https://example.com/base.png',
+        OffsetX: 1,
+        ActionSettings: {
+            // 故意逆序写入配置：单条件仍按姿势 → 表情组顺序 → 眨眼合并
+            'Expression:Mouth:Happy': { enabled: true, OffsetX: 20, TextureURL: 'https://example.com/mouth.png' },
+            'Expression:Eyes:Shy': { enabled: true, OffsetX: 10 },
+            'Expression:画稿子组:奇遇': { enabled: false, OffsetX: 99 },
+            'Yoked+Kneel': { enabled: true, OffsetX: 5 },
+            Blink: { enabled: true, OffsetX: 30, TextureURL: 'https://example.com/blink.png' },
+        }
+    });
+    const normal = api.renderer.resolveCharacterParams(flat, player, { blink: false });
+    assert.equal(normal.OffsetX, 20);
+    assert.equal(normal.TextureURL, 'https://example.com/mouth.png');
+    const blink = api.renderer.resolveCharacterParams(flat, player, { blink: true });
+    assert.equal(blink.OffsetX, 30);
+    assert.equal(blink.TextureURL, 'https://example.com/blink.png');
+
+    // 联动条件：姿势 + 眼睛同时命中时，比单条件更具体，覆盖单条件结果
+    const linkedKey = api.actionKeys.composeActionKey(['Yoked+Kneel', 'Expression:Eyes:Shy']);
+    assert.ok(linkedKey.includes('\u001f'));
+    const linked = api.validation.sanitizeTexture({
+        TextureURL: 'https://example.com/base.png',
+        ActionSettings: {
+            'Expression:Eyes:Shy': { enabled: true, OffsetX: 10 },
+            'Yoked+Kneel': { enabled: true, OffsetX: 5 },
+            [linkedKey]: { enabled: true, OffsetX: 15, TextureURL: 'https://example.com/combo.png' },
+            [api.actionKeys.composeActionKey(['Yoked+Kneel', 'Blink'])]: { enabled: true, OffsetX: 35 },
+        }
+    });
+    const combined = api.renderer.resolveCharacterParams(linked, player, { blink: false });
+    assert.equal(combined.OffsetX, 15);
+    assert.equal(combined.TextureURL, 'https://example.com/combo.png');
+    assert.equal(api.renderer.resolveCharacterParams(linked, player, { blink: true }).OffsetX, 35);
+
+    // 未启用的自定义组状态不生效；批量编辑预览会强制叠加（即使条目尚未启用）
+    api.shared.state.currentEditTexture = 0;
+    api.shared.state.actionSwitchMode = 'special';
+    api.shared.state.actionEditing = 'Expression:画稿子组:奇遇';
+    const custom = api.renderer.resolveCharacterParams(flat, player, { blink: false });
+    assert.equal(custom.OffsetX, 99);
+    assert.equal(custom.TextureURL, 'https://example.com/mouth.png');
+
+    // 编辑眨眼动作时，普通预览画布也直接显示眨眼参数
+    api.shared.state.actionEditing = 'Blink';
+    const blinkPreview = api.renderer.resolveCharacterParams(flat, player, { blink: false });
+    assert.equal(blinkPreview.OffsetX, 30);
+    assert.equal(blinkPreview.TextureURL, 'https://example.com/blink.png');
+});
+
+test('action key schema validates linked keys, preserves future types and drops invalid keys', () => {
+    const { api } = session();
+    const { composeActionKey, parseActionKey } = api.actionKeys;
+    const expression = 'Expression:Eyes:Shy';
+    const custom = 'Expression:画稿子组:奇遇';
+    const linked = composeActionKey(['Yoked+Kneel', expression, custom, 'Blink']);
+    assert.ok(linked.includes('\u001f'));
+    assert.deepEqual(Array.from(parseActionKey(linked).atoms, atom => atom.token), [
+        'Yoked+Kneel', expression, custom, 'Blink'
+    ]);
+    assert.equal(composeActionKey(['Yoked+Kneel', 'Expression:Eyes:Shy', 'Expression:Eyes:Closed']), null);
+    assert.equal(composeActionKey(['Yoked', 'Hogtied']), null);
+    assert.equal(parseActionKey('bad key'), null);
+    assert.equal(parseActionKey('Expression:a:b:c'), null);
+
+    const raw = {
+        ActionSettings: {
+            Blink: { enabled: true, OffsetX: 5, FutureStateField: 'keep' },
+            [expression]: { enabled: true, Rotation: 15 },
+            [custom]: { enabled: true, OffsetX: 7 },
+            'Effect:Blind': { enabled: true, OffsetX: 3 },
+            'bad key': { enabled: true, OffsetX: 1 },
+            'Expression:a:b:c': { enabled: true },
+        }
+    };
+    const strict = api.validation.sanitizeTexture(raw);
+    assert.equal(strict.ActionSettings.Blink.enabled, true);
+    assert.equal(strict.ActionSettings.Blink.FutureStateField, undefined);
+    assert.equal(strict.ActionSettings[expression].Rotation, 15);
+    assert.equal(strict.ActionSettings[custom].OffsetX, 7);
+    assert.equal(strict.ActionSettings['Effect:Blind'], undefined);
+    assert.equal(strict.ActionSettings['bad key'], undefined);
+    assert.equal(strict.ActionSettings['Expression:a:b:c'], undefined);
+
+    const preserved = api.validation.sanitizeTexturePreservingUnknown(raw);
+    assert.equal(preserved.ActionSettings.Blink.FutureStateField, 'keep');
+    assert.equal(preserved.ActionSettings['Effect:Blind'].OffsetX, 3);
+    assert.equal(preserved.ActionSettings['bad key'], undefined);
+    const emptyA = api.validation.sanitizeTexture({});
+    const emptyB = api.validation.sanitizeTexture({});
+    emptyA.ActionSettings.Blink = { enabled: true };
+    assert.equal(emptyB.ActionSettings.Blink, undefined);
+});
+
+test('action selection page batches poses, expressions and linked conditions into ActionSettings', () => {
+    const { api, context } = session({
+        AssetGroup: [
+            { Name: 'Eyebrows', AllowExpression: ['Raised'] },
+            { Name: 'Eyes', AllowExpression: ['Shy', 'Closed'] },
+            { Name: 'Eyes2', AllowExpression: ['Shy', 'Closed'] },
+            { Name: '左眼_Luzi', AllowExpression: ['Shy', 'Closed'] },
+            { Name: '右眼_Luzi', AllowExpression: ['Shy', 'Closed'] },
+            { Name: 'Mouth', AllowExpression: ['Happy'] },
+            { Name: 'Blush', AllowExpression: ['High'] },
+            { Name: 'Emoticon', AllowExpression: ['Afk'] },
+            { Name: 'Fluids', AllowExpression: ['DroolLow'] },
+            { Name: 'Pussy', AllowExpression: ['Hard'] },
+            { Name: 'CustomFace', AllowExpression: ['Sparkle'] },
+        ],
+        PoseRecord: {
+            BaseUpper: { Name: 'BaseUpper', Category: 'BodyUpper', AllowMenu: true },
+            Yoked: { Name: 'Yoked', Category: 'BodyUpper', AllowMenu: true },
+            BaseLower: { Name: 'BaseLower', Category: 'BodyLower', AllowMenu: true },
+            Kneel: { Name: 'Kneel', Category: 'BodyLower', AllowMenu: true },
+        }
+    });
+    context.MouseX = 0;
+    context.MouseY = 0;
+    context.MouseIn = (x, y, w, h) => context.MouseX >= x && context.MouseX < x + w
+        && context.MouseY >= y && context.MouseY < y + h;
+    const dropdowns = new Map();
+    context.document = {
+        getElementById: id => dropdowns.get(id) || null,
+        createElement: () => {
+            const el = {
+                style: {}, children: [], value: "",
+                set innerHTML(_) { this.children = []; },
+                appendChild(child) { this.children.push(child); },
+                remove() { dropdowns.delete(this.id); },
+                addEventListener() {}
+            };
+            return el;
+        },
+        body: { appendChild(el) { dropdowns.set(el.id, el); } }
+    };
+    const target = item([api.validation.sanitizeTexture(texture())]);
+    const shared = api.shared.state;
+    shared.currentEditTexture = 0;
+    shared.tempTextureData = JSON.parse(JSON.stringify(target.Property.Textures[0]));
+    const click = (x, y) => {
+        context.MouseX = x;
+        context.MouseY = y;
+        api.editor.handleTextureEditClick(target, 0, {});
+    };
+    const clickGrid = index => click(
+        api.constants.ACTION_PAGE_GRID_X + (index % api.constants.ACTION_PAGE_COLS) * (api.constants.ACTION_PAGE_BTN_W + api.constants.ACTION_PAGE_COL_GAP) + 5,
+        api.constants.ACTION_PAGE_GRID_Y + Math.floor(index / api.constants.ACTION_PAGE_COLS) * api.constants.ACTION_PAGE_ROW_STEP + 5
+    );
+    const clickExprCategory = index => click(
+        api.constants.ACTION_PAGE_EXPR_TAB_X + 5,
+        api.constants.ACTION_PAGE_EXPR_TAB_START_Y
+            + index * (api.constants.ACTION_PAGE_EXPR_TAB_H + api.constants.ACTION_PAGE_EXPR_TAB_GAP) + 5
+    );
+    const clickPose = (catKey, index) => {
+        let rowY = api.constants.POSE_PAGE_START_Y;
+        for (const [key, cat] of Object.entries(api.constants.POSE_CATEGORIES)) {
+            if (key === catKey) {
+                const col = index % api.constants.POSE_PAGE_COLS;
+                const row = Math.floor(index / api.constants.POSE_PAGE_COLS);
+                click(
+                    api.constants.POSE_PAGE_START_X
+                        + col * (api.constants.POSE_PAGE_BTN_W + api.constants.POSE_PAGE_BTN_GAP) + 5,
+                    rowY + row * api.constants.POSE_PAGE_ROW_STEP + 5
+                );
+                return;
+            }
+            rowY += Math.ceil(cat.poses.length / api.constants.POSE_PAGE_COLS)
+                * api.constants.POSE_PAGE_ROW_STEP + api.constants.POSE_PAGE_CATEGORY_GAP;
+        }
+        throw new Error(`unknown pose category ${catKey}`);
+    };
+
+    // 正常编辑底栏的「批量配置」打开动作选择页：默认保持原姿势分区页
+    click(api.constants.POSE_SWITCH_X + 5, api.constants.POSE_BUTTON_Y + 5);
+    assert.equal(shared.actionSwitchMode, 'select');
+    assert.equal(shared.actionPageView, 'pose');
+    assert.deepEqual(Array.from(api.editor.getActionPageData().categories, category => category.id), [
+        'eyes', 'eyebrows', 'mouth', 'blush', 'emoticon', 'expr:CustomFace'
+    ]);
+    const poseData = api.editor.getActionPageData();
+    assert.deepEqual(Array.from(poseData.items, item => item.atom), [
+        'BaseUpper', 'Yoked', 'OverTheHead', 'BackBoxTie', 'BackElbowTouch', 'BackCuffs',
+        'BaseLower', 'LegsClosed', 'Kneel', 'KneelingSpread', 'Spread',
+        'Hogtied', 'AllFours'
+    ]);
+    assert.equal(poseData.items.find(item => item.atom === 'Yoked').icon, 'Icons/Poses/Yoked.png');
+
+    // 原姿势页布局：选择上身 Yoked、下身 Kneel，再用切换按钮进入表情配置页选 Shy
+    clickPose('BodyUpper', 1); // Yoked
+    clickPose('BodyLower', 2); // Kneel
+    assert.deepEqual(Array.from(shared.actionSelectedList), ['Yoked', 'Kneel']);
+    click(api.constants.POSE_EXPR_SWITCH_X + 5, api.constants.POSE_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionPageView, 'expression');
+    assert.equal(shared.actionPageCategory, 'eyes');
+    assert.deepEqual(Array.from(api.editor.getActionPageData().items, item => item.atom), [
+        'Blink', 'Expression:Eyes:Shy', 'Expression:Eyes:Closed'
+    ]);
+    clickExprCategory(0); // 眼部表情（合并 BC/Luzi 眼睛 + 眨眼）
+    clickGrid(1); // Shy
+    assert.equal(shared.actionSelectedList.includes('Expression:Eyes:Shy'), true);
+
+    const browserSelection = api.editor.composeSelectedActionKeys(shared.actionSelectedList);
+    assert.equal(browserSelection.valid, true);
+    assert.deepEqual(Array.from(browserSelection.keys), [
+        api.actionKeys.composeActionKey(['Yoked+Kneel', 'Expression:Eyes:Shy'])
+    ]);
+
+    // 编辑选中 -> 批量编辑页，条目启用并可使用底部开关停用
+    click(api.constants.ACTION_PAGE_EDIT_X + 5, api.constants.ACTION_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionSwitchMode, 'special');
+    assert.equal(shared.actionComboList.length, 1);
+    assert.equal(shared.actionEditing, browserSelection.keys[0]);
+    assert.equal(shared.tempTextureData.ActionSettings[shared.actionEditing].enabled, true);
+    click(api.constants.POSE_COMBO_ENABLED_X + 5, api.constants.POSE_COMBO_SAVE_Y);
+    assert.equal(shared.tempTextureData.ActionSettings[shared.actionEditing].enabled, false);
+
+    // 保存并返回动作选择页，再返回正常编辑面板
+    click(api.constants.POSE_COMBO_SAVE_X + 5, api.constants.POSE_COMBO_SAVE_Y);
+    assert.equal(shared.actionSwitchMode, 'select');
+    assert.equal(shared.actionEditing, null);
+    click(api.constants.ACTION_PAGE_RETURN_X + 5, api.constants.ACTION_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionSwitchMode, false);
+    assert.equal(shared.actionSelectedList.length, 0);
+
+    // 组合规则：同组多值为备选，不同组/姿势/眨眼相乘联动；上身单独选择为不完整姿势
+    assert.deepEqual(Array.from(api.editor.composeSelectedActionKeys(['Expression:Eyes:Shy', 'Expression:Mouth:Happy']).keys), [
+        api.actionKeys.composeActionKey(['Expression:Eyes:Shy', 'Expression:Mouth:Happy'])
+    ]);
+    assert.deepEqual(Array.from(api.editor.composeSelectedActionKeys([
+        'Yoked', 'Kneel', 'Expression:Eyes:Shy', 'Expression:Eyes:Closed', 'Blink'
+    ]).keys), [
+        api.actionKeys.composeActionKey(['Yoked+Kneel', 'Expression:Eyes:Shy', 'Blink']),
+        api.actionKeys.composeActionKey(['Yoked+Kneel', 'Expression:Eyes:Closed', 'Blink']),
+    ]);
+    const invalidPose = api.editor.composeSelectedActionKeys(['Yoked', 'Expression:Eyes:Shy']);
+    assert.equal(invalidPose.valid, false);
+    assert.equal(invalidPose.poseInvalid, true);
+    assert.equal(api.editor.composeSelectedActionKeys(['Blink']).valid, true);
+
+    // 再次打开：默认姿势页，切到表情页可选眨眼，再切回姿势页确认退出
+    click(api.constants.POSE_SWITCH_X + 5, api.constants.POSE_BUTTON_Y + 5);
+    assert.equal(shared.actionPageView, 'pose');
+    click(api.constants.POSE_EXPR_SWITCH_X + 5, api.constants.POSE_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionPageView, 'expression');
+    clickGrid(0); // Blink
+    assert.equal(shared.actionSelectedList.includes('Blink'), true);
+    click(api.constants.ACTION_PAGE_VIEW_SWITCH_X + 5, api.constants.ACTION_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionPageView, 'pose');
+    click(api.constants.POSE_CONFIRM_BTN_X + 5, api.constants.POSE_PAGE_BOTTOM_Y + 5);
+    assert.equal(shared.actionSwitchMode, false);
+});
+
+test('BC and Luzi eye expression groups share one action group and match each other', () => {
+    const { api, player } = session();
+    const appearance = (group, value) => ({
+        Asset: { Group: { Name: group, AllowExpression: ['Shy'] } },
+        Property: { Expression: value }
+    });
+    const resolveOffset = (appearanceItem, key) => {
+        player.DrawPose = [];
+        player.Appearance = [appearanceItem];
+        const cfg = api.validation.sanitizeTexture({
+            TextureURL: 'https://example.com/base.png',
+            ActionSettings: { [key]: { enabled: true, OffsetX: 18 } }
+        });
+        return api.renderer.resolveCharacterParams(cfg, player, { blink: false }).OffsetX;
+    };
+
+    // 新 UI 统一生成 Expression:Eyes:<值>，Luzi 左右眼覆盖组与 BC Eyes2 都应命中
+    assert.equal(resolveOffset(appearance('左眼_Luzi', 'Shy'), 'Expression:Eyes:Shy'), 18);
+    assert.equal(resolveOffset(appearance('右眼_Luzi', 'Shy'), 'Expression:Eyes:Shy'), 18);
+    assert.equal(resolveOffset(appearance('Eyes2', 'Shy'), 'Expression:Eyes:Shy'), 18);
+    // 旧配置里分别绑定 Eyes2 / Luzi 组的条目也按同一眼部表情匹配
+    assert.equal(resolveOffset(appearance('Eyes', 'Shy'), 'Expression:Eyes2:Shy'), 18);
+    assert.equal(resolveOffset(appearance('Eyes', 'Shy'), 'Expression:左眼_Luzi:Shy'), 18);
+});
+
+test('expression action labels follow the selected language and carry BC game icon paths', () => {
+    const { api, context } = session();
+    context.AssetGroup = [
+        { Name: 'Eyes', AllowExpression: ['Closed'] },
+        { Name: 'CustomFace', AllowExpression: ['FutureSmile'] }
+    ];
+    const shared = api.shared.state;
+    shared.actionPageView = 'expression';
+    shared.actionPageCategory = 'eyes';
+    shared.actionSelectedList = [];
+    const expectedClosed = {
+        CN: '闭眼', TW: '閉眼', EN: 'Closed', DE: 'Geschlossen', FR: 'Fermés', RU: 'Закрыты', UA: 'Закриті'
+    };
+    for (const [language, label] of Object.entries(expectedClosed)) {
+        context.TranslationLanguage = language;
+        const data = api.editor.getActionPageData();
+        assert.equal(data.items[0].atom, 'Blink');
+        assert.equal(data.items[0].label, api.i18n.t('editPanel.state_blink'));
+        assert.equal(data.items[0].icon, 'Icons/WinkBoth.png');
+        assert.equal(data.items[1].atom, 'Expression:Eyes:Closed');
+        assert.equal(data.items[1].label, label);
+        assert.equal(data.items[1].icon, 'Icons/Expressions/Eyes/Closed.png');
+    }
+    context.TranslationLanguage = 'EN';
+    shared.actionPageCategory = 'expr:CustomFace';
+    const custom = api.editor.getActionPageData();
+    assert.equal(custom.items[0].atom, 'Expression:CustomFace:FutureSmile');
+    assert.equal(custom.items[0].label, 'Future Smile');
+    assert.equal(custom.items[0].icon, 'Icons/Expressions/CustomFace/FutureSmile.png');
+});
+
+test('expression buttons keep localized text visible when their game icon is unavailable', () => {
+    const fitted = [], icons = [], buttons = [];
+    let iconReady = false;
+    const { api, context } = session({
+        AssetGroup: [{ Name: 'Eyes', AllowExpression: ['Closed'] }],
+        DrawButton: (...args) => buttons.push(args),
+        DrawText() {},
+        DrawTextFit: (...args) => fitted.push(args),
+        DrawImageResize: (...args) => { icons.push(args); return iconReady; },
+        DrawHoverElements: []
+    });
+    context.TranslationLanguage = 'CN';
+    const shared = api.shared.state;
+    shared.actionPageView = 'expression';
+    shared.actionPageCategory = 'eyes';
+    shared.actionSelectedList = [];
+    shared.tempTextureData = { ActionSettings: {} };
+    api.editor.drawActionSwitchPage();
+    assert.ok(icons.some(args => args[0] === 'Icons/Expressions/Eyes/Closed.png'));
+    const textWithoutIcon = fitted.find(args => args[0] === '闭眼');
+    assert.ok(textWithoutIcon);
+    assert.equal(textWithoutIcon[3], api.constants.ACTION_PAGE_BTN_W - 4);
+
+    iconReady = true;
+    fitted.length = 0;
+    api.editor.drawActionSwitchPage();
+    const textWithIcon = fitted.find(args => args[0] === '闭眼');
+    assert.ok(textWithIcon);
+    assert.equal(textWithIcon[3], api.constants.ACTION_PAGE_BTN_W - 4 - (5 + 28 + 4));
+    assert.ok(textWithIcon[1] > textWithoutIcon[1]);
+});
+
+test('pose action buttons show game icons and keep localized text when an icon is missing', () => {
+    const fitted = [], icons = [];
+    let iconReady = false;
+    const { api, context } = session({
+        DrawButton() {},
+        DrawText() {},
+        DrawTextFit: (...args) => fitted.push(args),
+        DrawImageResize: (...args) => { icons.push(args); return iconReady; },
+        DrawHoverElements: []
+    });
+    context.TranslationLanguage = 'CN';
+    const shared = api.shared.state;
+    shared.actionPageView = 'pose';
+    shared.actionSelectedList = [];
+    shared.tempTextureData = { ActionSettings: {} };
+    api.editor.drawActionSwitchPage();
+    assert.ok(icons.some(args => args[0] === 'Icons/Poses/Yoked.png'));
+    const label = api.constants.POSE_LABELS.Yoked;
+    const yokedLabel = api.i18n.L(label.cn, label.en);
+    const textWithoutIcon = fitted.find(args => args[0] === yokedLabel);
+    assert.ok(textWithoutIcon);
+    assert.equal(textWithoutIcon[3], api.constants.POSE_PAGE_BTN_W - 4);
+
+    iconReady = true;
+    fitted.length = 0;
+    icons.length = 0;
+    api.editor.drawActionSwitchPage();
+    assert.ok(icons.some(args => args[0] === 'Icons/Poses/Yoked.png' && args[3] === 24 && args[4] === 24));
+    const textWithIcon = fitted.find(args => args[0] === yokedLabel);
+    assert.ok(textWithIcon);
+    assert.equal(textWithIcon[3], api.constants.POSE_PAGE_BTN_W - 4 - (5 + 24 + 4));
+    assert.ok(textWithIcon[1] > textWithoutIcon[1]);
 });

@@ -12,6 +12,7 @@ import { Logger } from "@lib/utils.js";
 import { sendItemEditBeacon } from "./itemEditBeacon.js";
 import { ASSET_NAME, DEFAULT_PROPS } from "./constants.js";
 import { TIETIE_ASSET_NAME, TIETIE_PROPERTY_KEY } from "./customTietie/constants.js";
+import { getLiveTextureItem } from "./textureFocus.js";
 
 // 配置快照：itemKey -> JSON 字符串（记录上次同步时的配置基线）
 const snapshotStore = new Map();
@@ -92,6 +93,10 @@ export function recordItemBaseline(item) {
  * ServerPlayerAppearanceSync: 持久化到 Player 账号数据，确保玩家重新登录时能恢复配置
  */
 export function syncItemToServer(item, owner = null, { beacon = true } = {}) {
+    // BC R135 外观同步会重建 Appearance 数组，DialogFocusItem / 调用方持有的旧实例
+    // 可能已脱节；同步前统一取当前实际佩戴（或制作预览中）的同一件道具。
+    const character = owner ?? (typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null);
+    item = getLiveTextureItem(item, character);
     // 制作页：预览道具由制作槽位保存。BC 只在退出扩展对话框时回写槽位，
     // 直接点「接受」或切页时槽位仍是旧配置 —— 每次编辑都主动回写，避免直接修改丢失。
     // 不在预览角色身上的道具（例如玩家自己的道具）仍走正常同步流程。

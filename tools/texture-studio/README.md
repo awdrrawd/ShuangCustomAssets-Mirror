@@ -1,6 +1,6 @@
 # SCA 贴图工坊
 
-Standalone browser workbench for the ShuangCustomAssets texture layers. It edits the source image, aligns it against BC's 500 × 1000 character canvas with SCA's exact render formula, and exports a v7 SCA JSON config.
+Standalone browser workbench for the ShuangCustomAssets texture layers. It edits the source image, aligns it against BC's 500 × 1000 character canvas with SCA's exact render formula, and exports a v8 SCA JSON config (preserving all mask fields—image/preset/custom shape and independent transform—on import/export).
 
 ## Run
 
@@ -23,7 +23,7 @@ Import those PNGs with “导入参考图” (multi-select). Filenames containin
 1. Import the source image (PNG, WebP, JPEG, GIF first frame, or another browser-decodable format) and optionally a 500 × 1000 in-game character-canvas screenshot as reference.
 2. Edit the source on the left: crop (with automatic offset compensation), eraser, restore-from-original brush, magic-wand cutout, automatic edge background removal, and liquify (push / bulge / pinch / horizontal or vertical stretch for sleeves).
 3. Align on the right: drag to move, corner/edge handles to scale, top handle to rotate; snapping to canvas edges, center and grid. Arrow keys nudge 1 px (Shift: 10 px), `[`/`]` rotate, `-`/`=` scale, `H`/`V` mirror, `G` grid, `F` fit.
-4. Set URL, alias, layer (`Layer1..Layer18`) and priority; add per-pose overrides in the 32-key pose matrix. The per-layer “背景移除” checkbox is preserved in exported JSON and is processed by the in-game plugin using its global tolerance/feather settings; animated images are not cut out.
+4. Set URL, alias, layer (`Layer1..Layer18`) and priority; add per-pose overrides in the 32-key pose matrix. Non-pose actions (expressions, blink, linked conditions) imported from an existing config are preserved in `ActionSettings` and exported unchanged; legacy `PoseSettings` / `StateSettings` inputs are normalized into `ActionSettings`. The per-layer “背景移除” checkbox is preserved in exported JSON and is processed by the in-game plugin using its global tolerance/feather settings; animated images are not cut out.
 5. Export the edited source as PNG/WebP, upload it to a CORS-enabled HTTPS image host, then generate/copy/download the SCA JSON.
 
 `Ctrl+Z` / `Ctrl+Shift+Z` undo and redo. Undo history is capped by both entry count and approximate canvas memory.

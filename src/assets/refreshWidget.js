@@ -16,9 +16,12 @@ import { Logger, resetCorsImage } from "@lib/utils.js";
 import { resetAnimatedImage } from "@lib/gifPlayer.js";
 import { ASSET_NAME, MAX_TEXTURE_COUNT } from "./constants.js";
 import {
-    resolvePoseParams,
+    resolveCharacterParams,
+    renderParamsEqual,
     resolveTextureImageUrl,
-    getTextureStatus,
+    resolveMaskPlan,
+    getMaskImage,
+    getTextureStatusFromParams,
     isTextureBlocked,
     getBlockedPlayers
 } from "./textureReadiness.js";
@@ -575,6 +578,13 @@ function buildEntryRow(entry) {
     const line = el("div", "sca-rw-line");
     line.appendChild(el("span", `sca-rw-state sca-rw-state-${entry.state}`, statusLabel(entry.state)));
     if (entry.count > 1) line.appendChild(el("span", "sca-rw-count", t("refreshWidget.usage", [entry.count])));
+    const maskFailures = (entry.usages || []).filter(usage => usage.state === "failed"
+        && ["failed", "too_large", "untrusted", "unavailable"].includes(usage.maskState));
+    if (maskFailures.length > 0) {
+        const maskBadge = el("span", "sca-rw-state sca-rw-state-failed", t("refreshWidget.mask_failed"));
+        maskBadge.title = maskFailures[0].maskRawUrl || maskFailures[0].maskUrl || "";
+        line.appendChild(maskBadge);
+    }
     const url = el("div", "sca-rw-url", entry.url.replace(/^https?:\/\//, ""));
     url.title = usageTooltip(entry);
     info.append(line, url);
@@ -627,20 +637,36 @@ function collectTextureUsages() {
             for (let layerIndex = 0; layerIndex < Math.min(textures.length, MAX_TEXTURE_COUNT); layerIndex++) {
                 const texture = textures[layerIndex];
                 if (!texture) continue;
-                const params = resolvePoseParams(texture, character.DrawPose);
-                if (!params.TextureURL) continue;
-                result.push({
-                    characterKey: String(memberNumber),
-                    character,
-                    characterName,
-                    memberNumber,
-                    itemIndex,
-                    layerIndex,
-                    texture,
-                    rawUrl: params.TextureURL,
-                    url: resolveTextureImageUrl(params.TextureURL),
-                    state: resolveEntryState(texture, character, params, blocked, loadingEnabled)
-                });
+                const normalParams = resolveCharacterParams(texture, character, { blink: false });
+                const blinkParams = resolveCharacterParams(texture, character, { blink: true });
+                const variants = [{ params: normalParams, suffix: "" }];
+                if (!renderParamsEqual(normalParams, blinkParams)) variants.push({ params: blinkParams, suffix: "Blink" });
+                for (const { params, suffix } of variants) {
+                    if (!params.TextureURL) continue;
+                    const state = resolveEntryState(texture, character, params, blocked, loadingEnabled);
+                    const maskPlan = resolveMaskPlan(params);
+                    const probeMask = maskPlan.configured
+                        && !["blocked", "hidden", "disabled", "untrusted", "skipped"].includes(state);
+                    const mask = probeMask ? getMaskImage(params, undefined, character) : null;
+                    result.push({
+                        characterKey: String(memberNumber),
+                        character,
+                        characterName,
+                        memberNumber,
+                        itemIndex,
+                        layerIndex,
+                        variant: suffix,
+                        texture,
+                        rawUrl: params.TextureURL,
+                        url: resolveTextureImageUrl(params.TextureURL),
+                        maskRawUrl: maskPlan.rawUrl,
+                        maskUrl: maskPlan.url,
+                        maskSourceUrl: mask?.sourceUrl || "",
+                        maskSourceUrls: Array.isArray(mask?.sourceUrls) ? [...mask.sourceUrls] : [],
+                        maskState: mask?.state ?? "none",
+                        state
+                    });
+                }
             }
         }
     }
@@ -654,7 +680,7 @@ function resolveEntryState(texture, character, params, blocked, loadingEnabled) 
     if (!isUrlAllowed(params.TextureURL)) return "untrusted";
     // 加载范围外：不查询/触发图片缓存，直接显示未加载，避免进入下载队列
     if (!isCharacterTextureLoadAllowed(character)) return "skipped";
-    return getTextureStatus(texture, character.DrawPose);
+    return getTextureStatusFromParams(params, character);
 }
 
 // === 刷新 ===
@@ -667,6 +693,11 @@ function retryTextures(list) {
         for (const usage of entry.usages || [entry]) {
             if (usage.rawUrl) urls.add(usage.rawUrl);
             if (usage.url) urls.add(usage.url);
+            if (usage.maskRawUrl) urls.add(usage.maskRawUrl);
+            if (usage.maskUrl) urls.add(usage.maskUrl);
+            if (Array.isArray(usage.maskSourceUrls)) {
+                for (const url of usage.maskSourceUrls) if (url) urls.add(url);
+            } else if (usage.maskSourceUrl) urls.add(usage.maskSourceUrl);
             if (usage.character) characters.add(usage.character);
         }
     }

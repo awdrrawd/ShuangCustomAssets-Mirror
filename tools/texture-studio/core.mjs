@@ -8,7 +8,7 @@
  */
 
 export const CONFIG_TYPE = "ShuangCustomAssets";
-export const CONFIG_VERSION = 7;
+export const CONFIG_VERSION = 8;
 export const MAX_TEXTURES = 18;
 export const MAX_URL_LENGTH = 1000;
 export const MAX_ALIAS_LENGTH = 200;
@@ -43,16 +43,132 @@ export const POSE_KEYS = Object.freeze([
     ...POSE_GROUPS.full
 ]);
 
+export const MAX_MASK_POINTS = 256;
+export const MAX_MASK_SHAPE_DIM = 8192;
+const MASK_BODY_PARTS = Object.freeze([
+    "head", "bodyUpper", "armsLeft", "handsLeft", "armsRight", "handsRight",
+    "bodyLower", "hips", "thigh", "thighLeft", "thighRight", "calf", "calfLeft", "calfRight",
+    "feet", "feetLeft", "feetRight"
+]);
+
+const MASK_SHAPES = Object.freeze(["", "custom", "bodyParts", "bodyUpper", "bodyLower", "thigh", "calf"]);
+const MASK_SOURCES = Object.freeze(["image", "custom", "body"]);
+const MASK_BODY_SHAPES = Object.freeze(["bodyUpper", "bodyLower", "thigh", "calf"]);
+
 const NUMBER_RANGES = Object.freeze({
     OffsetX: [-10000, 10000],
     OffsetY: [-10000, 10000],
     ScaleX: [0, 2000],
     ScaleY: [0, 2000],
     Rotation: [-360, 360],
-    Opacity: [0, 100]
+    Opacity: [0, 100],
+    MaskOffsetX: [-10000, 10000],
+    MaskOffsetY: [-10000, 10000],
+    MaskScaleX: [0, 2000],
+    MaskScaleY: [0, 2000],
+    MaskRotation: [-360, 360],
+    MaskShapeWidth: [0, 8192],
+    MaskShapeHeight: [0, 8192]
 });
 
-const BOOLEAN_FIELDS = Object.freeze(["Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground"]);
+const BOOLEAN_FIELDS = Object.freeze([
+    "Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground",
+    "MaskFollowTexture", "MaskScaleLocked", "MaskMirrorH", "MaskMirrorV"
+]);
+
+function normalizeMaskParts(raw) {
+    if (!Array.isArray(raw)) return [];
+    const selected = new Set();
+    for (const value of raw.slice(0, 64)) {
+        if (typeof value !== "string") continue;
+        const key = value.trim();
+        if (MASK_BODY_PARTS.includes(key)) selected.add(key);
+    }
+    return MASK_BODY_PARTS.filter(key => selected.has(key));
+}
+
+function normalizeMaskSources(raw) {
+    if (!Array.isArray(raw)) return [];
+    const selected = new Set();
+    for (const value of raw.slice(0, 16)) {
+        if (typeof value !== "string") continue;
+        const key = value.trim();
+        if (MASK_SOURCES.includes(key)) selected.add(key);
+    }
+    return MASK_SOURCES.filter(key => selected.has(key));
+}
+
+const MASK_SOURCE_TRANSFORM_NUMERIC = Object.freeze({
+    MaskOffsetX: [0, -10000, 10000],
+    MaskOffsetY: [0, -10000, 10000],
+    MaskScaleX: [100, 0, 2000],
+    MaskScaleY: [100, 0, 2000],
+    MaskRotation: [0, -360, 360]
+});
+const MASK_SOURCE_TRANSFORM_BOOLEAN = Object.freeze({
+    MaskScaleLocked: true, MaskMirrorH: false, MaskMirrorV: false
+});
+function normalizeMaskSourceTransform(raw) {
+    const result = {
+        MaskOffsetX: 0, MaskOffsetY: 0, MaskScaleX: 100, MaskScaleY: 100,
+        MaskScaleLocked: true, MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false
+    };
+    if (!isRecord(raw)) return result;
+    for (const [field, [fallback, min, max]] of Object.entries(MASK_SOURCE_TRANSFORM_NUMERIC)) {
+        const value = raw[field];
+        if (value === undefined || value === null || value === "") {
+            result[field] = fallback;
+            continue;
+        }
+        const number = Number(value);
+        result[field] = Number.isFinite(number) ? clamp(Math.trunc(number), min, max) : fallback;
+    }
+    for (const [field, fallback] of Object.entries(MASK_SOURCE_TRANSFORM_BOOLEAN)) {
+        result[field] = typeof raw[field] === "boolean" ? raw[field] : fallback;
+    }
+    return result;
+}
+function normalizeMaskSourceTransforms(raw) {
+    if (!isRecord(raw)) return {};
+    const result = {};
+    for (const source of MASK_SOURCES) {
+        if (!isRecord(raw[source])) continue;
+        result[source] = normalizeMaskSourceTransform(raw[source]);
+    }
+    return result;
+}
+
+function resolveMaskSources(raw) {
+    if (Array.isArray(raw?.MaskSources)) return normalizeMaskSources(raw.MaskSources);
+    const shape = typeof raw?.MaskShape === "string" ? raw.MaskShape.trim() : "";
+    if (shape === "custom") return ["custom"];
+    if (shape === "bodyParts" || MASK_BODY_SHAPES.includes(shape)) return ["body"];
+    return ["image"];
+}
+
+function legacyMaskShapeForSources(sources, parts) {
+    const normalized = normalizeMaskSources(sources);
+    const normalizedParts = normalizeMaskParts(parts);
+    if (normalized.includes("body")) {
+        return normalizedParts.length === 1 && MASK_BODY_SHAPES.includes(normalizedParts[0])
+            ? normalizedParts[0] : "bodyParts";
+    }
+    if (normalized.includes("custom")) return "custom";
+    return "";
+}
+
+function normalizeMaskPoints(raw) {
+    if (!Array.isArray(raw)) return [];
+    const points = [];
+    for (const point of raw.slice(0, MAX_MASK_POINTS)) {
+        if (!Array.isArray(point) || point.length < 2) continue;
+        const x = Number(point[0]);
+        const y = Number(point[1]);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        points.push([clamp(Math.round(x), 0, MAX_MASK_SHAPE_DIM), clamp(Math.round(y), 0, MAX_MASK_SHAPE_DIM)]);
+    }
+    return points;
+}
 
 const DEFAULT_RENDER = Object.freeze({
     TextureURL: "",
@@ -66,7 +182,25 @@ const DEFAULT_RENDER = Object.freeze({
     Opacity: 100,
     MirrorH: false,
     MirrorV: false,
-    RemoveBackground: false
+    RemoveBackground: false,
+    MaskURL: "",
+    MaskMode: "keep",
+    MaskSources: ["image"],
+    MaskSourceTransforms: {},
+    MaskShape: "",
+    MaskParts: [],
+    MaskPoints: [],
+    MaskShapeWidth: 0,
+    MaskShapeHeight: 0,
+    MaskFollowTexture: true,
+    MaskOffsetX: 0,
+    MaskOffsetY: 0,
+    MaskScaleX: 100,
+    MaskScaleY: 100,
+    MaskScaleLocked: true,
+    MaskRotation: 0,
+    MaskMirrorH: false,
+    MaskMirrorV: false
 });
 
 const HIDE_KEYS = Object.freeze([
@@ -252,6 +386,30 @@ export function normalizeRenderParams(raw, partial = false) {
     if (typeof raw.TextureURL === "string") {
         result.TextureURL = raw.TextureURL.trim().slice(0, MAX_URL_LENGTH);
     }
+    if (typeof raw.MaskURL === "string") {
+        result.MaskURL = raw.MaskURL.trim().slice(0, MAX_URL_LENGTH);
+    }
+    if (raw.MaskMode === "keep" || raw.MaskMode === "cut") result.MaskMode = raw.MaskMode;
+    else if (!partial) result.MaskMode = "keep";
+    if (raw.MaskSources !== undefined) result.MaskSources = normalizeMaskSources(raw.MaskSources);
+    else if (raw.MaskShape !== undefined) result.MaskSources = resolveMaskSources({ MaskShape: raw.MaskShape });
+    if (raw.MaskSourceTransforms !== undefined) {
+        result.MaskSourceTransforms = normalizeMaskSourceTransforms(raw.MaskSourceTransforms);
+    } else if (!partial) {
+        result.MaskSourceTransforms = {};
+    }
+    if (raw.MaskShape !== undefined) {
+        const shape = typeof raw.MaskShape === "string" ? raw.MaskShape.trim() : "";
+        result.MaskShape = MASK_SHAPES.includes(shape) ? shape : "";
+    }
+    else if (!partial) result.MaskShape = "";
+    if (raw.MaskParts !== undefined) result.MaskParts = normalizeMaskParts(raw.MaskParts);
+    else if (!partial) result.MaskParts = [];
+    if (!partial && raw.MaskShape === undefined && raw.MaskSources !== undefined) {
+        result.MaskShape = legacyMaskShapeForSources(result.MaskSources, result.MaskParts);
+    }
+    if (raw.MaskPoints !== undefined) result.MaskPoints = normalizeMaskPoints(raw.MaskPoints);
+    else if (!partial) result.MaskPoints = [];
     for (const [key, [min, max]] of Object.entries(NUMBER_RANGES)) {
         let source = raw[key];
         if ((key === "ScaleX" || key === "ScaleY") && (source === undefined || source === null || source === "")) {
@@ -261,8 +419,75 @@ export function normalizeRenderParams(raw, partial = false) {
         const number = Number(source);
         if (Number.isFinite(number)) result[key] = clamp(Math.trunc(number), min, max);
     }
+    // 动作级图层优先级（仅 ActionSettings 条目允许，全局仍走 overridePriority）
+    if (partial && raw.LayerPriority !== undefined && raw.LayerPriority !== null && raw.LayerPriority !== "") {
+        const number = Number(raw.LayerPriority);
+        if (Number.isFinite(number)) result.LayerPriority = clamp(Math.trunc(number), -99, 99);
+    }
     for (const key of BOOLEAN_FIELDS) {
         if (typeof raw[key] === "boolean") result[key] = raw[key];
+    }
+    return result;
+}
+
+const ACTION_ATOM_SEPARATOR = "\u001f";
+const MAX_ACTION_ATOMS = 16;
+const MAX_ACTION_KEY_LENGTH = 512;
+const MAX_ACTION_SETTINGS = 400;
+const BLINK_ACTION_KEY = "Blink";
+const POSE_KEY_PATTERN = /^[A-Za-z]+(?:\+[A-Za-z]+)*$/;
+const EXPRESSION_KEY_PATTERN = /^Expression:[^:\u0000-\u001f]{1,64}:[^:\u0000-\u001f]{1,64}$/;
+
+function isKnownActionKey(key) {
+    if (typeof key !== "string" || key.length === 0 || key.length > MAX_ACTION_KEY_LENGTH) return false;
+    const tokens = key.split(ACTION_ATOM_SEPARATOR);
+    if (tokens.length === 0 || tokens.length > MAX_ACTION_ATOMS) return false;
+    const seen = new Set();
+    const expressionGroups = new Set();
+    let poseCount = 0;
+    let blinkCount = 0;
+    for (const token of tokens) {
+        if (!token || seen.has(token)) return false;
+        seen.add(token);
+        if (token === BLINK_ACTION_KEY) {
+            blinkCount++;
+        } else if (EXPRESSION_KEY_PATTERN.test(token)) {
+            const rest = token.slice("Expression:".length);
+            const sep = rest.indexOf(":");
+            const group = rest.slice(0, sep);
+            if (!group || !rest.slice(sep + 1) || expressionGroups.has(group)) return false;
+            expressionGroups.add(group);
+        } else if (POSE_KEY_PATTERN.test(token)) {
+            poseCount++;
+        } else {
+            return false;
+        }
+    }
+    return poseCount <= 1 && blinkCount <= 1;
+}
+
+function collectKnownActionEntries(raw) {
+    const result = {};
+    const add = (key, entry) => {
+        if (!isRecord(entry) || Object.keys(result).length >= MAX_ACTION_SETTINGS) return;
+        result[key] = { ...normalizeRenderParams(entry, true), enabled: entry.enabled === true };
+    };
+    if (isRecord(raw.PoseSettings)) {
+        for (const [key, pose] of Object.entries(raw.PoseSettings).slice(0, MAX_ACTION_SETTINGS)) {
+            if (POSE_KEY_PATTERN.test(key)) add(key, pose);
+        }
+    }
+    if (isRecord(raw.StateSettings)) {
+        for (const [key, state] of Object.entries(raw.StateSettings).slice(0, MAX_ACTION_SETTINGS)) {
+            if (key === BLINK_ACTION_KEY || (typeof key === "string" && key.length <= 200 && EXPRESSION_KEY_PATTERN.test(key))) {
+                add(key, state);
+            }
+        }
+    }
+    if (isRecord(raw.ActionSettings)) {
+        for (const [key, state] of Object.entries(raw.ActionSettings).slice(0, MAX_ACTION_SETTINGS)) {
+            if (isKnownActionKey(key)) add(key, state);
+        }
     }
     return result;
 }
@@ -275,20 +500,11 @@ export function normalizeTexture(raw) {
     for (const key of ["TextureURLSource", "CurrentConfigurator"]) {
         result[key] = Number.isSafeInteger(raw[key]) && raw[key] > 0 ? raw[key] : 0;
     }
-    result.PoseSettings = {};
-    if (isRecord(raw.PoseSettings)) {
-        for (const [key, pose] of Object.entries(raw.PoseSettings).slice(0, 100)) {
-            if (!/^[A-Za-z]+(?:\+[A-Za-z]+)*$/.test(key) || !isRecord(pose)) continue;
-            result.PoseSettings[key] = {
-                ...normalizeRenderParams(pose, true),
-                enabled: pose.enabled === true
-            };
-        }
-    }
+    result.ActionSettings = collectKnownActionEntries(raw);
     return result;
 }
 
-/** Build a valid v7 export, optionally replacing one layer in an imported config. */
+/** Build a valid v8 export, optionally replacing one layer in an imported config. */
 export function buildConfig(input = {}) {
     const texture = normalizeTexture(input.texture);
     const layerIndex = clamp(toIntOr(input.layerIndex, 0), 0, MAX_TEXTURES - 1);

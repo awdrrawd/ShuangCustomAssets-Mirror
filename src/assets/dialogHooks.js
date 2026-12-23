@@ -1,4 +1,5 @@
 import { setupTransformCapture } from "./freeTransform.js";
+import { setupMaskOverlayHooks } from "./maskOverlay.js";
 /**
  * 自定义贴图道具 - 对话框交互 hook
  * 任务5：编辑图层（及其它子页面）时点击退出，应返回贴图管理列表而非整个跳出
@@ -17,6 +18,8 @@ import { ASSET_NAME, ALL_ITEM_GROUPS } from "./constants.js";
 import { shouldExemptTextureBlock } from "./textureBlock.mjs";
 import { state } from "./state.js";
 import { returnToListFromSubview } from "./listView.js";
+import { exitActionSwitchMode } from "./editPanel.js";
+import { leaveMaskEditPage } from "./maskPanel.js";
 import { AssetManager } from "@sugarch/bc-asset-manager";
 
 // 内部命名空间：给 patchFunction 注入的全局作用域代码提供桥接入口
@@ -33,6 +36,7 @@ const TEXTURE_GROUPS = new Set(ALL_ITEM_GROUPS);
  */
 export function setupDialogHooks(HookManager) {
     setupTransformCapture(HookManager);
+    setupMaskOverlayHooks(HookManager);
     // 任务6：DialogFocusItem 为「自定义贴图」时，跳过角色身上的互动区域格线绘制
     // DrawAssetGroupZone 由 DrawCharacter 在 C.FocusGroup 存在时调用，用于画各部位可点击格子
     if (typeof DrawAssetGroupZone === "function") {
@@ -62,9 +66,14 @@ export function setupDialogHooks(HookManager) {
             const item = DialogFocusItem;
             const inSubview = state.currentEditTexture >= 0 || state.currentView !== "list";
             if (item?.Asset?.Name === ASSET_NAME && inSubview) {
-                // 姿势切换模式：退出姿势切换页面，返回编辑面板（不退出整个对话框）
-                if (state.poseSwitchMode) {
-                    state.poseSwitchMode = false;
+                // 蒙版子页（含身体部位选择页）：右上角退出只返回图层编辑面板，与底部返回按钮一致
+                if (state.maskEditing) {
+                    leaveMaskEditPage();
+                    return;
+                }
+                // 动作选择 / 批量编辑页面：退出并返回普通编辑面板（不退出整个对话框）
+                if (state.actionSwitchMode) {
+                    exitActionSwitchMode();
                     return;
                 }
                 returnToListFromSubview();
