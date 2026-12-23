@@ -3853,8 +3853,6 @@ test('playScript bridge skips unavailable, stale and unchanged reports and repor
     const after = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
 
     assert.equal(api.playScriptBridge.reportRestraintModeChange(live, before, after).why, 'unavailable');
-    assert.deepEqual(JSON.parse(JSON.stringify(api.playScriptBridge.getPlayScriptBridgeStatus())),
-        { available: false, lastEvent: null });
     context.PlayScript = {
         ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
     };
@@ -3872,14 +3870,12 @@ test('playScript bridge skips unavailable, stale and unchanged reports and repor
     });
 });
 
-test('playScript bridge reports stable contract fields and records the last ItemEvent result', () => {
+test('playScript bridge reports stable contract fields and handles ItemEvent exceptions', () => {
     let shouldThrow = false;
     let nextResult = { ok: false, fired: 0, why: 'nomarker' };
-    const fitted = [];
     const { api, player } = session({
         DrawButton() {},
         DrawText() {},
-        DrawTextFit: (...args) => fitted.push(args),
         PlayScript: {
             ItemEvent: () => {
                 if (shouldThrow) throw new Error('boom');
@@ -3906,39 +3902,16 @@ test('playScript bridge reports stable contract fields and records the last Item
     const after = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
 
     const first = api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' });
-    assert.equal(first.why, 'nomarker');
-    let status = api.playScriptBridge.getPlayScriptBridgeStatus();
-    assert.equal(status.available, true);
-    assert.equal(typeof status.lastEvent.at, 'number');
-    assert.equal(status.lastEvent.op, 'enabled');
-    assert.equal(status.lastEvent.name, 'Bound');
-    assert.equal(status.lastEvent.ok, false);
-    assert.equal(status.lastEvent.fired, 0);
-    assert.equal(status.lastEvent.pkgId, '');
-    assert.equal(status.lastEvent.why, 'nomarker');
+    assert.deepEqual(JSON.parse(JSON.stringify(first)), { ok: false, fired: 0, why: 'nomarker' });
 
     nextResult = { ok: true, fired: 1, pkgId: 'pkg-abcdef123' };
     const second = api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' });
-    assert.equal(second.ok, true);
-    status = api.playScriptBridge.getPlayScriptBridgeStatus();
-    assert.equal(status.lastEvent.ok, true);
-    assert.equal(status.lastEvent.fired, 1);
-    assert.equal(status.lastEvent.pkgId, 'pkg-abcdef123');
-    assert.equal(status.lastEvent.why, '');
-    api.restraintPanel.drawRestraintList(live);
-    const diagnostic = fitted.find(args => String(args[0]).includes('[诊断]'));
-    assert.ok(diagnostic);
-    assert.match(diagnostic[0], /PS:enabled ok fired=1 pkg=pkg-abcd/);
+    assert.deepEqual(JSON.parse(JSON.stringify(second)), { ok: true, fired: 1, pkgId: 'pkg-abcdef123' });
 
     shouldThrow = true;
     assert.deepEqual(JSON.parse(JSON.stringify(
         api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' }))),
         { ok: false, why: 'error' });
-    status = api.playScriptBridge.getPlayScriptBridgeStatus();
-    assert.equal(status.lastEvent.ok, false);
-    assert.equal(status.lastEvent.fired, 0);
-    assert.equal(status.lastEvent.pkgId, '');
-    assert.equal(status.lastEvent.why, 'error');
 });
 
 test('playScript bridge reports remote wearer changes once through ChatRoomSyncItem', () => {

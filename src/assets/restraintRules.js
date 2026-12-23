@@ -490,42 +490,6 @@ export function ensureRestraintOnCharacter(C) {
     const activeStates = againstActiveStates(C);
     const changedFacial = syncRestraintFacialExpressions(C, facialStateFromActive(activeStates));
     if (changedFacial.length > 0) scheduleExpressionSync(C, changedFacial);
-    rememberRestraintDebug(C, activeStates);
-}
-
-const debugState = {
-    hookTicks: 0,
-    loadTicks: 0,
-    canvasTicks: 0,
-    activityTicks: 0,
-    eyeAsset: "",
-    effect: [],
-    blind: null,
-    eyes: null,
-    eyes2: null,
-    mouth: null,
-    pose: "",
-    lastError: "",
-};
-if (typeof globalThis !== "undefined") {
-    globalThis.__scaRestraintDebug = debugState;
-}
-
-function rememberRestraintDebug(C, activeStates) {
-    debugState.hookTicks++;
-    try {
-        const eyes = findAppearanceItem(C, "Eyes");
-        const eyes2 = findAppearanceItem(C, "Eyes2");
-        const mouth = findAppearanceItem(C, "Mouth");
-        debugState.effect = Array.isArray(C.Effect) ? [...C.Effect] : null;
-        debugState.blind = typeof C.GetBlindLevel === "function" ? C.GetBlindLevel() : null;
-        debugState.eyes = eyes?.Property?.Expression ?? null;
-        debugState.eyes2 = eyes2?.Property?.Expression ?? null;
-        debugState.mouth = mouth?.Property?.Expression ?? null;
-        debugState.pose = C.ActivePose ? [...C.ActivePose].join("+") : "";
-        debugState.activeCount = activeStates.length;
-        debugState.eyeAsset = eyes?.Asset?.Name ?? "";
-    } catch { /* 诊断信息失败不影响逻辑 */ }
 }
 
 let pendingExpressionSync = null;
@@ -686,7 +650,6 @@ export function setupRestraintHooks(HookManager) {
         return result;
     });
     safeWrap("CharacterLoadEffect", 0, (args, next) => {
-        debugState.loadTicks++;
         try { installPlayerBlindHook(); } catch { /* ignore */ }
         try { ensureRestraintOnCharacter(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制效果应用失败", error); }
         return next(args);
@@ -706,31 +669,18 @@ export function setupRestraintHooks(HookManager) {
         }
     });
     safeWrap("PoseRefresh", 0, (args, next) => {
-        let result;
-        try {
-            result = next(args);
-        } catch (error) {
-            debugState.lastError = String(error?.message || error).slice(0, 120);
-            throw error;
-        }
+        const result = next(args);
         try { applyRestraintPoseAfterRefresh(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制姿势应用失败", error); }
         return result;
     });
     // 画布重建前再同步一次眼口表情，避免画布和效果列表不同步
     safeWrap("CharacterLoadCanvas", 0, (args, next) => {
-        debugState.canvasTicks++;
         try { installPlayerBlindHook(); } catch { /* ignore */ }
         try { ensureRestraintOnCharacter(args[0]); } catch (error) { console.warn("[ShuangAssets] 动作限制画布同步失败", error); }
-        try {
-            return next(args);
-        } catch (error) {
-            debugState.lastError = String(error?.message || error).slice(0, 120);
-            throw error;
-        }
+        return next(args);
     });
     // 兴奋度表情会定期把眼睛重置为 null，覆盖捆法的闭眼；执行后恢复捆法指定的表情
     safeWrap("ActivityExpression", 0, (args, next) => {
-        debugState.activityTicks++;
         const C = args[0];
         const result = next(args);
         try {

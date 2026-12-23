@@ -34,7 +34,6 @@ import {
     withDisplayNames,
 } from "./restraintNaming.js";
 import {
-    getPlayScriptBridgeStatus,
     getRestraintModeSnapshot,
     reportRestraintModeChange,
 } from "./playScriptBridge.js";
@@ -339,57 +338,6 @@ function applyOptionClick(draft, row, values, field) {
     return false;
 }
 
-function playScriptDiagnosticText() {
-    try {
-        const status = getPlayScriptBridgeStatus();
-        const last = status.lastEvent;
-        if (!status.available && !last) return "PS:未安装";
-        if (!last) return "PS:就绪(未触发)";
-        const outcome = last.ok
-            ? `ok fired=${last.fired}`
-            : `fail fired=${last.fired}${last.why ? ` why=${last.why}` : ""}`;
-        const pkg = last.pkgId ? ` pkg=${last.pkgId.slice(0, 8)}` : "";
-        return `PS:${last.op || "?"} ${outcome}${pkg}`;
-    } catch {
-        return "PS:?";
-    }
-}
-
-function restraintDiagnosticText() {
-    try {
-        const C = typeof Player !== "undefined" ? Player : null;
-        if (!C) return "";
-        const debug = globalThis.__scaRestraintDebug || {};
-        const getExpression = group => {
-            const entry = typeof InventoryGet === "function" ? InventoryGet(C, group) : null;
-            return entry?.Property?.Expression ?? "无";
-        };
-        const drawEntry = Array.isArray(C.DrawAppearance)
-            ? C.DrawAppearance.find(entry => entry?.Asset?.Group?.Name === "Eyes")
-            : null;
-        const drawEye = drawEntry?.Property?.Expression ?? "无";
-        const eyeEntry = typeof InventoryGet === "function" ? InventoryGet(C, "Eyes") : null;
-        const eyeAsset = eyeEntry?.Asset?.Name ?? debug.eyeAsset ?? "?";
-        const blind = typeof C.GetBlindLevel === "function" ? C.GetBlindLevel() : "?";
-        const cachedBlind = C._BlindLevel == null ? "空" : C._BlindLevel;
-        let externalMods = "无";
-        try {
-            const info = globalThis.bcModSdk && typeof globalThis.bcModSdk.getPatchingInfo === "function"
-                ? globalThis.bcModSdk.getPatchingInfo().get("Player.GetBlindLevel") : null;
-            const mods = info && Array.isArray(info.hookedByMods)
-                ? info.hookedByMods.filter(name => name && name !== "ShuangCustomAssets") : [];
-            if (mods.length > 0) externalMods = mods.join(",");
-        } catch { /* 诊断失败忽略 */ }
-        const effects = Array.isArray(C.Effect) && C.Effect.length > 0 ? C.Effect.join(",") : "-";
-        const pose = Array.isArray(C.ActivePose) ? C.ActivePose.join("+") : "";
-        const screen = typeof CurrentScreen !== "undefined" ? CurrentScreen : "?";
-        const errorText = debug.lastError ? ` 错:${debug.lastError}` : "";
-        return `[诊断] 屏:${screen} 外部:${externalMods} 效果:${effects} 失明:${blind}/缓${cachedBlind} 眼:${getExpression("Eyes")}/${getExpression("Eyes2")}(${eyeAsset}) 画眼:${drawEye} 口:${getExpression("Mouth")} 姿:${pose}${errorText} ${playScriptDiagnosticText()}`;
-    } catch {
-        return "";
-    }
-}
-
 /**
  * 绘制捆法列表页
  */
@@ -446,11 +394,6 @@ export function drawRestraintList(item) {
         t("restraint.back"), "White", null, t("restraint.back_hint"), false);
     DrawButton(TOP_ACCEPT.x, TOP_ACCEPT.y, TOP_ACCEPT.w, TOP_ACCEPT.h,
         "", "White", "Icons/Accept.png", t("restraint.back_hint"));
-
-    const diagnostic = restraintDiagnosticText();
-    if (diagnostic) {
-        DrawTextFit(diagnostic, 1500, 900, 1700, "#80D8FF");
-    }
 }
 
 /**
