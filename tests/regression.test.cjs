@@ -4536,6 +4536,33 @@ test('refresh widget groups entries by texture url and keeps the most severe sta
     assert.equal(widget.groupEntriesByTexture([]).length, 0);
 });
 
+test('refresh widget offers trust for untrusted texture and mask domains only', () => {
+    const { api } = session();
+    const widget = api.refreshWidget;
+    const untrusted = widget.groupEntriesByTexture([
+        { url: 'https://cdn.example.com/a.png', rawUrl: 'https://cdn.example.com/a.png', state: 'untrusted', maskState: 'none' },
+        { url: 'https://cdn.example.com/a.png', rawUrl: 'https://cdn.example.com/a.png', state: 'untrusted', maskState: 'none' },
+    ]);
+    assert.deepEqual([...widget.getTrustableDomains(untrusted[0])], ['cdn.example.com']);
+
+    // http 永远不允许，即使点了也不该写入白名单
+    assert.deepEqual([...widget.getTrustableDomains({ state: 'untrusted', usages: [{ state: 'untrusted', rawUrl: 'http://cdn.example.com/a.png' }] })], []);
+    // 已加载/屏蔽等非未信任状态不提供信任按钮
+    assert.deepEqual([...widget.getTrustableDomains({ state: 'ready', usages: [{ state: 'ready', rawUrl: 'https://ok.example.com/a.png' }] })], []);
+    // 贴图已加载但蒙版域名未信任时也要能信任蒙版域名
+    assert.deepEqual([...widget.getTrustableDomains({
+        state: 'failed',
+        usages: [{ state: 'ready', rawUrl: 'https://ok.example.com/a.png', maskState: 'untrusted', maskRawUrl: 'https://mask.example.com/m.png', maskSourceUrls: ['https://mask.example.com/m.png'] }],
+    })], ['mask.example.com']);
+
+    const trusted = widget.trustEntryDomains(untrusted[0]);
+    assert.deepEqual([...trusted], ['cdn.example.com']);
+    assert.ok(api.settings.getSettings().allowedDomains.includes('cdn.example.com'));
+    // 重复点击不会重复写入，也不报错
+    assert.deepEqual([...widget.trustEntryDomains(untrusted[0])], []);
+    assert.equal(api.settings.getSettings().allowedDomains.filter(d => d === 'cdn.example.com').length, 1);
+});
+
 test('unified actions resolve live expressions, poses, blink and linked conditions', () => {
     const { api, player } = session();
     const appearanceItem = (group, expression, allow) => ({

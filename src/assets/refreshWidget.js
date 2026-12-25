@@ -31,6 +31,8 @@ import {
     getRefreshWidgetEnabled,
     getSettings,
     saveSettings,
+    extractDomain,
+    addDomainToWhitelist,
     REFRESH_WIDGET_EVENT,
     getPlayerLoadMode,
     setPlayerLoadMode,
@@ -96,6 +98,41 @@ export function isRetryableState(state) {
     return state === "ready" || state === "loading" || state === "failed";
 }
 
+const TRUSTABLE_DOMAIN_RE = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
+
+/**
+ * 列出这一行中可以一键信任的域名：只接受 https，且域名要能通过白名单校验。
+ * 贴图本身未信任、或蒙版未信任（贴图可能已加载但也算异常）都要能处理。
+ */
+export function getTrustableDomains(entry) {
+    const domains = [];
+    const add = url => {
+        if (typeof url !== "string" || !url.startsWith("https://")) return;
+        const domain = (extractDomain(url) || "").toLowerCase();
+        if (!domain || !TRUSTABLE_DOMAIN_RE.test(domain) || domains.includes(domain)) return;
+        domains.push(domain);
+    };
+    for (const usage of entry?.usages || [entry]) {
+        if (!usage) continue;
+        if (usage.state === "untrusted") add(usage.rawUrl);
+        if (usage.maskState === "untrusted") {
+            add(usage.maskRawUrl);
+            if (Array.isArray(usage.maskSourceUrls)) for (const url of usage.maskSourceUrls) add(url);
+            else add(usage.maskSourceUrl);
+        }
+    }
+    return domains;
+}
+
+/** 把这些域名写入白名单，返回本次新增成功的域名列表 */
+export function trustEntryDomains(entry) {
+    const added = [];
+    for (const domain of getTrustableDomains(entry)) {
+        if (addDomainToWhitelist(domain)) added.push(domain);
+    }
+    return added;
+}
+
 /** 同一网址在多处使用时，按最需要处理的状态展示 */
 const GROUP_STATE_PRIORITY = ["failed", "loading", "ready", "untrusted", "disabled", "hidden", "blocked", "skipped"];
 
@@ -139,6 +176,8 @@ let scopeSelect = null;
 let layout = null;
 let panelOpen = false;
 let entries = [];
+/** 等待二次确认信任的条目 key（面板每 1.2 秒重绘，确认状态要跨重绘保留） */
+let pendingTrustKey = null;
 let drag = null;
 let collapseTimer = null;
 let hideTimer = null;
@@ -261,7 +300,17 @@ function injectStyle() {
 #${ROOT_ID} .sca-rw-summary { padding:5px 12px; font-size:11px; color:#9aa1ab; border-bottom:1px solid rgba(255,255,255,.07); }
 #${ROOT_ID} .sca-rw-list { overflow-y:auto; overscroll-behavior:contain; padding:4px 0; }
 #${ROOT_ID} .sca-rw-empty { padding:18px 12px; text-align:center; font-size:12px; color:#9aa1ab; }
-#${ROOT_ID} .sca-rw-row { display:grid; grid-template-columns:minmax(0,1fr) 30px; gap:8px; align-items:center; padding:4px 10px 4px 12px; }
+#${ROOT_ID} .sca-rw-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; padding:4px 10px 4px 12px; }
+#${ROOT_ID} .sca-rw-actions { display:flex; align-items:center; gap:4px; }
+#${ROOT_ID} .sca-rw-trust {
+    height:24px; padding:0 7px; border-radius:5px; border:1px solid rgba(255,167,56,.55);
+    background:rgba(255,167,56,.18); color:#ffc98a; font-size:11px; white-space:nowrap; cursor:pointer;
+}
+#${ROOT_ID} .sca-rw-trust:hover { background:rgba(255,167,56,.32); color:#fff; }
+#${ROOT_ID} .sca-rw-trust-confirm { border-color:rgba(76,175,80,.6); background:rgba(76,175,80,.22); color:#9fe0a8; }
+#${ROOT_ID} .sca-rw-trust-confirm:hover { background:rgba(76,175,80,.36); color:#e6ffe9; }
+#${ROOT_ID} .sca-rw-trust-cancel { border-color:rgba(255,255,255,.22); background:rgba(255,255,255,.08); color:#d9dde3; }
+#${ROOT_ID} .sca-rw-trust-cancel:hover { background:rgba(255,255,255,.2); color:#fff; }
 #${ROOT_ID} .sca-rw-row:hover { background:rgba(255,255,255,.06); }
 #${ROOT_ID} .sca-rw-info { min-width:0; }
 #${ROOT_ID} .sca-rw-line { display:flex; align-items:center; gap:6px; }
@@ -498,6 +547,7 @@ function openPanel() {
 function closePanel() {
     if (!panelOpen) return;
     panelOpen = false;
+    pendingTrustKey = null;
     if (panel) panel.hidden = true;
     fab?.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", onDocumentPointerDown, true);
@@ -547,6 +597,9 @@ function onDocumentKeyDown(event) {
 function refreshPanelContents() {
     if (scopeSelect) scopeSelect.value = getPlayerLoadMode();
     entries = collectRoomTextures();
+    if (pendingTrustKey && !entries.some(entry => entry.key === pendingTrustKey && getTrustableDomains(entry).length)) {
+        pendingTrustKey = null;
+    }
     const counts = summarizeEntries(entries);
     if (summaryEl) summaryEl.textContent = t("refreshWidget.summary", [counts.total, counts.loading, counts.failed]);
     if (retryAllBtn) retryAllBtn.disabled = counts.loading + counts.failed === 0;
@@ -589,14 +642,44 @@ function buildEntryRow(entry) {
     url.title = usageTooltip(entry);
     info.append(line, url);
 
-    const button = el("button", "sca-rw-refresh");
-    button.type = "button";
-    button.innerHTML = REFRESH_SVG;
-    button.title = t("refreshWidget.retry_one");
-    button.setAttribute("aria-label", t("refreshWidget.retry_one"));
-    button.disabled = !isRetryableState(entry.state);
-    button.addEventListener("click", () => retryTextures([entry]));
-    row.append(info, button);
+    const actions = el("div", "sca-rw-actions");
+    const domains = getTrustableDomains(entry);
+    if (domains.length && pendingTrustKey === entry.key) {
+        const confirmBtn = el("button", "sca-rw-trust sca-rw-trust-confirm", t("refreshWidget.trust_confirm"));
+        confirmBtn.type = "button";
+        confirmBtn.title = domains.join("\n");
+        confirmBtn.addEventListener("click", () => confirmTrust(entry));
+        const cancelBtn = el("button", "sca-rw-trust sca-rw-trust-cancel", "×");
+        cancelBtn.type = "button";
+        cancelBtn.title = t("listView.cancel");
+        cancelBtn.setAttribute("aria-label", t("listView.cancel"));
+        cancelBtn.addEventListener("click", () => {
+            pendingTrustKey = null;
+            renderList();
+        });
+        actions.append(confirmBtn, cancelBtn);
+    } else {
+        if (domains.length) {
+            const trustBtn = el("button", "sca-rw-trust", t("editPanel.trust"));
+            trustBtn.type = "button";
+            trustBtn.title = t("refreshWidget.trust_hint");
+            trustBtn.setAttribute("aria-label", t("refreshWidget.trust_hint"));
+            trustBtn.addEventListener("click", () => {
+                pendingTrustKey = entry.key;
+                renderList();
+            });
+            actions.appendChild(trustBtn);
+        }
+        const button = el("button", "sca-rw-refresh");
+        button.type = "button";
+        button.innerHTML = REFRESH_SVG;
+        button.title = t("refreshWidget.retry_one");
+        button.setAttribute("aria-label", t("refreshWidget.retry_one"));
+        button.disabled = !isRetryableState(entry.state);
+        button.addEventListener("click", () => retryTextures([entry]));
+        actions.appendChild(button);
+    }
+    row.append(info, actions);
     return row;
 }
 
@@ -684,6 +767,19 @@ function resolveEntryState(texture, character, params, blocked, loadingEnabled) 
 }
 
 // === 刷新 ===
+
+function confirmTrust(entry) {
+    pendingTrustKey = null;
+    const added = trustEntryDomains(entry);
+    if (!added.length) {
+        renderList();
+        return;
+    }
+    Logger.info(`已信任域名: ${added.join(", ")}`);
+    // 同一域名可能被多行共用：一起重绘，免得用户还要逐行点重试
+    const affected = entries.filter(item => getTrustableDomains(item).some(domain => added.includes(domain)));
+    retryTextures(affected.length ? affected : [entry]);
+}
 
 function retryTextures(list) {
     if (!list?.length) return;
