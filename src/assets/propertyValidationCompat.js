@@ -22,9 +22,15 @@ import { Logger } from "@lib/utils.js";
  * 的自定义字段放回输出。已注册字段（Hide / LockedBy / Effect 等）仍走 BC 校验，
  * 避免绕过原生安全逻辑；调用方显式 omit 的字段也不还原。
  */
+/**
+ * PlayScript 会在道具上短暂写入 Property.PlayScript 标记（旧版/嵌入剧本包）。
+ * PlayScript 自己注册了 PropertyData.PlayScript，但不会补制作页白名单；
+ * 本插件道具经过校验/制作保存时保留它，避免标记被静默洗掉。
+ */
+const PLAYSCRIPT_PRESERVED_FIELDS = Object.freeze(["PlayScript"]);
 const CUSTOM_PROPERTIES_BY_ASSET = new Map([
-    [ASSET_NAME, Object.freeze(Object.keys(DEFAULT_PROPS))],
-    [TIETIE_ASSET_NAME, Object.freeze([TIETIE_PROPERTY_KEY])],
+    [ASSET_NAME, Object.freeze([...Object.keys(DEFAULT_PROPS), ...PLAYSCRIPT_PRESERVED_FIELDS])],
+    [TIETIE_ASSET_NAME, Object.freeze([TIETIE_PROPERTY_KEY, ...PLAYSCRIPT_PRESERVED_FIELDS])],
 ]);
 
 /**

@@ -419,6 +419,7 @@ test('crafting bundle whitelist keeps plugin properties and respects omit', () =
     assert.equal(own.properties.has('SetPose'), true);
     assert.equal(own.properties.has('AllowActivePose'), true);
     assert.equal(own.properties.has('Effect'), true);
+    assert.equal(own.properties.has('PlayScript'), true, '保留 PlayScript 道具标记');
 
     const other = hook([{ Asset: { Name: 'OtherAsset' } }, {}], () => ({ properties: new Set(), extendedOptions: [] }));
     assert.equal(other.properties.has('Textures'), false, '其他道具不受影响');
@@ -3914,6 +3915,90 @@ test('playScript bridge reports stable contract fields and handles ItemEvent exc
         { ok: false, why: 'error' });
 });
 
+test('playScript bridge emits level events for effective blind/gag changes', () => {
+    const calls = [];
+    const { api, player } = session({
+        PlayScript: {
+            ItemEvent: (item, kind, data) => {
+                calls.push({ item, kind, data: JSON.parse(JSON.stringify(data)) });
+                return kind === 'mode' ? { ok: true, fired: 1 } : { ok: true, fired: 2 };
+            },
+        },
+    });
+    player.Nickname = 'B';
+    const live = {
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
+        Property: {
+            Textures: [],
+            RestraintStates: [
+                { id: 'r1', name: 'Light', allowPose: [], blindLevel: 1, eyeExpression: 'Closed', gagLevel: 0, mouthExpression: '' },
+                { id: 'r2', name: 'Heavy', allowPose: [], blindLevel: 3, eyeExpression: 'Closed', gagLevel: 2, mouthExpression: 'Open' },
+            ],
+            ActiveRestraintState: '',
+            SetPose: [], AllowActivePose: [], Effect: [],
+        },
+    };
+    player.Appearance = [live];
+
+    const snap = () => api.playScriptBridge.getRestraintModeSnapshot(live.Property);
+    const plain = value => JSON.parse(JSON.stringify(value));
+    const before = snap();
+    live.Property.ActiveRestraintState = 'r1';
+    const r1 = snap();
+    assert.deepEqual(plain(api.playScriptBridge.diffRestraintLevels(before, r1)), [{ field: 'blind', from: 0, to: 1 }]);
+    assert.deepEqual(plain(api.playScriptBridge.diffRestraintLevels(r1, r1)), []);
+    const result = api.playScriptBridge.reportRestraintModeChange(live, before, r1, { operatorName: 'B' });
+    assert.deepEqual(plain(result), { ok: true, fired: 1 }, '返回值仍是 mode 事件的同步结果');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].kind, 'mode');
+    assert.equal(calls[1].kind, 'level');
+    assert.equal(calls[1].item, live);
+    assert.deepEqual(calls[1].data, {
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r1',
+        name: 'Light', index: 1, operator: 'B', op: 'level',
+        blind: 1, gag: 0, eyes: 'closed', mouth: '', id: 'r1',
+        field: 'blind', value: 1, from: 0, to: 1,
+    });
+
+    calls.length = 0;
+    live.Property.ActiveRestraintState = 'r2';
+    const r2 = snap();
+    api.playScriptBridge.reportRestraintModeChange(live, r1, r2, { operatorName: 'B' });
+    assert.deepEqual(calls.map(call => call.kind), ['mode', 'level', 'level']);
+    assert.deepEqual(plain(calls[1].data), {
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r2',
+        name: 'Heavy', index: 2, operator: 'B', op: 'level',
+        blind: 3, gag: 2, eyes: 'closed', mouth: 'open', id: 'r2',
+        field: 'blind', value: 3, from: 1, to: 3,
+    });
+    assert.deepEqual(plain(calls[2].data), {
+        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r2',
+        name: 'Heavy', index: 2, operator: 'B', op: 'level',
+        blind: 3, gag: 2, eyes: 'closed', mouth: 'open', id: 'r2',
+        field: 'gag', value: 2, from: 0, to: 2,
+    });
+    assert.equal('previous' in calls[1].data, false);
+
+    // 仅改名等不涉及档位的变化只发 mode
+    calls.length = 0;
+    live.Property.RestraintStates[1].name = 'Heavy renamed';
+    const r2renamed = snap();
+    api.playScriptBridge.reportRestraintModeChange(live, r2, r2renamed, { operatorName: 'B' });
+    assert.deepEqual(calls.map(call => call.kind), ['mode']);
+
+    // 停用后档位回到 0
+    calls.length = 0;
+    live.Property.ActiveRestraintState = '';
+    api.playScriptBridge.reportRestraintModeChange(live, r2renamed, snap(), { operatorName: 'B' });
+    assert.deepEqual(calls.map(call => call.kind), ['mode', 'level', 'level']);
+    assert.equal(calls[1].data.field, 'blind');
+    assert.equal(calls[1].data.from, 3);
+    assert.equal(calls[1].data.to, 0);
+    assert.equal(calls[2].data.field, 'gag');
+    assert.equal(calls[2].data.from, 2);
+    assert.equal(calls[2].data.to, 0);
+});
+
 test('playScript bridge reports remote wearer changes once through ChatRoomSyncItem', () => {
     const events = [];
     const hooks = {};
@@ -4201,10 +4286,11 @@ test('R134 property validation keeps SCA custom fields but leaves registered fie
 
     const textures = [{ TextureURL: 'https://example.com/image.png', ScaleX: 100, ScaleY: 100 }];
     const restraintStates = [{ id: 's1', name: 'Hands', allowPose: ['BackBoxTie'], blindLevel: 2, gagLevel: 1 }];
+    const playScriptMarker = { pkg: 'pkg-abcdef', v: 1, h: 'hash' };
     const input = {
         Textures: textures, HideOverrides: { Clothes: true }, Hide: ['Clothes'], LockedBy: 'MetalPadlock',
         RestraintStates: restraintStates, ActiveRestraintState: 's1', SetPose: [], AllowActivePose: ['BackBoxTie'],
-        Effect: ['BlindNormal', 'GagLight'],
+        Effect: ['BlindNormal', 'GagLight'], PlayScript: playScriptMarker,
     };
     const nextOutput = { value: { Hide: ['Clothes'], LockedBy: 'MetalPadlock' }, status: 'ok', errorDescriptions: {} };
     const result = hook([input, { Name: api.constants.ASSET_NAME }, undefined], () => nextOutput);
@@ -4217,6 +4303,7 @@ test('R134 property validation keeps SCA custom fields but leaves registered fie
     assert.deepEqual(result.value.SetPose, []);
     assert.deepEqual(result.value.AllowActivePose, ['BackBoxTie']);
     assert.deepEqual(result.value.Effect, ['BlindNormal', 'GagLight']);
+    assert.equal(result.value.PlayScript, playScriptMarker, 'PlayScript 标记在未注册时也会保留');
 
     const other = hook([input, { Name: 'OtherMod' }, undefined], () => ({ value: {} }));
     assert.deepEqual(other.value, {}, 'other assets keep BC validation output');

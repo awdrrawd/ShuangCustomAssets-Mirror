@@ -94,6 +94,26 @@ export function diffRestraintModeSnapshots(before, after) {
     return { op: "updated", previous: before, current: after };
 }
 
+const LEVEL_FIELDS = Object.freeze([
+    { field: "blind", key: "blindLevel" },
+    { field: "gag", key: "gagLevel" },
+]);
+
+/**
+ * 有效失明/口部混淆等级发生变化的字段，用于 PlayScript 的 level 事件。
+ * 停用或没有方案时快照等级为 0，因此启停也会产生 0↔N 的档位变化。
+ */
+export function diffRestraintLevels(before, after) {
+    if (!before || !after) return [];
+    const changes = [];
+    for (const { field, key } of LEVEL_FIELDS) {
+        const from = Number(before[key]) || 0;
+        const to = Number(after[key]) || 0;
+        if (from !== to) changes.push({ field, from, to });
+    }
+    return changes;
+}
+
 function livePlayerItem(item) {
     const P = currentPlayer();
     if (!P || !item || item.Asset?.Name !== ASSET_NAME) return null;
@@ -157,12 +177,31 @@ export function reportRestraintModeChange(item, beforeSnapshot, afterSnapshot, o
     if (hasActive && current.id) data.id = current.id;
     if (previous?.signature && previous.name) data.previous = previous.name;
 
+    let result;
     try {
-        return ps.ItemEvent(liveItem, PLAYSCRIPT_EVENT_KIND, data);
+        result = ps.ItemEvent(liveItem, PLAYSCRIPT_EVENT_KIND, data);
     } catch (error) {
         console.warn("[ShuangAssets] PlayScript.ItemEvent 调用失败", error);
         return { ok: false, why: "error" };
     }
+    // 剧本也能单独监听「档位变化（level）」；模式事件照旧返回给调用方
+    for (const change of diffRestraintLevels(beforeSnapshot, afterSnapshot)) {
+        const levelData = {
+            ...data,
+            op: "level",
+            field: change.field,
+            value: change.to,
+            from: change.from,
+            to: change.to,
+        };
+        delete levelData.previous;
+        try {
+            ps.ItemEvent(liveItem, "level", levelData);
+        } catch (error) {
+            console.warn("[ShuangAssets] PlayScript.ItemEvent(level) 调用失败", error);
+        }
+    }
+    return result;
 }
 
 function resolveSyncedWearer(data) {
