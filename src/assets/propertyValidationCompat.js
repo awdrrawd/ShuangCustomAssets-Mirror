@@ -3,6 +3,7 @@ import { TIETIE_ASSET_NAME, TIETIE_PROPERTY_KEY } from "./customTietie/constants
 import { sanitizeTexturePreservingUnknown } from "./textureValidation.js";
 import { sanitizeHideOverrides } from "./hideArray.js";
 import { sanitizeRestraintStates, sanitizeRestraintPoseNames } from "./restraintRules.js";
+import { sanitizeIconLayer } from "./customIcon.js";
 import { Logger } from "@lib/utils.js";
 
 /**
@@ -134,6 +135,19 @@ function validateHideOverrides(prop) {
     return { status: "ok", value: sanitizeHideOverrides(prop) };
 }
 
+/** IconLayer 字段校验：整数 [-1, MAX_TEXTURE_COUNT - 1]，-1 表示默认图标 */
+function validateIconLayer(prop) {
+    if (prop == null) return { status: "ok", value: -1 };
+    if (typeof prop !== "number" || !Number.isInteger(prop) || prop < -1 || prop >= MAX_TEXTURE_COUNT) {
+        return {
+            status: "error",
+            value: -1,
+            errorDescription: [`Invalid 'IconLayer': expected an integer in [-1, ${MAX_TEXTURE_COUNT - 1}]`],
+        };
+    }
+    return { status: "ok", value: sanitizeIconLayer(prop) };
+}
+
 /** SCTGroup（《自定义贴贴》组快照，序列化字符串）：类型校验沿用 BC 内建的 validateString */
 function validateSctGroup(prop, itemData, defaults) {
     return this.validateString(prop, defaults);
@@ -254,6 +268,7 @@ export function registerScaPropertyData() {
     };
 
     register("Textures", ASSET_NAME, validateTextures);
+    register("IconLayer", ASSET_NAME, validateIconLayer);
     for (const name of BOOLEAN_PROPERTY_NAMES) {
         register(name, ASSET_NAME, validateBooleanProp);
     }

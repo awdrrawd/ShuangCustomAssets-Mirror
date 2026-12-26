@@ -5,11 +5,12 @@ import { getCorsImage } from "../lib/utils.js";
 import { getAnimatedImage } from "../lib/gifPlayer.js";
 import { resolveCharacterParams, isTextureBlocked } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, getAnimatedImageEnabled, getImageLoadingEnabled } from "./settings.js";
+import { sanitizeIconLayer } from "./customIcon.js";
 
 export function slotActions(texture, deleting) {
     if (deleting) return texture ? ["delete"] : [];
     if (!texture) return ["add"];
-    return ["visible", "edit", texture.TextureURL && !isDomainInWhitelist(texture.TextureURL) ? "trust" : "preview"];
+    return ["visible", "edit", texture.TextureURL && !isDomainInWhitelist(texture.TextureURL) ? "trust" : "preview", "icon"];
 }
 
 /** The list and renderer share caches; hovering never bypasses trust or player blocking. */
@@ -27,7 +28,7 @@ export function textureStatus(texture, character) {
     return { state: image.failed ? "failed" : image.loaded ? "ready" : "loading", url, image: image.img };
 }
 
-const ROW = { x: 1200, y: 450, width: 400, height: 40, spacing: 60, gap: 10, actionsX: 1620 };
+const ROW = { x: 1200, y: 450, width: 360, height: 40, spacing: 60, gap: 10, actionsX: 1570 };
 
 /** Drawing and hit testing consume the same ordered rectangles. */
 export function slotLayout(item) {
@@ -38,7 +39,7 @@ export function slotLayout(item) {
         const y = ROW.y + row * ROW.spacing;
         let x = ROW.actionsX;
         const actions = slotActions(texture, state.deleteMode).map(action => {
-            const width = action === "preview" ? ROW.height : 100;
+            const width = action === "preview" ? ROW.height : action === "icon" ? 76 : 90;
             const rect = { action, x, y, width, height: ROW.height };
             x += width + ROW.gap;
             return rect;
@@ -79,7 +80,7 @@ function drawPreview(status) {
     MainCanvas.restore();
 }
 
-function drawAction(rect, texture, status, locked) {
+function drawAction(rect, texture, status, locked, isIcon) {
     const { action, x, y, width, height } = rect;
     if (action === "preview") {
         const ready = status.state === "ready" && status.image;
@@ -89,12 +90,22 @@ function drawAction(rect, texture, status, locked) {
         if (ready && MouseIn(x, y, width, height)) DrawHoverElements.push(() => drawPreview(status));
         return;
     }
+    if (action === "icon") {
+        DrawButton(x, y, width, height,
+            isIcon ? t("listView.icon_active") : t("listView.icon"),
+            isIcon ? "#FF9800" : "White",
+            null,
+            isIcon ? t("listView.unset_icon_hint") : t("listView.set_icon_hint"),
+            locked);
+        return;
+    }
     const color = action === "delete" ? "#f7aaaa"
         : action === "visible" ? (texture.Visible === false ? "#666666" : "#4CAF50") : "White";
     DrawButton(x, y, width, height, actionLabel(action, texture), color, null, null, locked);
 }
 
 export function drawTextureSlots(item, locked = false) {
+    const iconLayer = sanitizeIconLayer(item.Property?.IconLayer);
     for (const row of slotLayout(item)) {
         const { index, texture, y } = row;
         const status = textureStatus(texture, CharacterGetCurrent());
@@ -105,7 +116,7 @@ export function drawTextureSlots(item, locked = false) {
             ? t("textureListDom.click_to_edit_alias") : t("textureListDom.add_hint");
         DrawButton(ROW.x, y, ROW.width, ROW.height, "", "White", null, hint, locked || state.deleteMode);
         DrawTextFit(shortSlotLabel(label), ROW.x + ROW.width / 2, y + ROW.height / 2, ROW.width - 12, "Black");
-        for (const rect of row.actions) drawAction(rect, texture, status, locked);
+        for (const rect of row.actions) drawAction(rect, texture, status, locked, index === iconLayer);
     }
 }
 

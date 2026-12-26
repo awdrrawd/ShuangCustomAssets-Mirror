@@ -35,6 +35,7 @@ import {
     drawRestraintEditor, handleRestraintEditorClick
 } from "./restraintPanel.js";
 import { normalizeRestraintProperty, resolveRestraintItem, applyRestraintActivePose, applyRestraintFacialEffects } from "./restraintRules.js";
+import { sanitizeIconLayer } from "./customIcon.js";
 import { renderTexture } from "./render.js";
 import { getLiveTextureItem } from "./textureFocus.js";
 
@@ -111,6 +112,7 @@ const extended = {
     AllowEffect: [...RESTRAINT_EFFECT_NAMES],
     BaselineProperty: {
         Textures: [],          // 贴图数组
+        IconLayer: -1,         // 自定义道具图标图层索引（-1 = 默认图标）
         HideEmoticon: false,   // 隐藏表情图标
         HideCosplay: false,    // 隐藏 cosplay 部位
         HideFacial: false,     // 隐藏五官
@@ -140,6 +142,7 @@ const extended = {
 
             if (!item.Property) item.Property = { ...DEFAULT_PROPS };
             if (!item.Property.Textures) item.Property.Textures = [];
+            item.Property.IconLayer = sanitizeIconLayer(item.Property.IconLayer);
             // 兼容旧数据：v5 及以前用单一 HideBody 开关，v6 拆为 头部/上半身/下半身 三个
             // 旧 HideBody=true 时，三个新分类全部置 true（等价于原来的「隐藏整个身体」），然后删除旧字段
             if (item.Property.HideBody === true) {

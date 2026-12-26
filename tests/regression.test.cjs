@@ -25,7 +25,8 @@ before(async () => {
         readiness: 'assets/textureReadiness', actionKeys: 'assets/actionKeys',
         restraintRules: 'assets/restraintRules',
         restraintPanel: 'assets/restraintPanel',
-        playScriptBridge: 'assets/playScriptBridge'
+        playScriptBridge: 'assets/playScriptBridge',
+        customIcon: 'assets/customIcon'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -2018,11 +2019,12 @@ test('Canvas slot rectangles keep actions contiguous and hit testing follows pag
     api.shared.state.currentListPage = 1;
     let rows = api.slots.slotLayout(target);
     assert.equal(rows[0].index, 6);
-    assert.deepEqual(Array.from(rows[0].actions, a => a.action), ['visible', 'edit', 'trust']);
+    assert.deepEqual(Array.from(rows[0].actions, a => a.action), ['visible', 'edit', 'trust', 'icon']);
     player.ExtensionSettings.ShuangCustomAssets.allowedDomains = ['example.com'];
     rows = api.slots.slotLayout(target);
-    assert.deepEqual(Array.from(rows[0].actions, a => a.action), ['visible', 'edit', 'preview']);
+    assert.deepEqual(Array.from(rows[0].actions, a => a.action), ['visible', 'edit', 'preview', 'icon']);
     assert.equal(rows[0].actions[2].width, rows[0].actions[2].height);
+    assert.equal(rows[0].actions[3].width, 76);
     for (let i = 1; i < rows[0].actions.length; i++) {
         assert.equal(rows[0].actions[i].x, rows[0].actions[i - 1].x + rows[0].actions[i - 1].width + 10);
     }
@@ -2030,12 +2032,14 @@ test('Canvas slot rectangles keep actions contiguous and hit testing follows pag
     const click = rect => { point = [rect.x + 1, rect.y + 1]; api.slots.clickTextureSlots(target, (...args) => calls.push(args)); };
     click(rows[0].actions[2]);
     assert.equal(calls.length, 0);
+    click(rows[0].actions[3]);
+    assert.deepEqual(calls.pop(), ['icon', 6]);
     click(rows[0].actions[0]);
     assert.deepEqual(calls.pop(), ['visible', 6]);
     api.shared.state.deleteMode = true;
     rows = api.slots.slotLayout(target);
     assert.equal(rows[0].actions.length, 1);
-    assert.equal(rows[0].actions[0].x, 1620);
+    assert.equal(rows[0].actions[0].x, 1570);
     click(rows[0].actions[0]);
     assert.deepEqual(calls.pop(), ['delete', 6]);
     target.Property.Textures[6] = null;
@@ -2071,9 +2075,9 @@ test('Canvas preview uses a warning on failure, hovers only on its icon, and tru
     assert.deepEqual(draws[0].slice(1), [1250, 25, 500, 400]);
     const longURL = 'https://example.com/' + 'x'.repeat(100);
     const shortened = api.slots.shortSlotLabel(longURL);
-    assert.ok(shortened.startsWith('https://example.com/'));
+    assert.ok(longURL.startsWith(shortened.slice(0, -3)));
     assert.ok(shortened.endsWith('...'));
-    assert.ok(shortened.length * 15 <= 376);
+    assert.ok(shortened.length * 15 <= 336);
     assert.equal(api.slots.shortSlotLabel('short'), 'short');
     failure = true;
     target.Property.Textures[0].TextureURL = 'https://example.com/broken.png';
@@ -5035,4 +5039,274 @@ test('pose action buttons show game icons and keep localized text when an icon i
     assert.ok(textWithIcon);
     assert.equal(textWithIcon[3], api.constants.POSE_PAGE_BTN_W - 4 - (5 + 24 + 4));
     assert.ok(textWithIcon[1] > textWithoutIcon[1]);
+});
+
+test('customIcon resolves layer URLs across worn, crafted, and ActionSettings sources with security gates', () => {
+    const { api, player } = session();
+    const s = api.settings.getSettings();
+    s.allowedDomains = ['example.com'];
+    s.urlLoadMode = 'whitelist';
+    s.imagesEnabled = true;
+    s.pluginEnabled = true;
+    s.blockedPlayers = [];
+    s.playerLoadScope = 'all';
+
+    // sanitizeIconLayer
+    assert.equal(api.customIcon.sanitizeIconLayer(-1), -1);
+    assert.equal(api.customIcon.sanitizeIconLayer(0), 0);
+    assert.equal(api.customIcon.sanitizeIconLayer(api.constants.MAX_TEXTURE_COUNT - 1), api.constants.MAX_TEXTURE_COUNT - 1);
+    assert.equal(api.customIcon.sanitizeIconLayer(api.constants.MAX_TEXTURE_COUNT), -1);
+    assert.equal(api.customIcon.sanitizeIconLayer(1.5), -1);
+    assert.equal(api.customIcon.sanitizeIconLayer('0'), -1);
+
+    // Worn item with hidden layer (Visible: false) is allowed as thumbnail
+    const worn = item([{ TextureURL: 'https://example.com/thumb.png', Visible: false }]);
+    worn.Property.IconLayer = 0;
+    assert.equal(api.customIcon.resolveCustomIconUrl(worn, player), 'https://example.com/thumb.png');
+
+    // Non-SCA item ignored
+    assert.equal(api.customIcon.resolveCustomIconUrl({ Asset: { Name: 'Other' }, Property: worn.Property }, player), null);
+
+    // Unworn crafted item in DialogInventory: Property is empty, config lives in Craft.ItemProperty
+    const craftedDialogItem = {
+        Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } },
+        Property: {},
+        Craft: { MemberNumber: 42, ItemProperty: { IconLayer: 0, Textures: [{ TextureURL: 'https://example.com/crafted.png' }] } },
+    };
+    assert.equal(api.customIcon.resolveCustomIconUrl(craftedDialogItem, player), 'https://example.com/crafted.png');
+
+    // Raw CraftingItem in CraftingSlots
+    const rawCraft = {
+        Item: api.constants.ASSET_NAME,
+        MemberNumber: 42,
+        ItemProperty: { IconLayer: 0, Textures: [{ TextureURL: 'https://example.com/slot.png' }] },
+    };
+    assert.equal(api.customIcon.resolveCustomIconUrl(rawCraft, player), 'https://example.com/slot.png');
+
+    // ActionSettings fallback when global TextureURL is empty (prefer enabled entry)
+    const actionItem = item([{
+        TextureURL: '',
+        ActionSettings: {
+            Yoked: { enabled: false, TextureURL: 'https://example.com/disabled.png' },
+            Kneel: { enabled: true, TextureURL: 'https://example.com/enabled.png' },
+        },
+    }]);
+    actionItem.Property.IconLayer = 0;
+    assert.equal(api.customIcon.resolveCustomIconUrl(actionItem, player), 'https://example.com/enabled.png');
+
+    // Domain whitelist gate
+    const untrusted = item([{ TextureURL: 'https://evil.invalid/a.png' }]);
+    untrusted.Property.IconLayer = 0;
+    assert.equal(api.customIcon.resolveCustomIconUrl(untrusted, player), null);
+
+    // Player block gate (crafter or character)
+    s.blockedPlayers = [42];
+    assert.equal(api.customIcon.resolveCustomIconUrl(craftedDialogItem, player), null);
+    s.blockedPlayers = [];
+
+    // playerLoadScope gate
+    const stranger = { MemberNumber: 999, IsPlayer: () => false };
+    s.playerLoadScope = 'self';
+    assert.equal(api.customIcon.resolveCustomIconUrl(worn, stranger), null);
+    assert.equal(api.customIcon.resolveCustomIconUrl(worn, player), 'https://example.com/thumb.png');
+    s.playerLoadScope = 'all';
+
+    // imageLoading disabled gate
+    s.imagesEnabled = false;
+    assert.equal(api.customIcon.resolveCustomIconUrl(worn, player), null);
+});
+
+test('customIcon DOM proxy modes, onerror fallback, and hooks cover all BC icon entry points', () => {
+    const hooks = {};
+    const hookManager = { hookFunction: (name, priority, fn) => { hooks[name] = fn; } };
+    const makeImg = (src = './default.png') => ({
+        src,
+        dataset: {},
+        style: {},
+        onerror: null,
+        getAttribute: name => name === 'src' ? src : null,
+    });
+    const makeButton = (src = './default.png') => {
+        const img = makeImg(src);
+        return { img, querySelector: sel => sel === '.button-image' ? img : null, matches: () => false };
+    };
+    const drawCalls = [];
+    const defaultDraws = [];
+    class FakeImage {
+        naturalWidth = 200;
+        naturalHeight = 100;
+        handlers = {};
+        addEventListener(name, cb) { this.handlers[name] = cb; }
+        set src(v) { this.handlers.load?.(); }
+    }
+    const { api, context, player } = session({
+        Image: FakeImage,
+        ElementButton: {
+            CreateForAsset: () => makeButton(),
+            ReloadAssetIcons: () => true,
+            CreateForActivity: () => makeButton(),
+        },
+        CraftingSlots: { _createButtonAllSections: () => ({ sections: [], modeArgs: [] }) },
+        CraftingModeSet: () => {},
+        DrawItemPreview: () => {},
+        DrawImageResize: (...args) => { defaultDraws.push(args); return true; },
+        MainCanvas: { drawImage: (...args) => drawCalls.push(args) },
+    });
+    const s = api.settings.getSettings();
+    s.allowedDomains = ['example.com'];
+    s.corsProxyTemplate = 'https://proxy.example/?url={url}';
+    s.proxyMode = 'fallback';
+
+    // fallback mode: direct URL first, proxy on first error, default on second error
+    const img = makeImg('./orig.png');
+    assert.equal(api.customIcon.applyDomIconToImage(img, 'https://example.com/i.png', './fallback-logo.png'), true);
+    assert.equal(img.src, 'https://example.com/i.png');
+    assert.equal(img.style.objectFit, 'contain');
+    img.onerror();
+    assert.equal(img.src, 'https://proxy.example/?url=' + encodeURIComponent('https://example.com/i.png'));
+    img.onerror();
+    assert.equal(img.src, './fallback-logo.png');
+    assert.equal(img.style.objectFit, '');
+
+    // always mode: proxy immediately
+    s.proxyMode = 'always';
+    const alwaysUrls = api.customIcon.resolveDomIconUrls('https://example.com/i.png');
+    assert.equal(alwaysUrls.primary, 'https://proxy.example/?url=' + encodeURIComponent('https://example.com/i.png'));
+    assert.equal(alwaysUrls.fallback, null);
+    s.corsProxyTemplate = '';
+
+    // clearing custom icon restores original default
+    api.customIcon.applyDomIconToImage(img, 'https://example.com/i.png', './fallback-logo.png');
+    assert.equal(api.customIcon.applyDomIconToImage(img, null, './fallback-logo.png'), false);
+    assert.equal(img.src, './fallback-logo.png');
+    assert.equal(img.dataset.scaCustomIcon, undefined);
+
+    // Install hooks
+    api.customIcon.setupCustomIconHooks(hookManager);
+    const texItem = item([{ TextureURL: 'https://example.com/icon.png' }]);
+    texItem.Property.IconLayer = 0;
+
+    // 1. ElementButton.CreateForAsset
+    const assetBtn = hooks['ElementButton.CreateForAsset']([null, texItem, player], () => makeButton('./bc.png'));
+    assert.equal(assetBtn.img.src, 'https://example.com/icon.png');
+
+    // 2. ElementButton.ReloadAssetIcons
+    const reloadBtn = makeButton('./bc.png');
+    hooks['ElementButton.ReloadAssetIcons']([reloadBtn, texItem, player], () => true);
+    assert.equal(reloadBtn.img.src, 'https://example.com/icon.png');
+
+    // 3. ElementButton.CreateForActivity
+    const actBtn = hooks['ElementButton.CreateForActivity']([null, { Item: texItem }, player], () => makeButton('./bc.png'));
+    assert.equal(actBtn.img.src, 'https://example.com/icon.png');
+
+    // 4. CraftingSlots._createButtonAllSections
+    const slotBtn = makeButton('./bc.png');
+    const rawCraft = { Item: api.constants.ASSET_NAME, ItemProperty: texItem.Property };
+    hooks['CraftingSlots._createButtonAllSections']([], () => ({ sections: [], modeArgs: [{ craft: rawCraft, button: slotBtn }] }));
+    assert.equal(slotBtn.img.src, 'https://example.com/icon.png');
+
+    // 5. DialogMenuMapping.crafted._ReloadIcon
+    const craftedBtnImg = makeImg('./bc.png');
+    context.document = { getElementById: id => id === 'ci-image' ? craftedBtnImg : null };
+    context.DialogMenuMapping = { crafted: { _ReloadIcon() {} } };
+    context.InventoryGet = () => texItem;
+    const dialogHooks = {};
+    api.dialogHooks.setupDialogHooks({ hookFunction: (name, priority, fn) => { dialogHooks[name] = fn; } });
+    dialogHooks['DialogMenuMapping.crafted._ReloadIcon']([null, { id: 'ci' }, { C: player, focusGroup: { Name: 'ItemTorso' } }], () => {});
+    assert.equal(craftedBtnImg.src, 'https://example.com/icon.png');
+
+    // 6. DrawItemPreview + DrawImageResize (not ready -> default; ready -> contain-fit; HiddenItem.png untouched)
+    hooks.DrawItemPreview([texItem, player, 0, 0], () => hooks.DrawImageResize(['./default.png', 10, 20, 100, 100], () => { defaultDraws.push(['default']); return true; }));
+    assert.equal(drawCalls.length, 0, 'not-ready image falls back to BC default draw');
+    assert.equal(defaultDraws.length, 1);
+
+    // Mark image ready in cache via getCorsImage directly (skip gif animation probe by simulating loaded static image)
+    const cachedAnim = api.images.getAnimatedImage('https://example.com/icon.png', undefined, true);
+    cachedAnim.loaded = true;
+    cachedAnim.failed = true;
+    const cachedImg = api.utils.getCorsImage('https://example.com/icon.png', undefined, true);
+    assert.equal(cachedImg.loaded, true);
+
+    defaultDraws.length = 0;
+    drawCalls.length = 0;
+    hooks.DrawItemPreview([texItem, player, 0, 0], () => {
+        // HiddenItem.png must NOT be replaced
+        hooks.DrawImageResize(['Icons/HiddenItem.png', 10, 20, 100, 100], () => { defaultDraws.push(['hidden']); return true; });
+        // Normal preview image IS replaced with contain-fit centering (200x100 in 100x100 -> 100x50 at y=45)
+        hooks.DrawImageResize(['./default.png', 10, 20, 100, 100], () => { defaultDraws.push(['default']); return true; });
+    });
+    assert.deepEqual(defaultDraws, [['hidden']]);
+    assert.equal(drawCalls.length, 1);
+    assert.deepEqual(drawCalls[0].slice(1), [10, 45, 100, 50]);
+});
+
+test('customIcon integrates with handleSlotAction, PropertyData validation, Crafting overlay, and v8 import/export', async () => {
+    const { api, context, player } = session();
+    const target = context.DialogFocusItem = item([
+        { TextureURL: 'https://example.com/a.png' },
+        { TextureURL: 'https://example.com/b.png' },
+    ]);
+    player.Appearance = [target];
+    context.CraftingPreview = { Appearance: [target] };
+    context.CraftingSelectedItem = { ItemProperty: {} };
+
+    // Toggle icon on layer 1, then toggle off
+    api.list.handleSlotAction(target, {}, 'icon', 1);
+    assert.equal(target.Property.IconLayer, 1);
+    assert.equal(api.serverSync.overlayCraftingProperties(target), true);
+    assert.equal(context.CraftingSelectedItem.ItemProperty.IconLayer, 1);
+
+    // Deleting active icon layer resets IconLayer to -1
+    api.shared.state.deleteMode = true;
+    api.list.handleSlotAction(target, {}, 'delete', 1);
+    assert.equal(target.Property.IconLayer, -1);
+    api.shared.state.deleteMode = false;
+
+    // PropertyData.IconLayer validation
+    const PropertyData = {};
+    context.PropertyData = PropertyData;
+    context.PropertyDataEntry = class { constructor(name, def, opts) { Object.assign(this, opts); } };
+    api.propertyCompat.registerScaPropertyData();
+    const own = { asset: { Name: api.constants.ASSET_NAME } };
+    assert.deepEqual(JSON.parse(JSON.stringify(PropertyData.IconLayer.validate(3, own))), { status: 'ok', value: 3 });
+    assert.deepEqual(JSON.parse(JSON.stringify(PropertyData.IconLayer.validate(null, own))), { status: 'ok', value: -1 });
+    assert.equal(PropertyData.IconLayer.validate(api.constants.MAX_TEXTURE_COUNT, own).status, 'error');
+    assert.equal(PropertyData.IconLayer.validate(1.2, own).status, 'error');
+
+    // Crafting whitelist includes IconLayer
+    const propResult = { properties: new Set() };
+    let getBundleHook = null;
+    context.ItemPropertiesGetBundleProperties = () => propResult;
+    api.propertyCompat.setupCraftingPropertyCompat({ hookFunction: (name, priority, fn) => { getBundleHook = fn; } });
+    getBundleHook([target, {}], () => propResult);
+    assert.equal(propResult.properties.has('IconLayer'), true);
+
+    // v8 export/import (overwrite & append mapping)
+    target.Property.Textures = [texture('https://example.com/a.png'), texture('https://example.com/b.png')];
+    target.Property.IconLayer = 1;
+    let clipboardText = '';
+    context.navigator = {
+        clipboard: {
+            writeText: async text => { clipboardText = text; },
+            readText: async () => clipboardText,
+        },
+    };
+    api.importer.exportConfig(target);
+    await new Promise(resolve => setImmediate(resolve));
+    const exported = JSON.parse(clipboardText);
+    assert.equal(exported.iconLayer, 1);
+
+    const overwriteTarget = item([]);
+    context.DialogFocusItem = overwriteTarget;
+    player.Appearance = [overwriteTarget];
+    await api.importer.importConfig(overwriteTarget, 'overwrite');
+    assert.equal(overwriteTarget.Property.IconLayer, 1);
+
+    // Append into an item with 1 existing layer (no icon): source index 1 maps to target index 2
+    const appendTarget = item([texture('https://example.com/existing.png')]);
+    appendTarget.Property.IconLayer = -1;
+    context.DialogFocusItem = appendTarget;
+    player.Appearance = [appendTarget];
+    await api.importer.importConfig(appendTarget, 'append');
+    assert.equal(appendTarget.Property.IconLayer, 2);
 });
