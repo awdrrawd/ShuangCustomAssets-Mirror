@@ -12,6 +12,7 @@ import { Logger } from "@lib/utils.js";
 import { sendItemEditBeacon } from "./itemEditBeacon.js";
 import { ASSET_NAME, DEFAULT_PROPS } from "./constants.js";
 import { TIETIE_ASSET_NAME, TIETIE_PROPERTY_KEY } from "./customTietie/constants.js";
+import { refreshCraftingAssetButton } from "./customIcon.js";
 import { getLiveTextureItem } from "./textureFocus.js";
 
 // 配置快照：itemKey -> JSON 字符串（记录上次同步时的配置基线）
@@ -47,6 +48,7 @@ export function overlayCraftingProperties(item) {
     }
     // TypeRecord 由 BC 自己维护，留在 ItemProperty 里会被当成非法字段
     delete property.TypeRecord;
+    if (item?.Asset?.Name === ASSET_NAME) refreshCraftingAssetButton(item);
     return true;
 }
 

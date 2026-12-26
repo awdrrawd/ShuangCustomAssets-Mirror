@@ -20,6 +20,7 @@ import { state } from "./state.js";
 import { returnToListFromSubview } from "./listView.js";
 import { exitActionSwitchMode } from "./editPanel.js";
 import { leaveMaskEditPage } from "./maskPanel.js";
+import { applyDomIconToImage, resolveCustomIconUrl } from "./customIcon.js";
 import { AssetManager } from "@sugarch/bc-asset-manager";
 
 // 内部命名空间：给 patchFunction 注入的全局作用域代码提供桥接入口
@@ -119,7 +120,12 @@ export function setupDialogHooks(HookManager) {
                     const img = document.getElementById(`${icon.id}-image`);
                     if (img) {
                         const rawSrc = `./Assets/Female3DCG/${item.Asset.DynamicGroupName}/Preview/${item.Asset.Name}.png`;
-                        img.src = window.ShuangCustomAssets.mapImgSrc(rawSrc);
+                        const defaultSrc = window.ShuangCustomAssets.mapImgSrc(rawSrc);
+                        if (item.Asset.Name === ASSET_NAME) {
+                            applyDomIconToImage(img, resolveCustomIconUrl(item, C), defaultSrc);
+                        } else {
+                            img.src = defaultSrc;
+                        }
                     }
                 }
             } catch (e) {

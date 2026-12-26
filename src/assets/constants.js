@@ -80,6 +80,7 @@ export const RESTRAINT_GAG_EFFECT_BY_LEVEL = GAG_EFFECTS;
 
 export const DEFAULT_PROPS = {
     Textures: [],          // 贴图数组
+    IconLayer: -1,         // 自定义道具图标图层索引（-1 = 默认图标，0..MAX_TEXTURE_COUNT-1 = 对应图层）
     // 动作限制（捆法）：玩家自定义的多个状态，控制允许姿势、失明/混淆效果与眼口表情
     RestraintStates: [],
     ActiveRestraintState: "",

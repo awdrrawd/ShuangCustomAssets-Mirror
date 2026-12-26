@@ -9,6 +9,7 @@ import { state, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
 import { sanitizeRestraintStates, sanitizeActiveRestraintState, normalizeRestraintProperty, applyRestraintActivePose, applyRestraintFacialEffects, resolveRestraintItem } from "./restraintRules.js";
+import { sanitizeIconLayer } from "./customIcon.js";
 import { getRestraintModeSnapshot, reportRestraintModeChange } from "./playScriptBridge.js";
 import { Logger } from "@lib/utils.js";
 import { getLiveTextureItem } from "./textureFocus.js";
@@ -30,6 +31,7 @@ export function exportConfig(item) {
         type: "ShuangCustomAssets",
         version: 8,
         textures: textures, // 保留 null 以维持槽位位置
+        iconLayer: sanitizeIconLayer(item.Property?.IconLayer),
         overridePriority: overridePriority, // 图层优先级（键为 LayerN，值为 -99~99）
         restraintStates,
         activeRestraintState: sanitizeActiveRestraintState(item.Property?.ActiveRestraintState, restraintStates),
@@ -179,6 +181,12 @@ export function importConfig(item, mode) {
                         }
                     }
                 }
+                // 图标图层：仅当当前未指定图标时，按实际映射后的槽位迁移导入的 IconLayer
+                const importedIconLayer = sanitizeIconLayer(config.iconLayer);
+                if (sanitizeIconLayer(item.Property.IconLayer) < 0 && importedIconLayer >= 0) {
+                    const mapped = targetMappings.find(m => m.source === importedIconLayer);
+                    if (mapped) item.Property.IconLayer = mapped.target;
+                }
             } else {
                 // 覆盖导入：用剪贴板内容完全替换（保留 null 槽位位置）
                 if (validTextures.length > MAX_TEXTURE_COUNT) {
@@ -186,6 +194,7 @@ export function importConfig(item, mode) {
                 }
                 item.Property.Textures = validTextures;
                 trimTrailingNulls(item.Property.Textures);
+                item.Property.IconLayer = sanitizeIconLayer(config.iconLayer);
                 // 覆盖模式同步导入隐藏分类开关（兼容旧版配置：无该字段时默认 false）
                 for (const cat of HIDE_CATEGORIES) {
                     item.Property[cat.key] = config[cat.key.charAt(0).toLowerCase() + cat.key.slice(1)] === true;

@@ -3,13 +3,18 @@ import { state } from "./state.js";
 import { TEXTURES_PER_PAGE, MAX_TEXTURE_COUNT } from "./constants.js";
 import { getCorsImage } from "../lib/utils.js";
 import { getAnimatedImage } from "../lib/gifPlayer.js";
+import { drawTrimmedFitted } from "@lib/imageTrim.js";
 import { resolveCharacterParams, isTextureBlocked } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, getAnimatedImageEnabled, getImageLoadingEnabled } from "./settings.js";
+import { sanitizeIconLayer } from "./customIcon.js";
 
 export function slotActions(texture, deleting) {
     if (deleting) return texture ? ["delete"] : [];
     if (!texture) return ["add"];
-    return ["visible", "edit", texture.TextureURL && !isDomainInWhitelist(texture.TextureURL) ? "trust" : "preview"];
+    const actions = ["visible", "edit"];
+    if (texture.TextureURL && !isDomainInWhitelist(texture.TextureURL)) actions.push("trust");
+    actions.push("icon");
+    return actions;
 }
 
 /** The list and renderer share caches; hovering never bypasses trust or player blocking. */
@@ -27,7 +32,7 @@ export function textureStatus(texture, character) {
     return { state: image.failed ? "failed" : image.loaded ? "ready" : "loading", url, image: image.img };
 }
 
-const ROW = { x: 1200, y: 450, width: 400, height: 40, spacing: 60, gap: 10, actionsX: 1620 };
+const ROW = { x: 1200, y: 450, width: 390, height: 40, spacing: 60, gap: 10, actionsX: 1600 };
 
 /** Drawing and hit testing consume the same ordered rectangles. */
 export function slotLayout(item) {
@@ -38,7 +43,7 @@ export function slotLayout(item) {
         const y = ROW.y + row * ROW.spacing;
         let x = ROW.actionsX;
         const actions = slotActions(texture, state.deleteMode).map(action => {
-            const width = action === "preview" ? ROW.height : 100;
+            const width = action === "icon" ? 76 : 90;
             const rect = { action, x, y, width, height: ROW.height };
             x += width + ROW.gap;
             return rect;
@@ -63,30 +68,28 @@ function statusHint(status) {
 
 function drawPreview(status) {
     const image = status.image;
-    const width = image.naturalWidth || image.width;
-    const height = image.naturalHeight || image.height;
+    const width = image?.naturalWidth || image?.width || 0;
+    const height = image?.naturalHeight || image?.height || 0;
     if (!(width > 0 && height > 0)) return;
     const area = { x: 1150, y: 25, width: 700, height: 400 };
-    const scale = Math.min(area.width / width, area.height / height);
-    const w = width * scale, h = height * scale;
-    const x = area.x + (area.width - w) / 2, y = area.y + (area.height - h) / 2;
     MainCanvas.save();
     MainCanvas.fillStyle = "#333333";
     MainCanvas.fillRect(area.x, area.y, area.width, area.height);
     MainCanvas.strokeStyle = "White";
     MainCanvas.strokeRect(area.x, area.y, area.width, area.height);
-    MainCanvas.drawImage(image, x, y, w, h);
+    drawTrimmedFitted(MainCanvas, image, area.x, area.y, area.width, area.height);
     MainCanvas.restore();
 }
 
-function drawAction(rect, texture, status, locked) {
+function drawAction(rect, texture, status, locked, isIcon) {
     const { action, x, y, width, height } = rect;
-    if (action === "preview") {
-        const ready = status.state === "ready" && status.image;
-        DrawButton(x, y, width, height, "", "White", null, ready ? null : statusHint(status));
-        DrawImageResize(status.state === "failed" ? "Icons/Small/Warning.png" : "Icons/Explore.png",
-            x + 2, y + 2, width - 4, height - 4);
-        if (ready && MouseIn(x, y, width, height)) DrawHoverElements.push(() => drawPreview(status));
+    if (action === "icon") {
+        DrawButton(x, y, width, height,
+            isIcon ? t("listView.icon_active") : t("listView.icon"),
+            isIcon ? "#FF9800" : "White",
+            null,
+            isIcon ? t("listView.unset_icon_hint") : t("listView.set_icon_hint"),
+            locked);
         return;
     }
     const color = action === "delete" ? "#f7aaaa"
@@ -95,17 +98,29 @@ function drawAction(rect, texture, status, locked) {
 }
 
 export function drawTextureSlots(item, locked = false) {
+    const iconLayer = sanitizeIconLayer(item.Property?.IconLayer);
     for (const row of slotLayout(item)) {
         const { index, texture, y } = row;
         const status = textureStatus(texture, CharacterGetCurrent());
+        const failed = !state.deleteMode && texture && status.state === "failed";
         // A figure space occupies the missing tens digit, keeping labels stable at slot 10.
         DrawText(t("textureListDom.slot", [String(index + 1).padStart(2, "\u2007")]), 1100, y + ROW.height / 2, "White", "Gray");
         const label = texture ? texture.Alias || status.url || t("textureListDom.empty") : t("textureListDom.empty_slot");
-        const hint = state.deleteMode ? t("textureListDom.delete_hint") : texture
-            ? t("textureListDom.click_to_edit_alias") : t("textureListDom.add_hint");
+        const hint = state.deleteMode ? t("textureListDom.delete_hint") : !texture
+            ? t("textureListDom.add_hint")
+            : (status.state === "failed" || status.state === "blocked" || status.state === "disabled")
+                ? statusHint(status)
+                : t("textureListDom.click_to_edit_alias");
         DrawButton(ROW.x, y, ROW.width, ROW.height, "", "White", null, hint, locked || state.deleteMode);
-        DrawTextFit(shortSlotLabel(label), ROW.x + ROW.width / 2, y + ROW.height / 2, ROW.width - 12, "Black");
-        for (const rect of row.actions) drawAction(rect, texture, status, locked);
+        const textReserve = failed ? 36 : 0;
+        const textWidth = ROW.width - 12 - textReserve;
+        DrawTextFit(shortSlotLabel(label), ROW.x + (ROW.width - textReserve) / 2, y + ROW.height / 2, textWidth, "Black");
+        if (failed) {
+            DrawImageResize("Icons/Small/Warning.png", ROW.x + ROW.width - 34, y + 6, 28, 28);
+        } else if (!state.deleteMode && texture && status.state === "ready" && status.image && MouseIn(ROW.x, y, ROW.width, ROW.height)) {
+            DrawHoverElements.push(() => drawPreview(status));
+        }
+        for (const rect of row.actions) drawAction(rect, texture, status, locked, index === iconLayer);
     }
 }
 
@@ -126,7 +141,7 @@ export function clickTextureSlots(item, onAction) {
         }
         for (const rect of row.actions) {
             if (!MouseIn(rect.x, rect.y, rect.width, rect.height)) continue;
-            if (rect.action !== "preview") onAction(rect.action, row.index);
+            onAction(rect.action, row.index);
             return true;
         }
     }

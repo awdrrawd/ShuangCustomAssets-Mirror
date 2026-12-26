@@ -17,6 +17,7 @@ import { createEditInputs, unregisterPoseHook } from "./editPanel.js";
 import { exportConfig, importConfig } from "./importExport.js";
 import { Logger } from "@lib/utils.js";
 import { extractDomain, addDomainToWhitelist, isPlayerBlocked, togglePlayerBlocked } from "./settings.js";
+import { sanitizeIconLayer, refreshCraftingAssetButton } from "./customIcon.js";
 import { getLiveTextureItem } from "./textureFocus.js";
 
 // 隐藏设置页布局：异常保护行 + 8 个分类行；说明改为悬浮提示，不再占用纵向空间
@@ -415,6 +416,7 @@ export function handleSlotAction(item, data, action, index) {
         textures[index] = null;
         trimTrailingNulls(textures);
         if (item.Property.OverridePriority) delete item.Property.OverridePriority[LAYER_NAMES[index]];
+        if (sanitizeIconLayer(item.Property.IconLayer) === index) item.Property.IconLayer = -1;
     } else if (state.deleteMode) return;
     else if (action === "alias" && texture) {
         const alias = prompt(t("listView.enter_layer_alias_leave_empty_to_clear"), texture.Alias || "");
@@ -423,6 +425,14 @@ export function handleSlotAction(item, data, action, index) {
     } else if (action === "visible" && texture) {
         texture.Visible = texture.Visible === false;
         texture.CurrentConfigurator = Player.MemberNumber || 0;
+    } else if (action === "icon" && texture) {
+        if (sanitizeIconLayer(item.Property.IconLayer) === index) {
+            item.Property.IconLayer = -1;
+            showStatus(t("listView.icon_cleared"), "#FFB74D");
+        } else {
+            item.Property.IconLayer = index;
+            showStatus(t("listView.icon_set", [index + 1]), "#4CAF50");
+        }
     } else if (action === "edit" || action === "add") {
         const value = texture || JSON.parse(JSON.stringify(DEFAULT_TEXTURE));
         state.originalEditTexture = texture ? JSON.parse(JSON.stringify(texture)) : null;
@@ -440,5 +450,6 @@ export function handleSlotAction(item, data, action, index) {
         return;
     } else return;
     syncItemToServer(item);
+    refreshCraftingAssetButton(item);
     if (C) CharacterRefresh(C, false, false);
 }

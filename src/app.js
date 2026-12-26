@@ -24,6 +24,7 @@ import { setupRefreshWidget } from "./assets/refreshWidget.js";
 import { setupRestraintHooks } from "./assets/restraintRules.js";
 import { setupLayerPriorityHooks } from "./assets/render.js";
 import { setupPlayScriptBridgeHooks } from "./assets/playScriptBridge.js";
+import { setupCustomIconHooks } from "./assets/customIcon.js";
 
 // 暴露给控制台，方便排查时打开过程日志：ShuangAssets.Logger.debugEnabled = true
 /** @type {any} */ (globalThis).ShuangAssets = { Logger };
@@ -61,6 +62,8 @@ function init() {
             setupLayerPriorityHooks(HookManager);
             // 注册 PlayScript 道具事件桥接（可选；远端修改以穿戴者客户端确认后上报）
             setupPlayScriptBridgeHooks(HookManager);
+            // 注册自定义道具图标钩子（允许将任意贴图图层作为道具图标）
+            setupCustomIconHooks(HookManager);
             // 注册扩展设置页面（玩家登录后可用）
             HookManager.afterPlayerLogin(() => {
                 initSettings();
