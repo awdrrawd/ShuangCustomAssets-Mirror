@@ -493,14 +493,17 @@ function collectKnownActionEntries(raw) {
 }
 
 const PLAYSCRIPT_KNOWN_EVENT_KEYS = new Set(["show", "hide"]);
+const PLAYSCRIPT_EVENT_ID_MAX_LEN = 256;
+const PLAYSCRIPT_CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
 
 function sanitizePlayScriptEvents(raw) {
     if (!isRecord(raw)) return {};
     const result = {};
     for (const [key, value] of Object.entries(raw)) {
         if (!PLAYSCRIPT_KNOWN_EVENT_KEYS.has(key) || typeof value !== "string") continue;
-        const clean = value.trim().slice(0, 64);
-        if (clean) result[key] = clean;
+        const trimmed = value.trim();
+        if (!trimmed || PLAYSCRIPT_CONTROL_CHAR_PATTERN.test(trimmed)) continue;
+        result[key] = trimmed.slice(0, PLAYSCRIPT_EVENT_ID_MAX_LEN);
     }
     return result;
 }

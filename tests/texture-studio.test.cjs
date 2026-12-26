@@ -381,11 +381,16 @@ test("studio auto cutout matches the plugin edge behavior", () => {
 });
 
 test("PlayScriptEvents and top-level PlayScript metadata survive texture studio normalization and export", () => {
+    const longId = "9".repeat(256);
     const normalized = core.normalizeTexture({
         TextureURL: "https://example.com/a.png",
-        PlayScriptEvents: { show: " 1001 ", hide: "1002", bogus: "drop", empty: "   " }
+        PlayScriptEvents: { show: " 1001 ", hide: longId, bogus: "drop", empty: "   " }
     });
-    assert.deepEqual(normalized.PlayScriptEvents, { show: "1001", hide: "1002" });
+    assert.deepEqual(normalized.PlayScriptEvents, { show: "1001", hide: longId });
+    assert.deepEqual(
+        core.normalizeTexture({ PlayScriptEvents: { show: "bad\u0000id", hide: "ok\nid" } }).PlayScriptEvents,
+        {}
+    );
 
     const base = {
         type: "ShuangCustomAssets",

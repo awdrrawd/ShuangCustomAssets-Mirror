@@ -22,7 +22,7 @@ const SNOWFLAKE_EPOCH = 1735689600000n;
 const SNOWFLAKE_MAX_SEQ = 4095n; // 12 位序列号上限
 const SNOWFLAKE_UID_MASK = 0xFFFFFFFFn; // 32 位完整账号 ID
 const SNOWFLAKE_RAND_MASK = 0xFFFFn; // 16 位随机盐
-const MAX_LABEL_LENGTH = 120;
+const MAX_LABEL_LENGTH = 80;
 
 let lastSnowflakeTs = -1n;
 let lastSnowflakeSeq = 0n;
@@ -98,6 +98,45 @@ function readBlindLevel(player) {
     }
     const cached = Number(player._BlindLevel);
     return Number.isFinite(cached) ? cached : 0;
+}
+
+function findRoomCharacter(memberNumber) {
+    if (!Number.isInteger(memberNumber) || memberNumber <= 0) return null;
+    const P = currentPlayer();
+    if (P && P.MemberNumber === memberNumber) return P;
+    const list = typeof ChatRoomCharacter !== "undefined"
+        ? ChatRoomCharacter
+        : (typeof globalThis !== "undefined" ? globalThis.ChatRoomCharacter : null);
+    if (Array.isArray(list)) {
+        return list.find(entry => entry?.MemberNumber === memberNumber) ?? null;
+    }
+    return null;
+}
+
+function resolveChatRoomHideIdentityFn() {
+    if (typeof ChatRoomHideIdentity === "function") return ChatRoomHideIdentity;
+    if (typeof globalThis !== "undefined" && typeof globalThis.ChatRoomHideIdentity === "function") {
+        return globalThis.ChatRoomHideIdentity;
+    }
+    return null;
+}
+
+function resolveHideIdentityBeforeSync(wearer, source) {
+    if (!Number.isInteger(source) || source <= 0) return true;
+    if (wearer && source === wearer.MemberNumber) return false;
+    const actor = findRoomCharacter(source);
+    if (!actor) return true;
+    const hideFn = resolveChatRoomHideIdentityFn();
+    if (hideFn) {
+        try {
+            return Boolean(hideFn(actor));
+        } catch {
+            // 原版判断异常时按匿名处理，避免误泄操作者身份
+            return true;
+        }
+    }
+    // 兼容无 ChatRoomHideIdentity 的环境：回退至操作前盲度
+    return readBlindLevel(wearer) >= 3;
 }
 
 function randomSalt16() {
@@ -198,21 +237,34 @@ export function emitPlayScriptSetup(uuid, label) {
 
 /**
  * 沉浸匿名判断：
+ * - 无效操作者 UID 一律按匿名处理；
  * - 自己操作自己永远不匿名；
- * - 他人操作时，若穿戴者在操作前或操作后任一时刻全盲（盲度 >= 3），则省略 actorUid。
+ * - 若调用方已传入操作前暂存的 `hideIdentity`（布尔值），直接沿用；
+ * - 否则优先调用 BC 原版 `ChatRoomHideIdentity(actor)`，找不到操作者或调用异常时 fail-closed；
+ * - 无原版函数时回退到操作前盲度 `>= 3`。
  */
-export function isWearerAnonymousToActor(player, { actorUid, beforeBlindLevel, afterBlindLevel } = {}) {
-    if (player && Number.isInteger(actorUid) && actorUid === player.MemberNumber) return false;
-    const before = Number.isFinite(beforeBlindLevel) ? beforeBlindLevel : readBlindLevel(player);
-    const after = Number.isFinite(afterBlindLevel) ? afterBlindLevel : readBlindLevel(player);
-    return Math.max(before, after) >= 3;
+export function isWearerAnonymousToActor(player, { actorUid, actor, hideIdentity, beforeBlindLevel } = {}) {
+    if (!Number.isInteger(actorUid) || actorUid <= 0) return true;
+    if (player && actorUid === player.MemberNumber) return false;
+    if (typeof hideIdentity === "boolean") return hideIdentity;
+    const hideFn = resolveChatRoomHideIdentityFn();
+    if (hideFn) {
+        const targetActor = actor ?? findRoomCharacter(actorUid);
+        if (!targetActor) return true;
+        try {
+            return Boolean(hideFn(targetActor));
+        } catch {
+            return true;
+        }
+    }
+    return Number.isFinite(beforeBlindLevel) ? beforeBlindLevel >= 3 : readBlindLevel(player) >= 3;
 }
 
 /**
  * 运行阶段：在穿戴者端派发 `SCA:PlayScript:trigger`。
  * 满足匿名条件时彻底省略 `actorUid` 键。
  */
-export function emitPlayScriptTrigger(item, uuid, { actorUid, beforeBlindLevel, afterBlindLevel } = {}) {
+export function emitPlayScriptTrigger(item, uuid, { actorUid, actor, hideIdentity, beforeBlindLevel } = {}) {
     if (isOnCraftingPreview(item)) return { ok: false, why: "crafting-preview" };
     const cleanUuid = sanitizePlayScriptEventId(uuid);
     if (!cleanUuid) return { ok: false, why: "empty-uuid" };
@@ -229,7 +281,12 @@ export function emitPlayScriptTrigger(item, uuid, { actorUid, beforeBlindLevel, 
     };
 
     const validActorUid = Number.isInteger(actorUid) && actorUid > 0 ? actorUid : null;
-    if (validActorUid !== null && !isWearerAnonymousToActor(P, { actorUid: validActorUid, beforeBlindLevel, afterBlindLevel })) {
+    if (validActorUid !== null && !isWearerAnonymousToActor(P, {
+        actorUid: validActorUid,
+        actor,
+        hideIdentity,
+        beforeBlindLevel,
+    })) {
         detail.actorUid = validActorUid;
     }
 
@@ -345,7 +402,7 @@ export function setupPlayScriptBridgeHooks(HookManager) {
             const source = data?.Source;
             let beforeSnap = null;
             let fingerprint = "";
-            let beforeBlindLevel = 0;
+            let beforeHideIdentity = true;
 
             try {
                 if (target && group) {
@@ -353,7 +410,7 @@ export function setupPlayScriptBridgeHooks(HookManager) {
                     if (oldItem?.Asset?.Name === ASSET_NAME) {
                         beforeSnap = getPlayScriptItemSnapshot(oldItem.Property);
                         fingerprint = itemFingerprint(oldItem);
-                        beforeBlindLevel = readBlindLevel(target);
+                        beforeHideIdentity = resolveHideIdentityBeforeSync(target, source);
                     }
                 }
             } catch (error) {
@@ -367,12 +424,11 @@ export function setupPlayScriptBridgeHooks(HookManager) {
                 if (target && group && beforeSnap && P && Number.isInteger(source) && source !== P.MemberNumber) {
                     const newItem = inventoryItem(target, group);
                     if (newItem?.Asset?.Name === ASSET_NAME && itemFingerprint(newItem) === fingerprint) {
-                        const afterBlindLevel = readBlindLevel(P);
                         reportPlayScriptItemChanges(
                             newItem,
                             beforeSnap,
                             getPlayScriptItemSnapshot(newItem.Property),
-                            { actorUid: source, beforeBlindLevel, afterBlindLevel },
+                            { actorUid: source, hideIdentity: beforeHideIdentity },
                         );
                     }
                 }

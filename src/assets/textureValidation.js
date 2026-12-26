@@ -26,17 +26,20 @@ const LEGACY_POSE_KEY_PATTERN = /^[A-Za-z]+(?:\+[A-Za-z]+)*$/;
 /** 旧字段：已迁移到 ScaleX/ScaleY，严格清洗会丢弃；保留未知字段时也不能把它带回来 */
 const LEGACY_DROPPED_FIELDS = ["Scale"];
 const PLAYSCRIPT_KNOWN_EVENT_KEYS = new Set(["show", "hide"]);
-const PLAYSCRIPT_EVENT_ID_MAX_LEN = 64;
+const PLAYSCRIPT_EVENT_ID_MAX_LEN = 256;
+const PLAYSCRIPT_CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
 export const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
 /**
- * 清洗 PlayScript 事件 UUID（不透明字符串，严禁转 Number）。
+ * 清洗 PlayScript 事件 UUID（不透明非空字符串，最多 256 字符、不含控制字符，严禁转 Number）。
  * @param {unknown} value
  * @returns {string}
  */
 export function sanitizePlayScriptEventId(value) {
     if (typeof value !== "string") return "";
-    return value.trim().slice(0, PLAYSCRIPT_EVENT_ID_MAX_LEN);
+    const trimmed = value.trim();
+    if (!trimmed || PLAYSCRIPT_CONTROL_CHAR_PATTERN.test(trimmed)) return "";
+    return trimmed.slice(0, PLAYSCRIPT_EVENT_ID_MAX_LEN);
 }
 
 /**

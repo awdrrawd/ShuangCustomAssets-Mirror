@@ -3832,9 +3832,18 @@ test('playScript version detection is dynamic (>=1) and setup event never trigge
     const res2 = bridge.emitPlayScriptSetup('999', 'Slot 2 · Show');
     assert.equal(res2.ok, true);
 
+    // label 最多 80 字符；uuid 支持最长 256 字符并拒绝控制字符
+    const longLabel = 'L'.repeat(100);
+    const longUuid = '7'.repeat(256);
+    assert.equal(bridge.emitPlayScriptSetup(longUuid, longLabel).ok, true);
+    assert.equal(bridge.emitPlayScriptSetup('bad\u0000id', 'Control char').why, 'invalid-uuid');
+    assert.equal(bridge.emitPlayScriptSetup('bad\nid', 'Newline char').why, 'invalid-uuid');
+    assert.equal(bridge.emitPlayScriptSetup('bad\u007fid', 'DEL char').why, 'invalid-uuid');
+
     assert.deepEqual(dispatched, [
         { type: 'SCA:PlayScript:setup', detail: { v: 1, uuid: '827416093582190593', label: 'Slot 1 · Hide' } },
         { type: 'SCA:PlayScript:setup', detail: { v: 1, uuid: '999', label: 'Slot 2 · Show' } },
+        { type: 'SCA:PlayScript:setup', detail: { v: 1, uuid: longUuid, label: 'L'.repeat(80) } },
     ]);
 });
 
@@ -3933,14 +3942,20 @@ test('playScript triggers layer visibility and restraint transitions locally wit
     assert.equal(sent.filter(e => e.type === 'ChatRoomChat' && e.payload?.Type === 'Emote').length, 1);
 });
 
-test('playScript remote ChatRoomSyncItem deduplicates self echoes and omits actorUid when blind', () => {
+test('playScript remote ChatRoomSyncItem deduplicates self echoes and uses pre-sync ChatRoomHideIdentity', () => {
     const hooks = {};
     const { win, CustomEvent, dispatched } = createEventWindow();
+    let hideIdentity = false;
     let blindLevel = 0;
+    const hideCalls = [];
     const { api, context, player } = session({
         window: win,
         CustomEvent,
         PlayScript: { scaEventVersion: 1 },
+        ChatRoomHideIdentity: actor => {
+            hideCalls.push(actor);
+            return hideIdentity;
+        },
     });
     player.MemberNumber = 10002;
     player.GetBlindLevel = () => blindLevel;
@@ -3969,36 +3984,56 @@ test('playScript remote ChatRoomSyncItem deduplicates self echoes and omits acto
         next,
     );
 
-    // 1) 正常可见：他人隐藏图层，带 actorUid
-    sync(10001, () => { player.Appearance = [makeItem(false, '')]; });
+    // 1) 操作前可见（hideIdentity=false），操作本身致盲（操作后 hideIdentity=true）-> 沿用操作前结果，保留 actorUid
+    hideIdentity = false;
+    sync(10001, () => { hideIdentity = true; blindLevel = 3; player.Appearance = [makeItem(false, '')]; });
     assert.equal(dispatched.length, 1);
     assert.equal(dispatched[0].detail.actorUid, 10001);
     assert.equal(dispatched[0].detail.targetUid, 10002);
+    assert.equal(dispatched[0].detail.group, 'ItemArms');
     assert.equal(dispatched[0].detail.uuid, '1002');
+    assert.equal(hideCalls[0], other, 'ChatRoomHideIdentity must receive the room actor object');
 
-    // 2) 穿戴者自己操作的回显：跳过不重复触发
+    // 2) 穿戴者自己操作的回显：即使 hideIdentity=true 也跳过不重复触发
+    hideIdentity = true;
     sync(10002, () => { player.Appearance = [makeItem(true, '')]; });
     assert.equal(dispatched.length, 1);
 
-    // 3) 操作后变全盲（盲度 0 -> 3）：彻底省略 actorUid 键
-    sync(10001, () => { blindLevel = 3; player.Appearance = [makeItem(true, 'r1')]; });
+    // 3) 操作前匿名（hideIdentity=true），操作解除遮眼（操作后 hideIdentity=false）-> 沿用操作前结果，彻底省略 actorUid
+    hideIdentity = true;
+    blindLevel = 3;
+    sync(10001, () => { hideIdentity = false; blindLevel = 0; player.Appearance = [makeItem(true, 'r1')]; });
     assert.equal(dispatched.length, 2);
     assert.equal(dispatched[1].detail.uuid, '2001');
-    assert.equal('actorUid' in dispatched[1].detail, false, 'blind transition must omit actorUid');
+    assert.equal('actorUid' in dispatched[1].detail, false, 'pre-sync hidden identity must omit actorUid');
 
-    // 4) 操作前全盲、操作后恢复（盲度 3 -> 0）：仍省略 actorUid 键
-    sync(10001, () => { blindLevel = 0; player.Appearance = [makeItem(true, '')]; });
+    // 4) 操作者不在房间中（无法确认身份）-> 即使可见也彻底省略 actorUid
+    hideIdentity = false;
+    sync(10088, () => { player.Appearance = [makeItem(true, '')]; });
     assert.equal(dispatched.length, 3);
     assert.equal(dispatched[2].detail.uuid, '2099');
-    assert.equal('actorUid' in dispatched[2].detail, false);
+    assert.equal('actorUid' in dispatched[2].detail, false, 'unknown actor must omit actorUid');
 
-    // 5) 换件（指纹变化）与穿脱不触发
+    // 5) 缺少 ChatRoomHideIdentity 时回退到操作前 GetBlindLevel() >= 3
+    delete context.ChatRoomHideIdentity;
+    blindLevel = 3;
+    sync(10001, () => { blindLevel = 0; player.Appearance = [makeItem(false, '')]; });
+    assert.equal(dispatched.length, 4);
+    assert.equal(dispatched[3].detail.uuid, '1002');
+    assert.equal('actorUid' in dispatched[3].detail, false, 'fallback must use pre-sync blind level');
+    blindLevel = 0;
+    sync(10001, () => { blindLevel = 3; player.Appearance = [makeItem(true, '')]; });
+    assert.equal(dispatched.length, 5);
+    assert.equal(dispatched[4].detail.uuid, '1001');
+    assert.equal(dispatched[4].detail.actorUid, 10001, 'fallback must keep actorUid when visible pre-sync');
+
+    // 6) 换件（指纹变化）与穿脱不触发
     player.Appearance = [makeItem(true, '', 'Craft A')];
     sync(10001, () => { player.Appearance = [makeItem(false, 'r1', 'Craft B')]; });
-    assert.equal(dispatched.length, 3);
+    assert.equal(dispatched.length, 5);
     player.Appearance = [];
     sync(10001, () => { player.Appearance = [makeItem(false, 'r1')]; });
-    assert.equal(dispatched.length, 3);
+    assert.equal(dispatched.length, 5);
 });
 
 test('playScript fields survive PropertyData validation, Crafting whitelist, and v8 import/export without firing trigger', async () => {
@@ -4030,6 +4065,15 @@ test('playScript fields survive PropertyData validation, Crafting whitelist, and
     assert.equal(context.PropertyData.MuteBroadcast.validate(true, assetData, false).value, true);
     assert.equal(context.PropertyData.RestraintDisableEventId.validate(' 9009 ', assetData, '').value, '9009');
     assert.equal(context.PropertyData.RestraintDisableEventId.validate(123, assetData, '').status, 'error');
+    const longEventId = '8'.repeat(256);
+    assert.equal(context.PropertyData.RestraintDisableEventId.validate(longEventId, assetData, '').value, longEventId);
+    assert.equal(context.PropertyData.RestraintDisableEventId.validate('90\u000009', assetData, '').value, '');
+    assert.equal(api.restraintRules.sanitizeRestraintState({ id: 'r1', eventId: longEventId }).eventId, longEventId);
+    assert.equal(api.restraintRules.sanitizeRestraintState({ id: 'r1', eventId: '20\u001f01' }).eventId, '');
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(api.validation.sanitizePlayScriptEvents({ show: longEventId, hide: 'bad\nid' }))),
+        { show: longEventId },
+    );
 
     const source = item([{
         ...texture(),

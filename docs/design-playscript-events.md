@@ -1,8 +1,8 @@
 # PlayScript UUID 联动与「SCA 道具禁声」设计文档
 
-> 状态：设计草案（待与 PlayScript 确认 `scaEventVersion` 约定与沉浸匿名判定口径后动工）
+> 状态：已实现并对齐 PlayScript 1.14.325.1.179（联调接口 v1）
 > 分支：`docs/playscript-event-design`
-> 参考草案：`给叶霜-SCA自定义拘束与PlayScript联动说明.md`（2026-12-25）
+> 参考定稿：`给叶霜-SCA自定义拘束与PlayScript联动说明-1226.md`（2026-12-26）
 > 目标：
 > 1. 为「自定义贴图」的具体操作（图层显隐、动作限制启停/切换等）分配固定事件 UUID，通过同页面 `window` `CustomEvent` 实现与 PlayScript（PS）的细粒度联动；
 > 2. 移除旧版 `PlayScript.ItemEvent(item, "mode" / "level", data)` 桥接（**不兼容旧方案**）；
@@ -100,11 +100,11 @@ export function isPlayScriptEventSupported() {
 | 键名 | 何时传 | 来源与处理规则 |
 |---|---|---|
 | `v` | 两次均传 | 固定数字 `1`，标识本协议版本。 |
-| `uuid` | 两次必传 | **不透明字符串**原样保存与全等比对；严禁先转成 JS `Number`（避免雪花 ID 丢精度）。 |
-| `label` | `setup` 必传 | 简短中文/当前语言可读标签（如 `"位置 1 · 隐藏"`），仅用于玩家识别入口，PS 不拿它匹配事件。 |
+| `uuid` | 两次必传 | **不透明非空字符串**（最多 256 字符、不含控制字符）原样保存与全等比对；保留前导零和长整数每一位，严禁先转成 JS `Number`。 |
+| `label` | `setup` 必传 | 简短中文/当前语言可读标签（最多 80 字符，如 `"位置 1 · 隐藏"`），仅用于玩家识别入口，PS 不拿它匹配事件。 |
 | `targetUid` | `trigger` 必传 | 被操作玩家（即当前客户端穿戴者）的 `Player.MemberNumber`；自己操作自己时与 `actorUid` 相同。 |
-| `actorUid` | `trigger` 通常传 | 操作者的 `MemberNumber`。满足匿名条件时**彻底省略该键**，由 PS 显示「某人」；严禁将隐藏的操作者 UID 或昵称塞进任何其他字段。 |
-| `group` | `trigger` 可选 | 本次实际穿戴并触发的 BC 部位组名（取 `item.Asset?.Group?.Name` 或 `ChatRoomSyncItem` 的 `data.Item.Group`）。SCA 注册在 28 个标准部位组（`ALL_ITEM_GROUPS`），运行时可稳定提供；由于配置可跨部位导入导出，`group` 仅表示触发当下的穿戴部位，不用于识别事件。 |
+| `actorUid` | `trigger` 通常传 | 操作者的 `MemberNumber`。满足匿名条件或无法确认操作者时**彻底省略该键**（不传 `0`、`null` 或 `""`），由 PS 显示「某人」；严禁将隐藏的操作者 UID 或昵称塞进任何其他字段。 |
+| `group` | `trigger` 必传 | 此刻实际穿戴的 BC 部位组名（取 `item.Asset?.Group?.Name` 或 `ChatRoomSyncItem` 的 `data.Item.Group`）。SCA 注册在 28 个标准部位组（`ALL_ITEM_GROUPS`），运行时可稳定提供；PS 正式绑定后会用它核对穿戴格，不能用配置来源的旧格子代替。 |
 | `itemName` | Craft 时传 | `item.Craft?.Name`（非 Craft 或为空时省略）。 |
 | `craftAuthorName` | Craft 时传 | `item.Craft?.MemberName`（非 Craft 或为空时省略）。 |
 
@@ -257,11 +257,10 @@ function itemFingerprint(item) {
 ### 4.5 沉浸匿名判断
 
 - **自己操作自己**（`actorUid === targetUid`）：永远不匿名，正常携带 `actorUid`。
-- **他人操作**：在穿戴者端检查感官限制状态（可读取 `Player.GetBlindLevel()`——复用 `src/assets/restraintRules.js` 中防第三方 mod 吞返回值的最外层兼容 hook、`Player.GetDeafLevel()`、`Player.ImmersionSettings`）。
-- 判定为「无法得知操作者」时，派发对象中**完全不包含 `actorUid` 键**，也不写入其他字段。
-- **待与 PS 最终确认的两个细节**（见第 7 节）：
-  1. 匿名阈值是「全盲 `GetBlindLevel() >= 3` 即匿名」，还是需要同时开启沉浸感官剥夺（`ImmersionSettings.SenseDepSetting`）或叠加失聪等级；
-  2. 当本次操作本身改变了失明等级（例如刚戴上/摘下全盲眼罩）时，按操作前状态、操作后状态，还是前后任一全盲判断。
+- **他人操作**：穿戴者端在 `ChatRoomSyncItem` **应用变更前**（`next(args)` 之前），先用房间里的操作者角色对象调用 BC 原版 **`ChatRoomHideIdentity(actor)`** 并暂存结果；变更生效后按该操作前结果决定是否传 `actorUid`（例如解除遮眼时仍沿用解除前的判断，避免事后补出原本不可见的身份）。
+- BC R134/R135 原版 `ChatRoomHideIdentity` 已统一考虑聊天感官剥夺设置、失聪/失明等级与房间例外规则；房间内找不到操作者角色对象、来源 UID 无效或原版函数抛错时，按 fail-closed 匿名处理。
+- 仅在缺失 `ChatRoomHideIdentity` 的老旧/简化环境中，回退到操作前 `Player.GetBlindLevel() >= 3`（复用 `src/assets/restraintRules.js` 中防第三方 mod 吞返回值的最外层兼容 hook）。
+- 判定为「无法得知操作者」时，派发对象中**完全不包含 `actorUid` 键**（不传 `0`、`null` 或 `""`），也不写入其他字段。
 
 ---
 
@@ -348,8 +347,14 @@ function itemFingerprint(item) {
 
 ---
 
-## 7. 联调前待与 PS 侧最终确认项
+## 7. 定稿确认与联调注意事项（PlayScript 1.14.325.1.179）
 
-1. **检测版本比较方式**：确认将 `globalThis.PlayScript?.scaEventVersion === 1` 放宽为 `Number(globalThis.PlayScript?.scaEventVersion) >= 1`（`detail.v` 保持 `1`）。
-2. **沉浸匿名口径**：确认是按 `Player.GetBlindLevel() >= 3` 即匿名，还是同时要求开启 `ImmersionSettings.SenseDepSetting` / 失聪等级；以及本次操作本身改变失明等级时按操作前还是操作后状态判断（当前实现取 `max(before, after) >= 3`）。
-3. **UUID 宽度与存储**：确认 PS 侧纯按不透明字符串存储与全等比对 `uuid`，不强转 64 位整数（SCA 扩展雪花为 101 位 `BigInt` 转十进制数字串，约 30 位字符）。
+### 7.1 已拍板项
+1. **检测版本比较方式**：已确认使用 `Number(globalThis.PlayScript?.scaEventVersion) >= 1`（`detail.v` 保持 `1`）。
+2. **字段约束**：`uuid` 为不透明非空字符串（最长 256 字符、不含控制字符）；`label` 最长 80 字符；`group` 为触发时必传的实际穿戴部位核对字段。
+3. **沉浸匿名口径**：穿戴者端在 `ChatRoomSyncItem` 应用变更前调用 BC 原版 `ChatRoomHideIdentity(actor)` 暂存结果，生效后按操作前结果决定是否省略 `actorUid`（找不到操作者同样省略）。
+4. **「SCA 道具禁声」**：只关闭 SCA 自身的 `Action` 编辑广播与 `Emote` 动作限制播报；禁声时仍发 `trigger`，PS 剧本所有节点与 BC 原生消息不受影响。
+
+### 7.2 联调注意事项
+- **未绑定 Craft 仅限作者自测**：PS 侧在未绑定 Craft 时，只响应 `actorUid === targetUid === Player.MemberNumber` 的事件，他人操作不会触发。
+- **跨玩家联调**：须先在 PS 将剧本绑定到对应 Craft，穿戴者接收剧本包并穿着该 Craft 后才可触发；超过 12 个入口时双方须使用 `.179` 或更新版。
