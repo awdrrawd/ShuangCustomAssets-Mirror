@@ -12,6 +12,8 @@
 import { ASSET_NAME, BADGE_ICON_URL, MAX_TEXTURE_COUNT } from "./constants.js";
 import { getCorsImage } from "@lib/utils.js";
 import { getAnimatedImage } from "@lib/gifPlayer.js";
+import { registerPrunableCache } from "@lib/cacheGC.js";
+import { drawTrimmedFitted, buildTrimmedDataUrl } from "@lib/imageTrim.js";
 import { buildProxyUrl, normalizeProxyMode } from "@lib/corsProxy.mjs";
 import { isTextureBlocked } from "./textureReadiness.js";
 import {
@@ -122,8 +124,60 @@ export function resolveDomIconUrls(rawUrl) {
     return { primary: rawUrl, fallback: null };
 }
 
+const trimmedIconCache = new Map();
+registerPrunableCache(trimmedIconCache, "裁剪图标");
+
 /**
- * 把自定义图标 URL 应用到 DOM <img> 元素（带代理与默认图标回退）。
+ * 异步请求已去除四周透明边的 PNG data URL（缓存到 trimmedIconCache，由 cacheGC 回收）。
+ * - 已完成且可裁剪：同步返回 data URL
+ * - 已完成但无需裁剪或失败：返回 null
+ * - 进行中：注册 onReady 回调并返回 undefined
+ * @param {string} rawUrl
+ * @param {(dataUrl: string | null) => void} [onReady]
+ * @returns {string | null | undefined}
+ */
+function requestTrimmedIconDataUrl(rawUrl, onReady) {
+    if (!rawUrl) return null;
+    const cached = trimmedIconCache.get(rawUrl);
+    if (cached) {
+        cached.lastUsed = Date.now();
+        if (cached.loaded) return cached.dataUrl;
+        if (onReady) cached.waiters.add(onReady);
+        return undefined;
+    }
+
+    const entry = {
+        loaded: false,
+        lastUsed: Date.now(),
+        dataUrl: null,
+        waiters: new Set(onReady ? [onReady] : []),
+    };
+    trimmedIconCache.set(rawUrl, entry);
+
+    const finish = (img) => {
+        if (entry.loaded) return;
+        entry.dataUrl = img ? buildTrimmedDataUrl(img) : null;
+        entry.loaded = true;
+        entry.lastUsed = Date.now();
+        for (const waiter of entry.waiters) {
+            try { waiter(entry.dataUrl); } catch { /* 单个 DOM 回调失败不影响其余按钮 */ }
+        }
+        entry.waiters.clear();
+    };
+
+    const res = getCorsImage(rawUrl, () => {
+        const latest = getCorsImage(rawUrl, undefined, true);
+        finish(latest.loaded && !latest.failed ? latest.img : null);
+    }, true);
+    if (res.loaded) {
+        finish(!res.failed ? res.img : null);
+        return entry.dataUrl;
+    }
+    return undefined;
+}
+
+/**
+ * 把自定义图标 URL 应用到 DOM <img> 元素（带透明边自动裁剪、代理与默认图标回退）。
  * rawUrl 为空时若之前设置过自定义图标，则还原为默认图标。
  * @param {any} img
  * @param {string | null} rawUrl
@@ -149,19 +203,49 @@ export function applyDomIconToImage(img, rawUrl, defaultSrc = BADGE_ICON_URL) {
         return false;
     }
 
-    const { primary, fallback } = resolveDomIconUrls(rawUrl);
+    const fallbackToDefault = () => {
+        img.onerror = null;
+        img.src = dataset.scaDefaultIconSrc || defaultSrc || BADGE_ICON_URL;
+        if (img.style) img.style.objectFit = "";
+    };
+
+    const applyTrimmed = (dataUrl) => {
+        if (!dataUrl) return;
+        if (img.dataset?.scaCustomIcon === rawUrl) {
+            img.onerror = fallbackToDefault;
+            img.src = dataUrl;
+            if (img.style) img.style.objectFit = "contain";
+        }
+        // 同步更新 DOM 中已克隆的图标副本（例如 DialogMenuMapping.items._ReloadIcon）
+        if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+            for (const node of document.querySelectorAll("img.button-image[data-sca-custom-icon]")) {
+                if (node.dataset?.scaCustomIcon === rawUrl) {
+                    node.src = dataUrl;
+                    if (node.style) node.style.objectFit = "contain";
+                }
+            }
+        }
+    };
+
     dataset.scaCustomIcon = rawUrl;
     dataset.scaProxyRetried = "";
     if (img.style) img.style.objectFit = "contain";
+
+    const cachedDataUrl = requestTrimmedIconDataUrl(rawUrl, applyTrimmed);
+    if (cachedDataUrl) {
+        img.onerror = fallbackToDefault;
+        img.src = cachedDataUrl;
+        return true;
+    }
+
+    const { primary, fallback } = resolveDomIconUrls(rawUrl);
     img.onerror = () => {
         if (fallback && !dataset.scaProxyRetried) {
             dataset.scaProxyRetried = "1";
             img.src = fallback;
             return;
         }
-        img.onerror = null;
-        img.src = dataset.scaDefaultIconSrc || defaultSrc || BADGE_ICON_URL;
-        if (img.style) img.style.objectFit = "";
+        fallbackToDefault();
     };
     img.src = primary;
     return true;
@@ -215,7 +299,7 @@ export function resolveCanvasPreviewImage(rawUrl) {
 }
 
 /**
- * 在目标矩形内等比居中绘制 Canvas 预览图像。
+ * 在目标矩形内自动裁剪透明边并等比居中绘制 Canvas 预览图像。
  * @param {any} img
  * @param {number} x
  * @param {number} y
@@ -224,17 +308,8 @@ export function resolveCanvasPreviewImage(rawUrl) {
  * @returns {boolean}
  */
 export function drawFittedCanvasImage(img, x, y, width, height) {
-    const iw = img?.naturalWidth || img?.width || 0;
-    const ih = img?.naturalHeight || img?.height || 0;
-    if (!(iw > 0 && ih > 0 && width > 0 && height > 0)) return false;
-    if (typeof MainCanvas === "undefined" || !MainCanvas || typeof MainCanvas.drawImage !== "function") return false;
-    const scale = Math.min(width / iw, height / ih);
-    const dw = iw * scale;
-    const dh = ih * scale;
-    const dx = x + (width - dw) / 2;
-    const dy = y + (height - dh) / 2;
-    MainCanvas.drawImage(img, dx, dy, dw, dh);
-    return true;
+    if (typeof MainCanvas === "undefined" || !MainCanvas) return false;
+    return drawTrimmedFitted(MainCanvas, img, x, y, width, height);
 }
 
 /**

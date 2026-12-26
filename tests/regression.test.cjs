@@ -26,7 +26,8 @@ before(async () => {
         restraintRules: 'assets/restraintRules',
         restraintPanel: 'assets/restraintPanel',
         playScriptBridge: 'assets/playScriptBridge',
-        customIcon: 'assets/customIcon'
+        customIcon: 'assets/customIcon',
+        imageTrim: 'lib/imageTrim'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -2022,24 +2023,21 @@ test('Canvas slot rectangles keep actions contiguous and hit testing follows pag
     assert.deepEqual(Array.from(rows[0].actions, a => a.action), ['visible', 'edit', 'trust', 'icon']);
     player.ExtensionSettings.ShuangCustomAssets.allowedDomains = ['example.com'];
     rows = api.slots.slotLayout(target);
-    assert.deepEqual(Array.from(rows[0].actions, a => a.action), ['visible', 'edit', 'preview', 'icon']);
-    assert.equal(rows[0].actions[2].width, rows[0].actions[2].height);
-    assert.equal(rows[0].actions[3].width, 76);
+    assert.deepEqual(Array.from(rows[0].actions, a => a.action), ['visible', 'edit', 'icon']);
+    assert.equal(rows[0].actions[2].width, 76);
     for (let i = 1; i < rows[0].actions.length; i++) {
         assert.equal(rows[0].actions[i].x, rows[0].actions[i - 1].x + rows[0].actions[i - 1].width + 10);
     }
     const calls = [];
     const click = rect => { point = [rect.x + 1, rect.y + 1]; api.slots.clickTextureSlots(target, (...args) => calls.push(args)); };
     click(rows[0].actions[2]);
-    assert.equal(calls.length, 0);
-    click(rows[0].actions[3]);
     assert.deepEqual(calls.pop(), ['icon', 6]);
     click(rows[0].actions[0]);
     assert.deepEqual(calls.pop(), ['visible', 6]);
     api.shared.state.deleteMode = true;
     rows = api.slots.slotLayout(target);
     assert.equal(rows[0].actions.length, 1);
-    assert.equal(rows[0].actions[0].x, 1570);
+    assert.equal(rows[0].actions[0].x, 1600);
     click(rows[0].actions[0]);
     assert.deepEqual(calls.pop(), ['delete', 6]);
     target.Property.Textures[6] = null;
@@ -2048,9 +2046,9 @@ test('Canvas slot rectangles keep actions contiguous and hit testing follows pag
     assert.deepEqual(calls.pop(), ['add', 6]);
 });
 
-test('Canvas preview uses a warning on failure, hovers only on its icon, and trust confirmation has no tooltip', () => {
+test('Canvas preview hovers on the alias bar, shows warning inside it on failure, and trust confirmation has no tooltip', () => {
     const buttons = [], labels = [], icons = [], draws = [];
-    let failure = false, hovered = false;
+    let failure = false, point = [0, 0];
     class FakeImage {
         width = 100; height = 80; handlers = {};
         addEventListener(name, callback) { this.handlers[name] = callback; }
@@ -2059,16 +2057,21 @@ test('Canvas preview uses a warning on failure, hovers only on its icon, and tru
     const { api, context, player } = session({ Image: FakeImage,
         DrawButton: (...args) => buttons.push(args), DrawText: (...args) => labels.push(args), DrawTextFit() {},
         DrawImageResize: (...args) => icons.push(args), DrawHoverElements: [],
-        MouseIn: () => hovered,
+        MouseIn: (x, y, w, h) => point[0] >= x && point[0] < x + w && point[1] >= y && point[1] < y + h,
         MainCanvas: { measureText: text => ({ width: text.length * 15 }), save() {}, restore() {}, fillRect() {}, strokeRect() {}, drawImage: (...args) => draws.push(args) }
     });
     player.ExtensionSettings.ShuangCustomAssets = { urlLoadMode: 'whitelist', allowedDomains: ['example.com'], animatedImageEnabled: false };
     const target = item([{ ...texture(), TextureURL: 'https://example.com/ready.png' }]);
     api.slots.drawTextureSlots(target);
-    assert.equal(icons[0][0], 'Icons/Explore.png');
+    assert.equal(icons.length, 0, 'no magnifying glass button on healthy row');
     assert.equal(context.DrawHoverElements.length, 0);
     assert.equal(labels[0][0], 'Slot \u20071:');
-    hovered = true;
+    // Hovering an action button does NOT trigger preview
+    point = [1605, 455];
+    api.slots.drawTextureSlots(target);
+    assert.equal(context.DrawHoverElements.length, 0);
+    // Hovering the alias bar DOES trigger preview
+    point = [1250, 455];
     api.slots.drawTextureSlots(target);
     context.DrawHoverElements.pop()();
     assert.equal(draws.length, 1);
@@ -2077,12 +2080,13 @@ test('Canvas preview uses a warning on failure, hovers only on its icon, and tru
     const shortened = api.slots.shortSlotLabel(longURL);
     assert.ok(longURL.startsWith(shortened.slice(0, -3)));
     assert.ok(shortened.endsWith('...'));
-    assert.ok(shortened.length * 15 <= 336);
+    assert.ok(shortened.length * 15 <= 366);
     assert.equal(api.slots.shortSlotLabel('short'), 'short');
     failure = true;
     target.Property.Textures[0].TextureURL = 'https://example.com/broken.png';
     api.slots.drawTextureSlots(target);
     assert.equal(icons.at(-1)[0], 'Icons/Small/Warning.png');
+    assert.ok(icons.at(-1)[1] >= 1200 && icons.at(-1)[1] < 1590, 'warning icon sits inside alias bar');
     assert.equal(context.DrawHoverElements.length, 0);
     assert.ok(buttons.some(args => String(args[7]).includes('Image unavailable')));
     api.shared.state.currentListPage = 1;
@@ -5309,4 +5313,103 @@ test('customIcon integrates with handleSlotAction, PropertyData validation, Craf
     player.Appearance = [appendTarget];
     await api.importer.importConfig(appendTarget, 'append');
     assert.equal(appendTarget.Property.IconLayer, 2);
+});
+
+test('imageTrim crops transparent margins preserving aspect ratio and falls back safely on tainted canvas', () => {
+    // Pure buffer tests
+    const makeRgba = (w, h, fillRect) => {
+        const data = new Uint8ClampedArray(w * h * 4);
+        if (fillRect) {
+            for (let y = fillRect.y; y < fillRect.y + fillRect.h; y++) {
+                for (let x = fillRect.x; x < fillRect.x + fillRect.w; x++) {
+                    data[(y * w + x) * 4 + 3] = 255;
+                }
+            }
+        }
+        return data;
+    };
+
+    let tainted = false;
+    const drawCalls = [];
+    const makeFakeCanvas = () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({
+            drawImage: (...args) => drawCalls.push(args),
+            getImageData: (x, y, w, h) => {
+                if (tainted) throw new Error('SecurityError: tainted canvas');
+                return { data: makeRgba(w, h, { x: 20, y: 40, w: 60, h: 20 }) };
+            },
+        }),
+        toDataURL: () => 'data:image/png;base64,TRIMMED',
+    });
+
+    class FakeImage {
+        naturalWidth = 100;
+        naturalHeight = 100;
+        handlers = {};
+        addEventListener(name, cb) { this.handlers[name] = cb; }
+        set src(v) { this.handlers.load?.(); }
+    }
+
+    const { api, context } = session({
+        Image: FakeImage,
+        document: {
+            createElement: tag => tag === 'canvas' ? makeFakeCanvas() : {},
+            querySelectorAll: () => [],
+        },
+    });
+
+    // computeOpaqueBounds
+    assert.equal(api.imageTrim.computeOpaqueBounds(makeRgba(10, 10, null), 10, 10), null);
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(api.imageTrim.computeOpaqueBounds(makeRgba(100, 100, { x: 20, y: 40, w: 60, h: 20 }), 100, 100))),
+        { x: 20, y: 40, width: 60, height: 20 },
+    );
+
+    // expandBoundsWithPadding clamps and sets trimmed flag
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(api.imageTrim.expandBoundsWithPadding({ x: 0, y: 0, width: 100, height: 100 }, 100, 100))),
+        { x: 0, y: 0, width: 100, height: 100, trimmed: false },
+    );
+    const padded = api.imageTrim.expandBoundsWithPadding({ x: 20, y: 40, width: 60, height: 20 }, 100, 100, 0.03);
+    assert.equal(padded.trimmed, true);
+    assert.equal(padded.x, 18);
+    assert.equal(padded.y, 38);
+    assert.equal(padded.width, 64);
+    assert.equal(padded.height, 24);
+
+    // drawTrimmedFitted uses 9-arg drawImage preserving aspect ratio when trimmed
+    const ctxCalls = [];
+    const targetCtx = { drawImage: (...args) => ctxCalls.push(args) };
+    const trimmedImg = { naturalWidth: 100, naturalHeight: 100 };
+    assert.equal(api.imageTrim.drawTrimmedFitted(targetCtx, trimmedImg, 0, 0, 128, 128), true);
+    assert.equal(ctxCalls.length, 1);
+    assert.equal(ctxCalls[0].length, 9, 'trimmed draw uses source crop rectangle');
+    assert.deepEqual(ctxCalls[0].slice(1, 5), [18, 38, 64, 24]);
+    assert.deepEqual(ctxCalls[0].slice(5), [0, 40, 128, 48]);
+
+    // Tainted canvas falls back to 5-arg drawImage without throwing
+    tainted = true;
+    ctxCalls.length = 0;
+    const taintedImg = { naturalWidth: 100, naturalHeight: 100 };
+    assert.equal(api.imageTrim.drawTrimmedFitted(targetCtx, taintedImg, 10, 20, 100, 50), true);
+    assert.equal(ctxCalls.length, 1);
+    assert.equal(ctxCalls[0].length, 5, 'tainted fallback uses untrimmed 5-arg drawImage');
+    assert.deepEqual(ctxCalls[0].slice(1), [35, 20, 50, 50]);
+
+    // DOM icon auto-trimming uses trimmed data URL when image loads cleanly
+    tainted = false;
+    const s = api.settings.getSettings();
+    s.allowedDomains = ['example.com'];
+    const domImg = { src: './default.png', dataset: {}, style: {}, onerror: null, getAttribute: () => './default.png' };
+    assert.equal(api.customIcon.applyDomIconToImage(domImg, 'https://example.com/part.png', './default.png'), true);
+    assert.equal(domImg.src, 'data:image/png;base64,TRIMMED');
+    assert.equal(domImg.style.objectFit, 'contain');
+
+    // Also updates a second button immediately from cache without re-downloading
+    const domImg2 = { src: './default.png', dataset: {}, style: {}, onerror: null, getAttribute: () => './default.png' };
+    assert.equal(api.customIcon.applyDomIconToImage(domImg2, 'https://example.com/part.png', './default.png'), true);
+    assert.equal(domImg2.src, 'data:image/png;base64,TRIMMED');
+    void context;
 });
