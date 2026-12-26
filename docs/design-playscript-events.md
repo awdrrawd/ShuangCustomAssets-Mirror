@@ -112,15 +112,27 @@ export function isPlayScriptEventSupported() {
 
 ## 3. 数据模型、校验与导入导出（v8 兼容）
 
-### 3.1 UUID 生成与分配策略
+### 3.1 UUID 生成与分配策略（101 位 `BigInt` 扩展雪花算法）
 
-- **格式**：字符串（长度上限 64）。优先使用 `crypto.randomUUID()`；不支持时回退为时间戳 + `crypto.getRandomValues` / 随机十六进制串。
+- **格式**：纯十进制数字字符串（通常约 30 位，理论上限 31 位，远小于 64 字符上限）。**全程使用 `BigInt` 拼接并立即 `.toString(10)`，严禁转成 JS `Number` 或将 `BigInt` 直接写入 `item.Property`**（避免精度丢失或 `JSON.stringify` 报错）。
+- **位段结构（共 101 位）**：
+
+  | 位段 | 位宽 | 内容 | 作用 |
+  |---|---|---|---|
+  | 时间戳 `ts` | 41 位 | 相对固定纪元 `2025-01-01T00:00:00Z`（`1735689600000n`）的毫秒数（钳制 `>= 0n`） | 够用约 69 年；遇时钟回拨时取 `max(now, lastTs)` 顺延 |
+  | 用户 ID `uid` | 32 位 | 当前玩家 `Player.MemberNumber` 无符号 32 位（离线/不可用回退 `0n`） | 不取模、支持 42 亿账号，多账号同时生成绝不撞库 |
+  | 序列号 `seq` | 12 位 | 同毫秒内自增序号 `0..4095`（溢出时 `lastTs += 1n` 且归 0） | 同一账号同一毫秒连续生成不撞 |
+  | 随机盐 `rand16` | 16 位 | `crypto.getRandomValues(new Uint16Array(1))[0]`（不可用回退 `Math.floor(Math.random() * 65536)`） | 兜底同一账号双开浏览器或离线 `uid=0` 的情况 |
+
+  公式：`((ts << 60n) | (uid << 28n) | (seq << 16n) | rand16).toString(10)`
+
 - **独立性**：每个配置中的每个具体操作各自独立，例如：
   - 「位置 1 · 显示」与「位置 1 · 隐藏」是两个不同的 UUID；
   - 「位置 1 · 隐藏」与「位置 2 · 隐藏」是两个不同的 UUID；
   - 两份独立配置即使按钮同名，也各自分配。
 - **懒生成（Lazy Generation）**：只在玩家**首次点击某个操作旁的「生成剧本」**时生成并写入对应字段并持久化。未联动 PS 的道具不生成任何 UUID，避免膨胀道具属性和网络同步体积。
 - **稳定复用**：之后再次点击「生成剧本」或实际操作触发时，始终读取原 UUID，不覆盖、不重新生成。
+- **隐私说明**：UUID 仅在配置阶段生成并固定，运行期他人操作不会重新生成，因此不影响运行期沉浸匿名；二进制位拼接转十进制后肉眼也不直接露出明文 `MemberNumber`。
 
 ### 3.2 推荐存储结构（实体就近存储）
 
@@ -144,6 +156,33 @@ export function isPlayScriptEventSupported() {
    MuteBroadcast: false
    ```
    - 布尔值，默认 `false`（保持现有行为）。
+
+4. **v8 导出 JSON 示例（随道具配置完整导入导出）**：
+   ```json
+   {
+     "type": "ShuangCustomAssets",
+     "version": 8,
+     "muteBroadcast": true,
+     "restraintDisableEventId": "35860329481729304829104827199",
+     "textures": [
+       {
+         "Alias": "面纱",
+         "TextureURL": "https://...",
+         "PlayScriptEvents": {
+           "show": "35860329481729304829104827164",
+           "hide": "35860329481729304829104827165"
+         }
+       }
+     ],
+     "restraintStates": [
+       {
+         "id": "r1",
+         "name": "轻松背手 · 跪姿",
+         "eventId": "35860329481729304829104827180"
+       }
+     ]
+   }
+   ```
 
 ### 3.3 各模块校验与同步改造点
 
@@ -284,9 +323,12 @@ function itemFingerprint(item) {
   - 实现 UUID 生成、动态版本检测、`emitPlayScriptSetup`、`emitPlayScriptTrigger`、沉浸匿名判断；
   - 实现前后快照 diff（图层显隐 + 动作限制启停/切换/删除）与 `ChatRoomSyncItem` 远端去重；
   - 清理旧 `ItemEvent` 桥接代码。
-- **Phase 4 — Canvas UI「生成剧本」入口**
-  - 贴图列表每行操作旁（或编辑面板显隐旁）提供「显/隐」对应的「生成剧本」入口；
-  - 动作限制列表页各捆法行与「停用全部」提供「生成剧本」入口；
+- **Phase 4 — 分散式 Canvas UI（不挤爆现有列表）**
+  - **主贴图列表页**：左上角 `动作限制 (1000,25,220,50)` 正下方 `(1000,85,220,50)` 放「道具禁声：开/关」开关；槽位行不新增按钮，仅对已绑定显/隐事件的图层在「显示/隐藏」按钮右上角绘制绿色小圆点角标，并在悬停提示中显示已绑定动作与 UUID。
+  - **图层编辑页 → 独立「剧本事件」子页**：在 `Y=610, X=1435, W=170, H=40`（`背景移除/蒙版` 与 `拖移/等比` 之间的空闲行）新增 1 个「剧本事件」入口按钮（有绑定时亮绿并显示 `(1/2)` / `(2/2)`，悬停显示 UUID），点击进入宽敞的「图层剧本事件」子页（展示「显示图层时」「隐藏图层时」两块的完整 UUID + `生成/编辑剧本` + `复制 UUID` + `清除`）。进入子页时隐藏全部编辑页 DOM 输入框，右上角返回回到图层编辑页。
+  - **动作限制页**：捆法列表摘要末尾标 `[剧本✓]` + 悬停看完整 UUID；列表页底部 `Y=905..945` 放「停用动作限制 · 剧本事件」条；捆法编辑页在口部表情行下方 `Y=800..840` 放「启用此捆法 · 剧本事件」条（`保存/取消` 下移至 `Y=860`）。
+  - **防丢机制**：点击「生成剧本」新生成 UUID（或「清除」解绑）时立即静默写入 `item.Property` 并 `syncItemToServer(item, null, { beacon: false })`；新建未保存的图层/捆法点「生成剧本」前自动持久化，防止在 PS 写完剧本后回 SCA 取消导致 UUID 丢失。
+  - **无 PS 只读降级**：未安装 PlayScript 时，已有 UUID 依然完整可见并支持「复制」，仅禁用「生成/编辑剧本」按钮。
   - 统一根据 `isPlayScriptEventSupported()` 动态点亮/禁用，点击懒生成 UUID 并发送 `SCA:PlayScript:setup`；
   - 补齐七语词条（CN/TW/EN/DE/FR/RU/UA）。
 - **Phase 5 — 测试与实机联调**
@@ -309,4 +351,5 @@ function itemFingerprint(item) {
 ## 7. 联调前待与 PS 侧最终确认项
 
 1. **检测版本比较方式**：确认将 `globalThis.PlayScript?.scaEventVersion === 1` 放宽为 `Number(globalThis.PlayScript?.scaEventVersion) >= 1`（`detail.v` 保持 `1`）。
-2. **沉浸匿名口径**：确认是按 `Player.GetBlindLevel() >= 3` 即匿名，还是同时要求开启 `ImmersionSettings.SenseDepSetting` / 失聪等级；以及本次操作本身改变失明等级时按操作前还是操作后状态判断。
+2. **沉浸匿名口径**：确认是按 `Player.GetBlindLevel() >= 3` 即匿名，还是同时要求开启 `ImmersionSettings.SenseDepSetting` / 失聪等级；以及本次操作本身改变失明等级时按操作前还是操作后状态判断（当前实现取 `max(before, after) >= 3`）。
+3. **UUID 宽度与存储**：确认 PS 侧纯按不透明字符串存储与全等比对 `uuid`，不强转 64 位整数（SCA 扩展雪花为 101 位 `BigInt` 转十进制数字串，约 30 位字符）。
