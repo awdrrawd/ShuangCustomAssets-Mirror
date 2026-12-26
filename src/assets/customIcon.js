@@ -313,6 +313,37 @@ export function drawFittedCanvasImage(img, x, y, width, height) {
 }
 
 /**
+ * 解析 DrawItemPreview 对应的实际道具与权限判定角色：
+ * - BC 原版 ExtendedItemDrawHeader 会硬编码传 DrawItemPreview(DialogFocusItem, Player, X, Y)，
+ *   直接把 passedChar(=Player) 传给 getLiveTextureItem 会在 Player.Appearance 里按同部位同资产串台，
+ *   也会让加载范围/玩家屏蔽误按 Player 判定。
+ * - 仅当 item 为当前聚焦道具（DialogFocusItem / DialogFocusSourceItem）时，按 CharacterGetCurrent()
+ *   取目标角色并解析 live item；制作页预览（CraftingPreview）仍以 Player 作为权限判定角色。
+ * - 非聚焦道具（如换装挣扎时的 DialogStruggleNextItem）保留原 item，避免被同部位已穿戴道具覆盖。
+ * @param {any} item
+ * @param {any} [passedChar]
+ * @returns {{ item: any, character: any }}
+ */
+export function resolveDrawItemPreviewTarget(item, passedChar = null) {
+    const focusItem = typeof DialogFocusItem !== "undefined" ? DialogFocusItem : null;
+    const focusSource = typeof DialogFocusSourceItem !== "undefined" ? DialogFocusSourceItem : null;
+    const isFocused = Boolean(item && ((focusItem && item === focusItem) || (focusSource && item === focusSource)));
+    if (!isFocused) {
+        return { item, character: passedChar ?? null };
+    }
+    const current = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
+    const ownerChar = current ?? passedChar ?? null;
+    const liveItem = getLiveTextureItem(item, ownerChar);
+    const isCraftingPreview =
+        (typeof CraftingPreview !== "undefined" && ownerChar === CraftingPreview) ||
+        (typeof CurrentScreen !== "undefined" && CurrentScreen === "Crafting");
+    const policyChar = isCraftingPreview
+        ? (typeof Player !== "undefined" ? Player : passedChar ?? null)
+        : ownerChar;
+    return { item: liveItem, character: policyChar };
+}
+
+/**
  * 注册自定义道具图标相关 hooks：
  * - ElementButton.CreateForAsset / ReloadAssetIcons / CreateForActivity
  * - CraftingSlots._createButtonAllSections / CraftingModeSet
@@ -389,8 +420,8 @@ export function setupCustomIconHooks(HookManager) {
         safeHook("DrawItemPreview", 0, (args, next) => {
             const item = args?.[0];
             if (item?.Asset?.Name !== ASSET_NAME) return next(args);
-            const liveItem = getLiveTextureItem(item, args[1]);
-            const url = resolveCustomIconUrl(liveItem, args[1]);
+            const { item: targetItem, character: targetChar } = resolveDrawItemPreviewTarget(item, args[1]);
+            const url = resolveCustomIconUrl(targetItem, targetChar);
             const img = url ? resolveCanvasPreviewImage(url) : null;
             if (!img) return next(args);
             pendingCanvasIcon = img;
