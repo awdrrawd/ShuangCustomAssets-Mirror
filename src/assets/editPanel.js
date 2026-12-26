@@ -19,6 +19,7 @@ import {
     URL_BOX_X, URL_BOX_Y, URL_BOX_W, URL_BOX_H, FIELD_URL, FIELD_MASK_URL,
     MASK_URL_BOX_X, MASK_URL_BOX_Y, MASK_URL_BOX_W, MASK_URL_BOX_H, MASK_STEPPER_FIELDS,
     MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H,
+    PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H,
     TEXTURE_REFRESH_INTERVAL, TEXTURE_DRAG_REFRESH_INTERVAL,
     stepperPress,
     POSE_LABELS, getPoseKey, POSE_BAR_Y, POSE_TOGGLE_H, POSE_BUTTON_Y,
@@ -58,6 +59,11 @@ import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
 import { getLiveTextureItem } from "./textureFocus.js";
 import { drawMaskEditPage, handleMaskEditClick, isMaskConfigured, leaveMaskEditPage } from "./maskPanel.js";
+import {
+    drawLayerPlayScriptEventsPage, handleLayerPlayScriptEventsClick,
+    layerPlayScriptEventCount, layerPlayScriptTooltip, leaveLayerPlayScriptEventsPage
+} from "./playScriptEventPanel.js";
+import { sanitizePlayScriptEvents } from "./textureValidation.js";
 import {
     setMaskSources, getMaskTransformFields, setMaskSourceTransform,
     prepareMaskTransformEdit, getSelectedMaskSource, ensureMaskSourceTransformEntry
@@ -1247,7 +1253,7 @@ export function positionEditPanelInputs() {
         && state.currentView === "list";
     const maskShowing = showing && state.maskEditing;
     const maskInputsShowing = maskShowing && !state.maskPartSelecting;
-    const editShowing = showing && !maskShowing;
+    const editShowing = showing && !maskShowing && !state.playScriptEventsEditing;
     const maskTarget = maskShowing ? getEditTarget() : null;
     const maskUsesImage = resolveMaskSources(maskTarget).includes(MASK_SOURCE_IMAGE);
 
@@ -1475,6 +1481,20 @@ export function drawMaskButton() {
     const configured = isMaskConfigured(getEditTarget());
     DrawButton(MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H, t("editPanel.mask"),
         configured ? "#4CAF50" : "White", null, null, false);
+}
+
+/** 绘制「剧本事件」入口按钮（位于背景移除/蒙版与拖移/等比之间）：有绑定时亮绿并显示数量 */
+export function drawPlayScriptEventsButton() {
+    if (state.actionSwitchMode) return;
+    const count = layerPlayScriptEventCount(state.tempTextureData);
+    const label = count > 0
+        ? t("editPanel.playscript_events_count", [count])
+        : t("editPanel.playscript_events");
+    const hint = count > 0
+        ? layerPlayScriptTooltip(state.tempTextureData)
+        : t("editPanel.playscript_events_hint");
+    DrawButton(PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H,
+        label, count > 0 ? "#4CAF50" : "White", null, hint, false);
 }
 
 /**
@@ -1793,6 +1813,7 @@ export function createEditInputs(texture) {
     state._fieldsDirty = false;
     resetActionState();
     state.maskEditing = false;
+    state.playScriptEventsEditing = false;
     state.maskEditSource = null;
     state.maskPartSelecting = false;
     state.maskAutoConvertPending = false;
@@ -1947,6 +1968,11 @@ export function drawTextureEditPanel(item, textureIndex, data) {
         return;
     }
 
+    if (state.playScriptEventsEditing) {
+        drawLayerPlayScriptEventsPage(item, textureIndex);
+        return;
+    }
+
     if (state.actionSwitchMode === "special") {
         drawComboSelector();
     } else {
@@ -2004,6 +2030,7 @@ export function drawTextureEditPanel(item, textureIndex, data) {
     drawMirrorRow();
     drawRemoveBackgroundButton();
     drawMaskButton();
+    drawPlayScriptEventsButton();
 
     // 确认保存 / 删除此贴图（仅正常编辑模式，批量编辑页面有自己的"保存并返回"按钮）
     if (!state.actionSwitchMode) {
@@ -2041,6 +2068,11 @@ export function handleTextureEditClick(item, textureIndex, data) {
 
     if (state.maskEditing) {
         handleMaskEditClick(item, textureIndex, getEditTarget());
+        return;
+    }
+
+    if (state.playScriptEventsEditing) {
+        handleLayerPlayScriptEventsClick(item, textureIndex);
         return;
     }
 
@@ -2108,6 +2140,15 @@ export function handleTextureEditClick(item, textureIndex, data) {
         state.maskEditSource = null;
         state.maskPartSelecting = false;
         state.maskAutoConvertPending = true;
+        return;
+    }
+
+    // 剧本事件：进入图层剧本事件子页（仅正常编辑模式）
+    if (!state.actionSwitchMode && MouseIn(PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H)) {
+        if (item.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return;
+        resetDragState();
+        hideTransformOverlay();
+        state.playScriptEventsEditing = true;
         return;
     }
 
@@ -2182,9 +2223,10 @@ export function handleTextureEditClick(item, textureIndex, data) {
         finalTexture.MaskRotation = Math.max(-360, Math.min(360, toIntOr(state.tempTextureData?.MaskRotation, 0)));
         finalTexture.MaskMirrorH = state.tempTextureData?.MaskMirrorH === true;
         finalTexture.MaskMirrorV = state.tempTextureData?.MaskMirrorV === true;
-        // Preserve Visible
+        // Preserve Visible & PlayScriptEvents
         const existing = item.Property.Textures[textureIndex];
         finalTexture.Visible = (existing && existing.Visible !== undefined) ? existing.Visible : true;
+        finalTexture.PlayScriptEvents = sanitizePlayScriptEvents(state.tempTextureData?.PlayScriptEvents, true);
         // ActionSettings is already in finalTexture from the deep copy
 
         // 追踪字段

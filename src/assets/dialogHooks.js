@@ -20,6 +20,7 @@ import { state } from "./state.js";
 import { returnToListFromSubview } from "./listView.js";
 import { exitActionSwitchMode } from "./editPanel.js";
 import { leaveMaskEditPage } from "./maskPanel.js";
+import { leaveLayerPlayScriptEventsPage } from "./playScriptEventPanel.js";
 import { applyDomIconToImage, resolveCustomIconUrl } from "./customIcon.js";
 import { AssetManager } from "@sugarch/bc-asset-manager";
 
@@ -70,6 +71,11 @@ export function setupDialogHooks(HookManager) {
                 // 蒙版子页（含身体部位选择页）：右上角退出只返回图层编辑面板，与底部返回按钮一致
                 if (state.maskEditing) {
                     leaveMaskEditPage();
+                    return;
+                }
+                // 图层剧本事件子页：右上角退出只返回图层编辑面板
+                if (state.playScriptEventsEditing) {
+                    leaveLayerPlayScriptEventsPage();
                     return;
                 }
                 // 动作选择 / 批量编辑页面：退出并返回普通编辑面板（不退出整个对话框）

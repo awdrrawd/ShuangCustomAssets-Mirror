@@ -34,9 +34,14 @@ import {
     withDisplayNames,
 } from "./restraintNaming.js";
 import {
-    getRestraintModeSnapshot,
-    reportRestraintModeChange,
+    getPlayScriptItemSnapshot,
+    reportPlayScriptItemChanges,
+    isPlayScriptEventSupported,
+    generatePlayScriptEventId,
+    emitPlayScriptSetup,
 } from "./playScriptBridge.js";
+import { sanitizePlayScriptEventId } from "./textureValidation.js";
+import { copyPlayScriptUuid } from "./playScriptEventPanel.js";
 
 const PAGE_SIZE = 6;
 const LIST_START_Y = 455;
@@ -56,6 +61,19 @@ const LIST_BTN = {
     next: { x: 1490, w: 120 },
     back: { x: 1740, w: 180 },
 };
+const LIST_DISABLE_EVENT_ROW = {
+    y: 905,
+    h: 40,
+    labelX: 1125,
+    uuidX: 1220,
+    uuidW: 350,
+    genX: 1580,
+    genW: 135,
+    copyX: 1725,
+    copyW: 95,
+    clearX: 1830,
+    clearW: 95,
+};
 const TOP_ACCEPT = { x: 1885, y: 135, w: 90, h: 90 };
 
 const EDITOR = {
@@ -73,11 +91,24 @@ const EDITOR = {
     allowX: 1110,
     allowW: 134,
     allowGap: 6,
-    bottomY: 815,
+    bottomY: 860,
     saveX: 1280,
     cancelX: 1480,
     bottomW: 180,
     bottomH: 50,
+};
+const EDITOR_EVENT_ROW = {
+    y: 800,
+    h: 40,
+    labelX: 1055,
+    uuidX: 1110,
+    uuidW: 420,
+    genX: 1540,
+    genW: 140,
+    copyX: 1690,
+    copyW: 105,
+    clearX: 1805,
+    clearW: 105,
 };
 const LEVEL_OPTIONS = [0, 1, 2, 3, 4];
 const BTN_ICON_SIZE = 22;
@@ -106,8 +137,9 @@ function playerDisplayName() {
     return characterDisplayName(typeof Player !== "undefined" ? Player : null);
 }
 
-/** 房间内公开动作播报（与《自定义贴贴》的 announce 一致：Emote + MsgId） */
-function announceRestraint(message) {
+/** 房间内公开动作播报（与《自定义贴贴》的 announce 一致：Emote + MsgId；道具禁声时跳过） */
+function announceRestraint(message, item) {
+    if (item?.Property?.MuteBroadcast === true) return;
     try {
         if (typeof CurrentScreen !== "undefined" && CurrentScreen !== "ChatRoom") return;
         if (typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom()) return;
@@ -136,6 +168,9 @@ function buildStateSummary(restraintState) {
     }
     if (restraintState.mouthExpression) {
         parts.push(t("restraint.summary_mouth", [mouthExpressionLabel(restraintState.mouthExpression)]));
+    }
+    if (restraintState.eventId) {
+        parts.push(t("restraint.summary_script"));
     }
     return parts.length > 0 ? parts.join(" · ") : t("restraint.summary_unrestricted");
 }
@@ -193,6 +228,7 @@ function createNewState(item) {
         eyeExpression: "",
         gagLevel: 0,
         mouthExpression: "",
+        eventId: "",
     }, true);
 }
 
@@ -203,7 +239,7 @@ function askConfirm(message) {
 function deleteState(item, index) {
     const { item: target } = resolveRestraintItem(item);
     const property = touchProperty(target);
-    const beforeMode = getRestraintModeSnapshot(property);
+    const beforeSnap = getPlayScriptItemSnapshot(property);
     const states = getStates(target);
     const removed = states[index];
     if (!removed) return;
@@ -212,33 +248,37 @@ function deleteState(item, index) {
     property.RestraintStates = states;
     const active = normalizeRestraintProperty(property);
     syncAndRefresh(target, active, false);
-    reportRestraintModeChange(target, beforeMode, getRestraintModeSnapshot(property), { operatorName: playerDisplayName() });
+    reportPlayScriptItemChanges(target, beforeSnap, getPlayScriptItemSnapshot(property), {
+        actorUid: typeof Player !== "undefined" ? Player?.MemberNumber : undefined,
+    });
     showStatus(t("restraint.deleted"), "#4CAF50");
-    if (wasActive) announceRestraint(t("restraint.announce_disabled", [playerDisplayName()]));
+    if (wasActive) announceRestraint(t("restraint.announce_disabled", [playerDisplayName()]), target);
 }
 
 function activateState(item, id) {
     const { item: target } = resolveRestraintItem(item);
     const property = touchProperty(target);
-    const beforeMode = getRestraintModeSnapshot(property);
+    const beforeSnap = getPlayScriptItemSnapshot(property);
     const states = getStates(target);
     const previousActive = states.find(single => single.id === property.ActiveRestraintState) ?? null;
     property.RestraintStates = states;
     property.ActiveRestraintState = id && states.some(single => single.id === id) ? id : "";
     const active = normalizeRestraintProperty(property);
     syncAndRefresh(target, active, Boolean(active));
-    reportRestraintModeChange(target, beforeMode, getRestraintModeSnapshot(property), { operatorName: playerDisplayName() });
+    reportPlayScriptItemChanges(target, beforeSnap, getPlayScriptItemSnapshot(property), {
+        actorUid: typeof Player !== "undefined" ? Player?.MemberNumber : undefined,
+    });
     if (active) {
         showStatus(t("restraint.activated", [active.name]), "#4CAF50");
         const who = playerDisplayName();
         if (previousActive && previousActive.id !== active.id) {
-            announceRestraint(t("restraint.announce_switched", [who, active.name]));
+            announceRestraint(t("restraint.announce_switched", [who, active.name]), target);
         } else {
-            announceRestraint(t("restraint.announce_enabled", [who, active.name]));
+            announceRestraint(t("restraint.announce_enabled", [who, active.name]), target);
         }
     } else {
         showStatus(t("restraint.deactivated"), "#FFB74D");
-        if (previousActive) announceRestraint(t("restraint.announce_disabled", [playerDisplayName()]));
+        if (previousActive) announceRestraint(t("restraint.announce_disabled", [playerDisplayName()]), target);
     }
 }
 
@@ -266,7 +306,6 @@ function saveEditor(item) {
     }
     const { item: target } = resolveRestraintItem(item);
     const property = touchProperty(target);
-    const beforeMode = getRestraintModeSnapshot(property);
     const states = getStates(target);
     const index = state.restraintEditIndex;
     const autoName = state.restraintDraftAutoName || !(draft.name || "").trim();
@@ -299,7 +338,6 @@ function saveEditor(item) {
     const editedIsActive = !!active && state.restraintEditIndex >= 0
         && property.RestraintStates[state.restraintEditIndex]?.id === active.id;
     syncAndRefresh(target, active, editedIsActive);
-    reportRestraintModeChange(target, beforeMode, getRestraintModeSnapshot(property), { operatorName: playerDisplayName() });
     state.restraintEditIndex = -1;
     state.restraintDraft = null;
     state.restraintDraftAutoName = false;
@@ -361,8 +399,11 @@ export function drawRestraintList(item) {
             isActive ? t("restraint.active") : t("restraint.enable"),
             isActive ? "#4CAF50" : "#666666", null,
             isActive ? t("restraint.deactivate_hint") : t("restraint.enable_hint"), false);
+        const infoHint = single.eventId
+            ? `${t("restraint.edit_hint")} | ${t("restraint.event_uuid_hint", [single.eventId])}`
+            : t("restraint.edit_hint");
         DrawButton(LIST_ROW.info.x, y, LIST_ROW.info.w, ROW_BTN_H,
-            single.name, "White", null, t("restraint.edit_hint"), false);
+            single.name, "White", null, infoHint, false);
         DrawButton(LIST_ROW.edit.x, y, LIST_ROW.edit.w, ROW_BTN_H,
             t("restraint.edit"), "White", null, t("restraint.edit_hint"), false);
         DrawButton(LIST_ROW.del.x, y, LIST_ROW.del.w, ROW_BTN_H,
@@ -394,6 +435,30 @@ export function drawRestraintList(item) {
         t("restraint.back"), "White", null, t("restraint.back_hint"), false);
     DrawButton(TOP_ACCEPT.x, TOP_ACCEPT.y, TOP_ACCEPT.w, TOP_ACCEPT.h,
         "", "White", "Icons/Accept.png", t("restraint.back_hint"));
+
+    // 停用全部限制 · 剧本事件横条
+    const { item: target } = resolveRestraintItem(item);
+    const disableUuid = sanitizePlayScriptEventId(target?.Property?.RestraintDisableEventId);
+    const psSupported = isPlayScriptEventSupported();
+    const row = LIST_DISABLE_EVENT_ROW;
+    DrawText(t("restraint.disable_event"), row.labelX, row.y + row.h / 2, "White", "Black");
+    if (typeof DrawTextFit === "function") {
+        DrawTextFit(disableUuid ? disableUuid : t("playScript.unbound"),
+            row.uuidX + row.uuidW / 2, row.y + row.h / 2, row.uuidW - 10,
+            disableUuid ? "#80DEEA" : "#BDBDBD");
+    } else {
+        DrawText(disableUuid || t("playScript.unbound"),
+            row.uuidX + row.uuidW / 2, row.y + row.h / 2,
+            disableUuid ? "#80DEEA" : "#BDBDBD", "Black");
+    }
+    DrawButton(row.genX, row.y, row.genW, row.h,
+        disableUuid ? t("playScript.edit") : t("playScript.generate"),
+        psSupported ? (disableUuid ? "#4CAF50" : "#2196F3") : "#777777",
+        null, psSupported ? "" : t("playScript.ps_required"), !psSupported);
+    if (disableUuid) {
+        DrawButton(row.copyX, row.y, row.copyW, row.h, t("playScript.copy"), "White", null, "", false);
+        DrawButton(row.clearX, row.y, row.clearW, row.h, t("playScript.clear"), "#f7aaaa", null, "", false);
+    }
 }
 
 /**
@@ -411,6 +476,38 @@ export function handleRestraintListClick(item) {
     }
     if (MouseIn(LIST_BTN.create.x, LIST_BOTTOM_Y, LIST_BTN.create.w, LIST_BOTTOM_H)) {
         createNewState(item);
+        return;
+    }
+
+    // 停用全部限制 · 剧本事件横条点击
+    const disableRow = LIST_DISABLE_EVENT_ROW;
+    const { item: disableTarget } = resolveRestraintItem(item);
+    const disableProperty = touchProperty(disableTarget);
+    const disableUuid = sanitizePlayScriptEventId(disableProperty.RestraintDisableEventId);
+    if (MouseIn(disableRow.genX, disableRow.y, disableRow.genW, disableRow.h)) {
+        if (!isPlayScriptEventSupported()) {
+            showStatus(t("playScript.ps_required"), "#FFB74D");
+            return;
+        }
+        const eventId = disableUuid || generatePlayScriptEventId();
+        if (!disableUuid) {
+            disableProperty.RestraintDisableEventId = eventId;
+            syncItemToServer(disableTarget, null, { beacon: false });
+        }
+        emitPlayScriptSetup(eventId, t("playScript.restraint_disable_label"));
+        showStatus(t("playScript.setup_sent"), "#4CAF50");
+        return;
+    }
+    if (disableUuid && MouseIn(disableRow.copyX, disableRow.y, disableRow.copyW, disableRow.h)) {
+        copyPlayScriptUuid(disableUuid);
+        return;
+    }
+    if (disableUuid && MouseIn(disableRow.clearX, disableRow.y, disableRow.clearW, disableRow.h)) {
+        if (askConfirm(t("playScript.clear_confirm"))) {
+            disableProperty.RestraintDisableEventId = "";
+            syncItemToServer(disableTarget, null, { beacon: false });
+            showStatus(t("playScript.cleared"), "#FFB74D");
+        }
         return;
     }
     if (totalPages > 1) {
@@ -533,6 +630,33 @@ export function drawRestraintEditor(item) {
     });
     drawEyeMouthSections(draft);
 
+    // 启用此捆法 · 剧本事件行
+    const eventUuid = sanitizePlayScriptEventId(draft.eventId);
+    const psSupported = isPlayScriptEventSupported();
+    const erow = EDITOR_EVENT_ROW;
+    DrawText(t("playScript.event_label"), erow.labelX, erow.y + erow.h / 2, "White", "Black");
+    if (typeof DrawTextFit === "function") {
+        DrawTextFit(eventUuid || t("playScript.unbound"),
+            erow.uuidX + erow.uuidW / 2, erow.y + erow.h / 2, erow.uuidW - 10,
+            eventUuid ? "#80DEEA" : "#BDBDBD");
+    } else {
+        DrawText(eventUuid || t("playScript.unbound"),
+            erow.uuidX + erow.uuidW / 2, erow.y + erow.h / 2,
+            eventUuid ? "#80DEEA" : "#BDBDBD", "Black");
+    }
+    DrawButton(erow.genX, erow.y, erow.genW, erow.h,
+        eventUuid ? t("playScript.edit") : t("playScript.generate"),
+        psSupported ? (eventUuid ? "#4CAF50" : "#2196F3") : "#777777",
+        null, psSupported ? "" : t("playScript.ps_required"), !psSupported);
+    if (eventUuid) {
+        DrawButton(erow.copyX, erow.y, erow.copyW, erow.h, t("playScript.copy"), "White", null, "", false);
+        DrawButton(erow.clearX, erow.y, erow.clearW, erow.h, t("playScript.clear"), "#f7aaaa", null, "", false);
+    }
+
+    if (state.statusMessage && Date.now() < state.statusMessageExpiry) {
+        DrawText(state.statusMessage.text, 1500, 932, state.statusMessage.color, "Black");
+    }
+
     DrawButton(EDITOR.saveX, EDITOR.bottomY, EDITOR.bottomW, EDITOR.bottomH,
         t("restraint.save"), "#4CAF50", null, t("restraint.save_hint"), false);
     DrawButton(EDITOR.cancelX, EDITOR.bottomY, EDITOR.bottomW, EDITOR.bottomH,
@@ -595,4 +719,71 @@ export function handleRestraintEditorClick(item) {
     if (applyOptionClick(draft, EYE_STATE_ROW, ["", "Open", "Closed"], "eyeExpression")) return;
     if (applyOptionClick(draft, MOUTH_GAG_ROW, [0, 1, 2, 3, 4], "gagLevel")) return;
     if (applyOptionClick(draft, MOUTH_STATE_ROW, ["", "Open", "Closed", "Tongue"], "mouthExpression")) return;
+
+    // 启用此捆法 · 剧本事件行点击（新生成/清除均立即静默落盘防丢）
+    const erow = EDITOR_EVENT_ROW;
+    const eventUuid = sanitizePlayScriptEventId(draft.eventId);
+    if (MouseIn(erow.genX, erow.y, erow.genW, erow.h)) {
+        if (!isPlayScriptEventSupported()) {
+            showStatus(t("playScript.ps_required"), "#FFB74D");
+            return;
+        }
+        const { item: target } = resolveRestraintItem(item);
+        const property = touchProperty(target);
+        const states = getStates(target);
+        const index = state.restraintEditIndex;
+        const otherNames = states.filter((_, i) => i !== index).map(single => single.name);
+        const displayName = state.restraintDraftAutoName
+            ? autoStateName(draft, otherNames)
+            : draft.name || autoStateName(draft, otherNames);
+
+        const eventId = eventUuid || generatePlayScriptEventId();
+        if (!eventUuid) {
+            draft.eventId = eventId;
+            if (index >= 0 && index < states.length) {
+                states[index] = { ...states[index], eventId };
+                property.RestraintStates = states;
+                syncItemToServer(target, null, { beacon: false });
+            } else {
+                // 新建尚未保存的捆法：先自动持久化该捆法再发 setup，防止回 SCA 点取消丢 UUID
+                if (states.length >= RESTRAINT_MAX_STATES) {
+                    showStatus(t("restraint.max", [RESTRAINT_MAX_STATES]), "#E53935");
+                    return;
+                }
+                const autoName = state.restraintDraftAutoName || !(draft.name || "").trim();
+                const cleaned = sanitizeRestraintState({ ...draft, name: (draft.name || "").trim(), eventId }, states.length);
+                if (cleaned) {
+                    if (autoName || !cleaned.name) cleaned.name = autoStateName(cleaned, otherNames);
+                    if (states.some(single => single.id === cleaned.id)) cleaned.id = nextStateId(states);
+                    states.push(cleaned);
+                    property.RestraintStates = states;
+                    state.restraintEditIndex = states.length - 1;
+                    draft.id = cleaned.id;
+                    syncItemToServer(target, null, { beacon: false });
+                }
+            }
+        }
+        emitPlayScriptSetup(eventId, t("playScript.restraint_enable_label", [displayName]));
+        showStatus(t("playScript.setup_sent"), "#4CAF50");
+        return;
+    }
+    if (eventUuid && MouseIn(erow.copyX, erow.y, erow.copyW, erow.h)) {
+        copyPlayScriptUuid(eventUuid);
+        return;
+    }
+    if (eventUuid && MouseIn(erow.clearX, erow.y, erow.clearW, erow.h)) {
+        if (askConfirm(t("playScript.clear_confirm"))) {
+            draft.eventId = "";
+            const { item: target } = resolveRestraintItem(item);
+            const property = touchProperty(target);
+            const states = getStates(target);
+            if (state.restraintEditIndex >= 0 && state.restraintEditIndex < states.length) {
+                states[state.restraintEditIndex] = { ...states[state.restraintEditIndex], eventId: "" };
+                property.RestraintStates = states;
+                syncItemToServer(target, null, { beacon: false });
+            }
+            showStatus(t("playScript.cleared"), "#FFB74D");
+        }
+        return;
+    }
 }

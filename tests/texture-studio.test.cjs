@@ -379,3 +379,30 @@ test("studio auto cutout matches the plugin edge behavior", () => {
         { tolerance: 255, feather: 0 }
     ), 0);
 });
+
+test("PlayScriptEvents and top-level PlayScript metadata survive texture studio normalization and export", () => {
+    const normalized = core.normalizeTexture({
+        TextureURL: "https://example.com/a.png",
+        PlayScriptEvents: { show: " 1001 ", hide: "1002", bogus: "drop", empty: "   " }
+    });
+    assert.deepEqual(normalized.PlayScriptEvents, { show: "1001", hide: "1002" });
+
+    const base = {
+        type: "ShuangCustomAssets",
+        version: 8,
+        muteBroadcast: true,
+        restraintDisableEventId: "9009",
+        restraintStates: [{ id: "r1", name: "Tie", eventId: "2001" }],
+        textures: [{ TextureURL: "https://example.com/old.png", PlayScriptEvents: { show: "1001" } }],
+        overridePriority: {}
+    };
+    const updated = core.buildConfig({
+        texture: { TextureURL: "https://example.com/new.png", PlayScriptEvents: { hide: "1002" } },
+        layerIndex: 0,
+        baseConfig: base
+    });
+    assert.equal(updated.muteBroadcast, true);
+    assert.equal(updated.restraintDisableEventId, "9009");
+    assert.equal(updated.restraintStates[0].eventId, "2001");
+    assert.deepEqual(updated.textures[0].PlayScriptEvents, { hide: "1002" });
+});

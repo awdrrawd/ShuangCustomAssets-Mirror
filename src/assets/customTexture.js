@@ -1,6 +1,6 @@
 import { messages } from "../i18n/messages.js";
 import { t } from "../i18n/index.js";
-import { sanitizeTexturePreservingUnknown } from "./textureValidation.js";
+import { sanitizeTexturePreservingUnknown, sanitizePlayScriptEventId } from "./textureValidation.js";
 /**
  * 自定义贴图道具 - 游戏多图层版本
  * 每个贴图对应一个游戏图层
@@ -126,6 +126,8 @@ const extended = {
         // 动作限制（捆法）及派生给 BC 的原生姿势/效果字段
         RestraintStates: [],
         ActiveRestraintState: "",
+        RestraintDisableEventId: "",
+        MuteBroadcast: false,
         SetPose: [],
         AllowActivePose: [],
         Effect: [],
@@ -143,6 +145,8 @@ const extended = {
             if (!item.Property) item.Property = { ...DEFAULT_PROPS };
             if (!item.Property.Textures) item.Property.Textures = [];
             item.Property.IconLayer = sanitizeIconLayer(item.Property.IconLayer);
+            item.Property.MuteBroadcast = item.Property.MuteBroadcast === true;
+            item.Property.RestraintDisableEventId = sanitizePlayScriptEventId(item.Property.RestraintDisableEventId);
             // 兼容旧数据：v5 及以前用单一 HideBody 开关，v6 拆为 头部/上半身/下半身 三个
             // 旧 HideBody=true 时，三个新分类全部置 true（等价于原来的「隐藏整个身体」），然后删除旧字段
             if (item.Property.HideBody === true) {
@@ -186,6 +190,7 @@ const extended = {
             state.maskAutoConvertPending = false;
             state.maskTextureGeometry = null;
             state.returnToMaskAfterTrust = false;
+            state.playScriptEventsEditing = false;
             state.originalEditTexture = null;
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
@@ -308,6 +313,7 @@ const extended = {
             state.maskAutoConvertPending = false;
             state.maskTextureGeometry = null;
             state.returnToMaskAfterTrust = false;
+            state.playScriptEventsEditing = false;
             state.originalEditTexture = null;
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;

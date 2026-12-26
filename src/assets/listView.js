@@ -19,6 +19,7 @@ import { Logger } from "@lib/utils.js";
 import { extractDomain, addDomainToWhitelist, isPlayerBlocked, togglePlayerBlocked } from "./settings.js";
 import { sanitizeIconLayer, refreshCraftingAssetButton } from "./customIcon.js";
 import { getLiveTextureItem } from "./textureFocus.js";
+import { getPlayScriptItemSnapshot, reportPlayScriptItemChanges } from "./playScriptBridge.js";
 
 // 隐藏设置页布局：异常保护行 + 8 个分类行；说明改为悬浮提示，不再占用纵向空间
 const HIDE_GUARD_Y = 450;
@@ -26,6 +27,7 @@ const HIDE_ROWS_START_Y = 505;
 const HIDE_ROW_HEIGHT = 55;
 const HIDE_DETAIL_BTN = { x: 1730, w: 140, h: 40 };
 const RESTRAINT_OPEN_BTN = { x: 1000, y: 25, w: 220, h: 50 };
+const MUTE_BROADCAST_BTN = { x: 1000, y: 85, w: 220, h: 50 };
 
 /**
  * 绘制添加可信域名确认页面
@@ -188,6 +190,11 @@ export function drawTextureListMain(item, data, locked = false) {
     DrawButton(RESTRAINT_OPEN_BTN.x, RESTRAINT_OPEN_BTN.y, RESTRAINT_OPEN_BTN.w, RESTRAINT_OPEN_BTN.h,
         t("restraint.button"), "#8E24AA", null, t("restraint.button_hint"), false);
 
+    const muted = item.Property?.MuteBroadcast === true;
+    DrawButton(MUTE_BROADCAST_BTN.x, MUTE_BROADCAST_BTN.y, MUTE_BROADCAST_BTN.w, MUTE_BROADCAST_BTN.h,
+        t(muted ? "listView.mute_broadcast_on" : "listView.mute_broadcast_off"),
+        muted ? "#FF9800" : "White", null, t("listView.mute_broadcast_hint"), locked);
+
     // 隐藏设置跳转（右上角图标按钮）
     DrawButton(1665, 25, 90, 90, "", "White", "Icons/Naked.png",
         t("listView.hide_settings_hide_body_parts_clothing"));
@@ -250,6 +257,19 @@ export function handleTextureListClick(item, data) {
     if (MouseIn(RESTRAINT_OPEN_BTN.x, RESTRAINT_OPEN_BTN.y, RESTRAINT_OPEN_BTN.w, RESTRAINT_OPEN_BTN.h)) {
         state.currentView = "restraintList";
         state.restraintPage = 0;
+        return;
+    }
+
+    // 道具禁声开关：静默同步，不发公屏编辑广播
+    if (MouseIn(MUTE_BROADCAST_BTN.x, MUTE_BROADCAST_BTN.y, MUTE_BROADCAST_BTN.w, MUTE_BROADCAST_BTN.h)) {
+        const C = CharacterGetCurrent();
+        if (item.Property?.LockedBy && (!C || !DialogCanUnlock(C, item))) return;
+        if (!item.Property) item.Property = { ...DEFAULT_PROPS, Textures: [] };
+        item.Property.MuteBroadcast = item.Property.MuteBroadcast !== true;
+        const muted = item.Property.MuteBroadcast;
+        syncItemToServer(item, null, { beacon: false });
+        showStatus(t(muted ? "listView.mute_broadcast_on_status" : "listView.mute_broadcast_off_status"),
+            muted ? "#4CAF50" : "#FFB74D");
         return;
     }
 
@@ -393,6 +413,7 @@ export function returnToListFromSubview() {
     state.currentEditTexture = -1;
     state.tempTextureData = null;
     state.maskEditing = false;
+    state.playScriptEventsEditing = false;
     state.maskPartSelecting = false;
     state.returnToMaskAfterTrust = false;
     state.originalEditTexture = null;
@@ -423,8 +444,16 @@ export function handleSlotAction(item, data, action, index) {
         if (alias === null) return;
         texture.Alias = alias.trim().slice(0, 200);
     } else if (action === "visible" && texture) {
+        const beforeSnap = getPlayScriptItemSnapshot(item.Property);
         texture.Visible = texture.Visible === false;
         texture.CurrentConfigurator = Player.MemberNumber || 0;
+        syncItemToServer(item);
+        refreshCraftingAssetButton(item);
+        if (C) CharacterRefresh(C, false, false);
+        reportPlayScriptItemChanges(item, beforeSnap, getPlayScriptItemSnapshot(item.Property), {
+            actorUid: Player?.MemberNumber,
+        });
+        return;
     } else if (action === "icon" && texture) {
         if (sanitizeIconLayer(item.Property.IconLayer) === index) {
             item.Property.IconLayer = -1;

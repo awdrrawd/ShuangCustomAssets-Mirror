@@ -117,7 +117,9 @@ export function syncItemToServer(item, owner = null, { beacon = true } = {}) {
     const key = itemKeyOf(item);
     const snap = JSON.stringify(item.Property ?? {});
     const prev = snapshotStore.get(key);
-    if (beacon && prev !== undefined && prev !== snap) {
+    // 道具禁声：仅屏蔽该 SCA 道具自身的公屏编辑广播，不影响 snapshotStore 更新（避免解除禁声时补播旧改动）
+    const muted = item?.Property?.MuteBroadcast === true;
+    if (beacon && !muted && prev !== undefined && prev !== snap) {
         const now = Date.now();
         const last = lastBroadcast.get(key) || 0;
         if (now - last >= BEACON_DEBOUNCE_MS) {

@@ -53,6 +53,9 @@ export const DEFAULT_TEXTURE = {
     // 启用后按匹配层覆盖全局参数；未设置的字段自动回退到上一层
     // 格式: { "Yoked+Kneel": { enabled: true, OffsetX: 15, TextureURL: "..." }, ... }
     ActionSettings: {},
+    // === PlayScript 事件 UUID（懒生成，随图层移动/导入导出）===
+    // 格式: { show?: "<uuid>", hide?: "<uuid>" }
+    PlayScriptEvents: {},
     // === 追踪字段 ===
     TextureURLSource: 0,       // 此贴图 URL 是谁添加的（MemberNumber，0=未追踪）
     CurrentConfigurator: 0,    // 最近一次谁修改了此贴图参数（MemberNumber，0=未追踪）
@@ -84,6 +87,10 @@ export const DEFAULT_PROPS = {
     // 动作限制（捆法）：玩家自定义的多个状态，控制允许姿势、失明/混淆效果与眼口表情
     RestraintStates: [],
     ActiveRestraintState: "",
+    // 动作限制全部停用时触发的 PlayScript 事件 UUID（懒生成）
+    RestraintDisableEventId: "",
+    // 道具禁声：仅关闭此 SCA 道具自身发出的公屏默认修改广播（不影响 PlayScript 剧本与原生消息）
+    MuteBroadcast: false,
     // 由当前激活捆法派生并写入 BC 原生属性；保留在默认值里让制作/备份/校验都能识别
     SetPose: [],
     AllowActivePose: [],
@@ -426,6 +433,11 @@ export const MASK_BTN_X = 1620;      // 编辑图层页「蒙版」按钮 X（�
 export const MASK_BTN_Y = 560;
 export const MASK_BTN_W = 170;
 export const MASK_BTN_H = 40;
+// 编辑图层页「剧本事件」入口按钮（位于背景移除/蒙版与拖移/等比之间的空闲行）
+export const PLAYSCRIPT_BTN_X = 1435;
+export const PLAYSCRIPT_BTN_Y = 610;
+export const PLAYSCRIPT_BTN_W = 170;
+export const PLAYSCRIPT_BTN_H = 40;
 export const MASK_SHAPE_Y = 398;
 export const MASK_SHAPE_START_X = 1100;
 export const MASK_SHAPE_BTN_W = 126;

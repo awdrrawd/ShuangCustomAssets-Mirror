@@ -161,6 +161,7 @@ export function sanitizeRestraintState(raw, index = 0) {
         eyeExpression: cleanEnum(raw.eyeExpression, RESTRAINT_EYE_EXPRESSIONS),
         gagLevel: cleanLevel(raw.gagLevel, RESTRAINT_GAG_LEVELS),
         mouthExpression: cleanEnum(raw.mouthExpression, RESTRAINT_MOUTH_EXPRESSIONS),
+        eventId: cleanText(raw.eventId, MAX_ID_LENGTH),
     };
 }
 

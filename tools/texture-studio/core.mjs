@@ -492,6 +492,19 @@ function collectKnownActionEntries(raw) {
     return result;
 }
 
+const PLAYSCRIPT_KNOWN_EVENT_KEYS = new Set(["show", "hide"]);
+
+function sanitizePlayScriptEvents(raw) {
+    if (!isRecord(raw)) return {};
+    const result = {};
+    for (const [key, value] of Object.entries(raw)) {
+        if (!PLAYSCRIPT_KNOWN_EVENT_KEYS.has(key) || typeof value !== "string") continue;
+        const clean = value.trim().slice(0, 64);
+        if (clean) result[key] = clean;
+    }
+    return result;
+}
+
 /** Mirrors sanitizeTexture; throws on non-objects like the importer does. */
 export function normalizeTexture(raw) {
     if (!isRecord(raw)) throw new Error("Invalid texture configuration");
@@ -501,6 +514,7 @@ export function normalizeTexture(raw) {
         result[key] = Number.isSafeInteger(raw[key]) && raw[key] > 0 ? raw[key] : 0;
     }
     result.ActionSettings = collectKnownActionEntries(raw);
+    result.PlayScriptEvents = sanitizePlayScriptEvents(raw.PlayScriptEvents);
     return result;
 }
 

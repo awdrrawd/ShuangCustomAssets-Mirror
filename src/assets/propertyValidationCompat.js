@@ -170,6 +170,15 @@ function validateActiveRestraintState(prop) {
     return { status: "ok", value: prop.trim().slice(0, 64) };
 }
 
+/** RestraintDisableEventId：动作限制全部停用时触发的 PlayScript 事件 UUID */
+function validateEventId(prop) {
+    if (prop == null) return { status: "ok", value: "" };
+    if (typeof prop !== "string") {
+        return { status: "error", value: "", errorDescription: ["Invalid 'RestraintDisableEventId': expected a string"] };
+    }
+    return { status: "ok", value: prop.trim().slice(0, 64) };
+}
+
 /** SetPose / AllowActivePose：BC 原生字段；旧版未注册时做姿势名清洗保底 */
 function validatePoseList(prop) {
     if (!Array.isArray(prop)) {
@@ -275,6 +284,7 @@ export function registerScaPropertyData() {
     register("HideOverrides", ASSET_NAME, validateHideOverrides);
     register("RestraintStates", ASSET_NAME, validateRestraintStates);
     register("ActiveRestraintState", ASSET_NAME, validateActiveRestraintState);
+    register("RestraintDisableEventId", ASSET_NAME, validateEventId);
     register("SetPose", ASSET_NAME, validatePoseList);
     register("AllowActivePose", ASSET_NAME, validatePoseList);
     register("Effect", ASSET_NAME, validateEffectList);
