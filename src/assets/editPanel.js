@@ -54,6 +54,7 @@ import { getCorsImage, Logger, hideNumberInputSpinner } from "@lib/utils.js";
 import { expressionValueLabel } from "../lib/expressionLabels.js";
 import { BLINK_ACTION_ICON, expressionIconPath, poseIconPath } from "../lib/actionIcons.js";
 import { drawIconLabelButton } from "./iconLabelButton.js";
+import { drawHoverTooltip } from "./hoverTooltip.js";
 import { getAnimatedImage } from "@lib/gifPlayer.js";
 import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
@@ -1467,13 +1468,29 @@ export function drawMirrorRow() {
 }
 
 /**
+ * 把悬浮提示放到光标右侧并交给 DrawHoverElements 统一置顶绘制，
+ * 避免 BC 原生 DrawButton 向左展开的提示框被左侧 DOM 数值输入框遮挡。
+ */
+function scheduleRightSideTooltip(text, width = 520) {
+    if (!text) return;
+    if (typeof DrawHoverElements !== "undefined" && Array.isArray(DrawHoverElements)) {
+        DrawHoverElements.push(() => drawHoverTooltip(text, width));
+    } else {
+        drawHoverTooltip(text, width);
+    }
+}
+
+/**
  * 绘制「背景移除」开关（镜像行右侧空位，坐标固定 1435,560）。
  * 容差/羽化是全局设置，这里只做每图层开关。
  */
 export function drawRemoveBackgroundButton() {
     const enabled = getEditTarget()?.RemoveBackground === true;
     DrawButton(1435, 560, 170, 40, t("editPanel.remove_background"),
-        enabled ? "#4CAF50" : "White", null, t("editPanel.remove_background_help"), false);
+        enabled ? "#4CAF50" : "White", null, null, false);
+    if (MouseIn(1435, 560, 170, 40)) {
+        scheduleRightSideTooltip(t("editPanel.remove_background_help"), 520);
+    }
 }
 
 /** 绘制「蒙版」入口按钮（背景移除右侧）：已配置蒙版时绿色，点击进入蒙版子页 */
@@ -1491,10 +1508,13 @@ export function drawPlayScriptEventsButton() {
         ? t("editPanel.playscript_events_count", [count])
         : t("editPanel.playscript_events");
     const hint = count > 0
-        ? layerPlayScriptTooltip(state.tempTextureData)
+        ? layerPlayScriptTooltip(state.tempTextureData).replace(" | ", "\n")
         : t("editPanel.playscript_events_hint");
     DrawButton(PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H,
-        label, count > 0 ? "#4CAF50" : "White", null, hint, false);
+        label, count > 0 ? "#4CAF50" : "White", null, null, false);
+    if (MouseIn(PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H)) {
+        scheduleRightSideTooltip(hint, 520);
+    }
 }
 
 /**
