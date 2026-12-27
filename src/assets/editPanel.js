@@ -1073,7 +1073,7 @@ export function setupStepperListeners() {
  * 会马上清空 barDrag.fieldId，导致 BAR 只能点击跳变、无法真正按住拖动
  */
 function tryStartBarDrag() {
-    if (state.currentEditTexture < 0 || state.actionSwitchMode === "select") return;
+    if (state.currentEditTexture < 0 || state.currentView !== "list" || state.actionSwitchMode === "select" || state.maskEditing) return;
     for (const field of BAR_FIELDS) {
         const barTop = field.y + STEPPER_INPUT_H / 2 - BAR_HANDLE_SIZE / 2;
         if (MouseIn(BAR_TRACK_X - BAR_HANDLE_SIZE / 2, barTop, BAR_TRACK_W + BAR_HANDLE_SIZE, BAR_HANDLE_SIZE)) {
@@ -1392,7 +1392,7 @@ export function handleBarFieldClick(field) {
  */
 export function updateBarDrag() {
     if (!barDrag.fieldId) return;
-    if (!state._pointerDown) {
+    if (!state._pointerDown || state.currentView !== "list" || state.actionSwitchMode === "select" || state.maskEditing) {
         barDrag.fieldId = null;
         return;
     }
@@ -1580,7 +1580,7 @@ export function handleScaleDragButtonClick() {
 }
 
 function canDragPreview(target, item) {
-    return state._pointerDown && target && item && state.actionSwitchMode !== "select" &&
+    return state._pointerDown && target && item && state.currentView === "list" && !state.maskEditing && state.actionSwitchMode !== "select" &&
         MouseX >= 0 && MouseX <= 1000 && MouseY >= 0 && MouseY <= 1000 &&
         (!item.Property?.LockedBy || DialogCanUnlock(CharacterGetCurrent(), item));
 }
@@ -1645,7 +1645,7 @@ export function updateDragMove() {
  * 长按时间越长，步进间隔越短、步长越大
  */
 export function updateSteppers() {
-    if (!state._pointerDown) {
+    if (!state._pointerDown || state.currentView !== "list" || state.actionSwitchMode === "select" || (state.maskEditing && state.maskPartSelecting)) {
         stepperPress.fieldId = null;
         return;
     }

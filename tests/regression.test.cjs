@@ -1494,6 +1494,113 @@ test('top-right dialog exit from mask subpage returns to layer edit panel', () =
     assert.equal(api.shared.state.currentEditTexture, 0, '应停留在图层编辑面板而不是返回列表');
 });
 
+test('mask editing and body-part selection do not leak pointer events to hidden priority/rotation/opacity bars or hidden mask steppers', () => {
+    const docListeners = new Map();
+    const winListeners = new Map();
+    const register = (map) => (type, handler) => {
+        if (!map.has(type)) map.set(type, []);
+        map.get(type).push(handler);
+    };
+    const emit = (map, type, event = { type }) => {
+        for (const handler of map.get(type) || []) handler(event);
+    };
+    const mockDoc = { addEventListener: register(docListeners) };
+    const mockWin = { addEventListener: register(winListeners) };
+    const { api, context } = session({
+        document: mockDoc,
+        window: mockWin,
+        MouseX: 0,
+        MouseY: 0,
+        MouseIn(x, y, w, h) {
+            return context.MouseX >= x && context.MouseX <= x + w
+                && context.MouseY >= y && context.MouseY <= y + h;
+        },
+    });
+    const moveTo = (x, y) => {
+        context.MouseX = x;
+        context.MouseY = y;
+    };
+    const pressAt = (x, y) => {
+        moveTo(x, y);
+        emit(docListeners, 'mousedown', { type: 'mousedown' });
+    };
+    const release = () => emit(docListeners, 'mouseup', { type: 'mouseup' });
+
+    api.editor.setupStepperListeners();
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        currentView: 'list',
+        actionSwitchMode: false,
+        maskEditing: true,
+        maskPartSelecting: true,
+        tempPriority: 50,
+        tempTextureData: {
+            OffsetX: 0,
+            OffsetY: 0,
+            ScaleX: 100,
+            ScaleY: 100,
+            Rotation: 0,
+            Opacity: 100,
+            MaskSources: ['body'],
+            MaskParts: ['bodyUpper'],
+            MaskOffsetX: 10,
+            MaskFollowTexture: false,
+        },
+    });
+
+    // 1. 身体部位选择页：点「返回蒙版设置」按钮中右侧不穿透图层优先级滑杆
+    pressAt(api.constants.MASK_PARTS_BACK_X + 150, api.constants.MASK_PARTS_BACK_Y + 20);
+    assert.equal(api.shared.state.tempPriority, 50);
+    assert.equal(api.constants.barDrag.fieldId, null);
+    release();
+
+    // 2. 蒙版主页：点「返回编辑面板」按钮右边缘不穿透图层优先级滑杆
+    api.shared.state.maskPartSelecting = false;
+    pressAt(api.constants.MASK_BACK_X + 155, api.constants.MASK_BACK_Y + 10);
+    assert.equal(api.shared.state.tempPriority, 50);
+    assert.equal(api.constants.barDrag.fieldId, null);
+    release();
+
+    // 3. 蒙版主页：点「水平镜射」与状态区不穿透旋转/透明度滑杆
+    pressAt(api.constants.MASK_MIRROR_H_X + 40, api.constants.MASK_MIRROR_Y + 20);
+    assert.equal(api.shared.state.tempTextureData.Rotation, 0);
+    release();
+    pressAt(1550, 795);
+    assert.equal(api.shared.state.tempTextureData.Opacity, 100);
+    release();
+
+    // 4. 非列表视图（如 addDomainConfirm）：不穿透图层优先级滑杆
+    api.shared.state.currentView = 'addDomainConfirm';
+    api.shared.state.maskEditing = false;
+    pressAt(1510, 844);
+    assert.equal(api.shared.state.tempPriority, 50);
+    assert.equal(api.constants.barDrag.fieldId, null);
+    release();
+
+    // 5. 身体部位选择页：隐藏的蒙版步进按钮不穿透
+    api.shared.state.currentView = 'list';
+    api.shared.state.maskEditing = true;
+    api.shared.state.maskPartSelecting = true;
+    api.shared.state._pointerDown = true;
+    moveTo(api.constants.STEPPER_MINUS_X + 10, api.constants.MASK_STEPPER_FIELDS[0].y + 10);
+    api.editor.updateSteppers();
+    assert.equal(api.shared.state.tempTextureData.MaskOffsetX, 10);
+    assert.equal(api.constants.stepperPress.fieldId, null);
+    release();
+
+    // 6. 正向对照：正常编辑页拖动优先级 BAR 仍生效，leaveMaskEditPage 会清零拖拽状态
+    api.shared.state.maskEditing = false;
+    api.shared.state.maskPartSelecting = false;
+    pressAt(api.constants.BAR_TRACK_X + 110, 845);
+    assert.notEqual(api.shared.state.tempPriority, 50);
+    assert.equal(api.constants.barDrag.fieldId, api.constants.FIELD_PRIORITY);
+    api.constants.stepperPress.fieldId = api.constants.FIELD_PRIORITY;
+    api.maskPanel.leaveMaskEditPage();
+    assert.equal(api.constants.barDrag.fieldId, null);
+    assert.equal(api.constants.stepperPress.fieldId, null);
+    release();
+});
+
 test('confirming a layer saves normalized mask fields', () => {
     const { api, context, player } = session({ MouseIn: (x, y) => x === 1885 && y === 135 });
     const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };

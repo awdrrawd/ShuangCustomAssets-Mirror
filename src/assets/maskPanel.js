@@ -24,7 +24,8 @@ import {
     MASK_LOCK_BTN_X, MASK_LOCK_BTN_Y, MASK_LOCK_BTN_W, MASK_LOCK_BTN_H,
     MASK_MIRROR_H_X, MASK_MIRROR_V_X, MASK_MIRROR_Y, MASK_MIRROR_W, MASK_MIRROR_H,
     MASK_CLEAR_X, MASK_CLEAR_Y, MASK_BACK_X, MASK_BACK_Y, MASK_ACTION_W, MASK_ACTION_H,
-    MASK_STEPPER_FIELDS
+    MASK_STEPPER_FIELDS,
+    barDrag, stepperPress
 } from "./constants.js";
 import { getMaskImage } from "./textureReadiness.js";
 import { isDomainInWhitelist, extractDomain } from "./settings.js";
@@ -200,6 +201,8 @@ export function leaveMaskEditPage() {
     state.maskEditing = false;
     state.maskPartSelecting = false;
     state._fieldsDirty = true;
+    barDrag.fieldId = null;
+    stepperPress.fieldId = null;
     hideMaskOverlay(true);
 }
 
