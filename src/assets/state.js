@@ -3,7 +3,7 @@
  * 所有模块通过 state.xxx 访问和修改共享状态，确保同一引用
  */
 
-import { barDrag } from "./constants.js";
+import { barDrag, stepperPress } from "./constants.js";
 
 export const state = {
     deleteMode: false,
@@ -116,6 +116,7 @@ export function resetDragState() {
     state.isScaleDragMode = false;
     state.scaleDrag = null;
     barDrag.fieldId = null;
+    stepperPress.fieldId = null;
 }
 
 /**

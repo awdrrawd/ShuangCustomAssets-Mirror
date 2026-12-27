@@ -1495,6 +1495,113 @@ test('top-right dialog exit from mask subpage returns to layer edit panel', () =
     assert.equal(api.shared.state.currentEditTexture, 0, '应停留在图层编辑面板而不是返回列表');
 });
 
+test('mask editing and body-part selection do not leak pointer events to hidden priority/rotation/opacity bars or hidden mask steppers', () => {
+    const docListeners = new Map();
+    const winListeners = new Map();
+    const register = (map) => (type, handler) => {
+        if (!map.has(type)) map.set(type, []);
+        map.get(type).push(handler);
+    };
+    const emit = (map, type, event = { type }) => {
+        for (const handler of map.get(type) || []) handler(event);
+    };
+    const mockDoc = { addEventListener: register(docListeners) };
+    const mockWin = { addEventListener: register(winListeners) };
+    const { api, context } = session({
+        document: mockDoc,
+        window: mockWin,
+        MouseX: 0,
+        MouseY: 0,
+        MouseIn(x, y, w, h) {
+            return context.MouseX >= x && context.MouseX <= x + w
+                && context.MouseY >= y && context.MouseY <= y + h;
+        },
+    });
+    const moveTo = (x, y) => {
+        context.MouseX = x;
+        context.MouseY = y;
+    };
+    const pressAt = (x, y) => {
+        moveTo(x, y);
+        emit(docListeners, 'mousedown', { type: 'mousedown' });
+    };
+    const release = () => emit(docListeners, 'mouseup', { type: 'mouseup' });
+
+    api.editor.setupStepperListeners();
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        currentView: 'list',
+        actionSwitchMode: false,
+        maskEditing: true,
+        maskPartSelecting: true,
+        tempPriority: 50,
+        tempTextureData: {
+            OffsetX: 0,
+            OffsetY: 0,
+            ScaleX: 100,
+            ScaleY: 100,
+            Rotation: 0,
+            Opacity: 100,
+            MaskSources: ['body'],
+            MaskParts: ['bodyUpper'],
+            MaskOffsetX: 10,
+            MaskFollowTexture: false,
+        },
+    });
+
+    // 1. 身体部位选择页：点「返回蒙版设置」按钮中右侧不穿透图层优先级滑杆
+    pressAt(api.constants.MASK_PARTS_BACK_X + 150, api.constants.MASK_PARTS_BACK_Y + 20);
+    assert.equal(api.shared.state.tempPriority, 50);
+    assert.equal(api.constants.barDrag.fieldId, null);
+    release();
+
+    // 2. 蒙版主页：点「返回编辑面板」按钮右边缘不穿透图层优先级滑杆
+    api.shared.state.maskPartSelecting = false;
+    pressAt(api.constants.MASK_BACK_X + 155, api.constants.MASK_BACK_Y + 10);
+    assert.equal(api.shared.state.tempPriority, 50);
+    assert.equal(api.constants.barDrag.fieldId, null);
+    release();
+
+    // 3. 蒙版主页：点「水平镜射」与状态区不穿透旋转/透明度滑杆
+    pressAt(api.constants.MASK_MIRROR_H_X + 40, api.constants.MASK_MIRROR_Y + 20);
+    assert.equal(api.shared.state.tempTextureData.Rotation, 0);
+    release();
+    pressAt(1550, 795);
+    assert.equal(api.shared.state.tempTextureData.Opacity, 100);
+    release();
+
+    // 4. 非列表视图（如 addDomainConfirm）：不穿透图层优先级滑杆
+    api.shared.state.currentView = 'addDomainConfirm';
+    api.shared.state.maskEditing = false;
+    pressAt(1510, 844);
+    assert.equal(api.shared.state.tempPriority, 50);
+    assert.equal(api.constants.barDrag.fieldId, null);
+    release();
+
+    // 5. 身体部位选择页：隐藏的蒙版步进按钮不穿透
+    api.shared.state.currentView = 'list';
+    api.shared.state.maskEditing = true;
+    api.shared.state.maskPartSelecting = true;
+    api.shared.state._pointerDown = true;
+    moveTo(api.constants.STEPPER_MINUS_X + 10, api.constants.MASK_STEPPER_FIELDS[0].y + 10);
+    api.editor.updateSteppers();
+    assert.equal(api.shared.state.tempTextureData.MaskOffsetX, 10);
+    assert.equal(api.constants.stepperPress.fieldId, null);
+    release();
+
+    // 6. 正向对照：正常编辑页拖动优先级 BAR 仍生效，leaveMaskEditPage 会清零拖拽状态
+    api.shared.state.maskEditing = false;
+    api.shared.state.maskPartSelecting = false;
+    pressAt(api.constants.BAR_TRACK_X + 110, 845);
+    assert.notEqual(api.shared.state.tempPriority, 50);
+    assert.equal(api.constants.barDrag.fieldId, api.constants.FIELD_PRIORITY);
+    api.constants.stepperPress.fieldId = api.constants.FIELD_PRIORITY;
+    api.maskPanel.leaveMaskEditPage();
+    assert.equal(api.constants.barDrag.fieldId, null);
+    assert.equal(api.constants.stepperPress.fieldId, null);
+    release();
+});
+
 test('confirming a layer saves normalized mask fields', () => {
     const { api, context, player } = session({ MouseIn: (x, y) => x === 1885 && y === 135 });
     const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
@@ -5315,6 +5422,137 @@ test('customIcon DOM proxy modes, onerror fallback, and hooks cover all BC icon 
     assert.deepEqual(defaultDraws, [['hidden']]);
     assert.equal(drawCalls.length, 1);
     assert.deepEqual(drawCalls[0].slice(1), [10, 45, 100, 50]);
+});
+
+test('customIcon DrawItemPreview resolves real target character and avoids cross-player mix-up', () => {
+    const hooks = {};
+    const hookManager = { hookFunction: (name, priority, fn) => { hooks[name] = fn; } };
+    const drawCalls = [];
+    const defaultDraws = [];
+    class FakeImage {
+        naturalWidth = 100;
+        naturalHeight = 100;
+        handlers = {};
+        addEventListener(name, cb) { this.handlers[name] = cb; }
+        set src(v) {
+            this.assignedSrc = v;
+            this.handlers.load?.();
+        }
+    }
+    const other = { MemberNumber: 202, Name: 'Other', Appearance: [] };
+    let currentChar = other;
+    const { api, context, player } = session({
+        Image: FakeImage,
+        CharacterGetCurrent: () => currentChar,
+        DrawItemPreview: () => {},
+        DrawImageResize: (...args) => { defaultDraws.push(args); return true; },
+        MainCanvas: { drawImage: (...args) => drawCalls.push(args) },
+    });
+    const s = api.settings.getSettings();
+    s.allowedDomains = ['example.com'];
+    s.urlLoadMode = 'whitelist';
+    s.imagesEnabled = true;
+    s.playerLoadScope = 'all';
+
+    const miscItem = (textures, iconLayer = 0) => {
+        const it = item(textures);
+        it.Asset.Group = { Name: 'ItemMisc' };
+        it.Property.IconLayer = iconLayer;
+        return it;
+    };
+
+    const markReady = (url) => {
+        const imgRes = api.utils.getCorsImage(url, undefined, true);
+        assert.equal(imgRes.loaded, true);
+        return imgRes.img;
+    };
+
+    const playerUrl = 'https://example.com/player-misc.png';
+    const otherUrl = 'https://example.com/other-misc.png';
+    const otherUpdatedUrl = 'https://example.com/other-misc-v2.png';
+    const craftUrl = 'https://example.com/craft-misc.png';
+    const nextUrl = 'https://example.com/struggle-next.png';
+
+    // 先完成全部静态图缓存加载，再标记动图探测为失败，避免同步测试里无 fetch 时占满下载并发槽位
+    markReady(playerUrl);
+    const otherImg = markReady(otherUrl);
+    const otherUpdatedImg = markReady(otherUpdatedUrl);
+    const craftImg = markReady(craftUrl);
+    const nextImg = markReady(nextUrl);
+    for (const url of [playerUrl, otherUrl, otherUpdatedUrl, craftUrl, nextUrl]) {
+        const anim = api.images.getAnimatedImage(url, undefined, true);
+        anim.loaded = true;
+        anim.failed = true;
+    }
+
+    const playerMisc = miscItem([{ TextureURL: playerUrl }], 0);
+    const otherMisc = miscItem([
+        { TextureURL: otherUrl },
+        { TextureURL: otherUpdatedUrl },
+    ], 0);
+
+    player.Appearance = [playerMisc];
+    other.Appearance = [otherMisc];
+    context.DialogFocusItem = otherMisc;
+    context.CurrentScreen = 'ChatRoom';
+
+    api.customIcon.setupCustomIconHooks(hookManager);
+
+    const invokePreview = (previewItem, passedChar) => {
+        drawCalls.length = 0;
+        defaultDraws.length = 0;
+        hooks.DrawItemPreview([previewItem, passedChar, 0, 0], () => {
+            hooks.DrawImageResize(['./default.png', 10, 20, 100, 100], () => {
+                defaultDraws.push(['default']);
+                return true;
+            });
+        });
+    };
+
+    // 1a. ExtendedItemDrawHeader hardcodes Player as args[1]; must draw other's icon, not player's
+    invokePreview(otherMisc, player);
+    assert.equal(defaultDraws.length, 0);
+    assert.equal(drawCalls.length, 1);
+    assert.equal(drawCalls[0][0], otherImg);
+
+    // 1b. After InventoryReplaceAppearance replaces other.Appearance with a new object, still uses other's live item
+    const otherMiscLive = miscItem([
+        { TextureURL: otherUrl },
+        { TextureURL: otherUpdatedUrl },
+    ], 1);
+    other.Appearance = [otherMiscLive];
+    invokePreview(otherMisc, player);
+    assert.equal(defaultDraws.length, 0);
+    assert.equal(drawCalls.length, 1);
+    assert.equal(drawCalls[0][0], otherUpdatedImg);
+
+    // 2. playerLoadScope='self' must evaluate against real target character (other), not hardcoded Player
+    s.playerLoadScope = 'self';
+    invokePreview(otherMisc, player);
+    assert.equal(drawCalls.length, 0);
+    assert.equal(defaultDraws.length, 1);
+
+    // 3. Crafting preview must not be blocked by playerLoadScope='self' even when CraftingPreview lacks MemberNumber
+    const craftMisc = miscItem([{ TextureURL: craftUrl }], 0);
+    context.CurrentScreen = 'Crafting';
+    context.CraftingPreview = { Appearance: [craftMisc] };
+    currentChar = context.CraftingPreview;
+    context.DialogFocusItem = craftMisc;
+    invokePreview(craftMisc, player);
+    assert.equal(defaultDraws.length, 0);
+    assert.equal(drawCalls.length, 1);
+    assert.equal(drawCalls[0][0], craftImg);
+
+    // 4. Non-focused item (e.g. DialogStruggleNextItem) must not be replaced by worn item in same slot
+    s.playerLoadScope = 'all';
+    context.CurrentScreen = 'ChatRoom';
+    currentChar = other;
+    context.DialogFocusItem = otherMiscLive;
+    const nextMisc = miscItem([{ TextureURL: nextUrl }], 0);
+    invokePreview(nextMisc, other);
+    assert.equal(defaultDraws.length, 0);
+    assert.equal(drawCalls.length, 1);
+    assert.equal(drawCalls[0][0], nextImg);
 });
 
 test('customIcon integrates with handleSlotAction, PropertyData validation, Crafting overlay, and v8 import/export', async () => {
