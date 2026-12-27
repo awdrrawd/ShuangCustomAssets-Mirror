@@ -65,6 +65,7 @@ BC（Bondage Club）游戏的自定义贴图/装扮插件，油猴脚本形式�
 
 - 动作限制可选对接 PlayScript v3（`src/assets/playScriptBridge.js`）：仅在穿戴者客户端经 `PlayScript.ItemEvent(item, kind, data)` 推送，不写自定义道具字段、不做字段扫描；本地启用/切换/停用/删除当前方案/保存当前方案与导入、远端 `ChatRoomSyncItem` 修改都会触发一次 `mode` 事件（`op` = enabled/switched/updated/disabled），实际失明/口部混淆等级变化再按字段补发 `level` 事件（`field`/`value`/`from`/`to`）；未装 PlayScript 或调用失败静默跳过。SCA 属性校验/制作白名单兜底同时保留 PlayScript 的 `Property.PlayScript` 标记。测试见 `tests/regression.test.cjs` 的 playScript bridge 用例。
 - HTML 使用手册 `docs/tutorial.html` 目录改为分层结构（主章节 + 小功能子项，支持搜索过滤、滚动高亮与侧栏自动跟随），并补充动作限制列表/编辑/房间效果、批量姿势与表情配置、贴图加载范围、贴图加载代理、图层蒙版（编辑页/身体部位多选）、贴图工坊、贴贴成员/管理页等实机截图；截图继续压缩为 WebP data URI 内嵌，原图保留在 `docs/tutorial-images/`。
+- HTML 使用手册新增「按步骤详细教程」章节（第 03 节，后续章节顺延；19 张带批注截图从原图压缩为 WebP 存于 `docs/tutorial-images/steps/` 并内嵌 data URI）：物品栏装备道具 → 添加贴图 → 对齐位置 → 身体部位蒙版只保留右腿 → 批量配置并腿姿势 → 保存并检查两种站姿；目录与 hero 增加入口。
 
 ### 技术要点 / 关键结构
 - **入口**：`src/main.js`（HookManager 注册所有 hooks）
