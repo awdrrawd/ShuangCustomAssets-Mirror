@@ -433,11 +433,11 @@ export const MASK_BTN_X = 1620;      // 编辑图层页「蒙版」按钮 X（�
 export const MASK_BTN_Y = 560;
 export const MASK_BTN_W = 170;
 export const MASK_BTN_H = 40;
-// 编辑图层页「剧本事件」入口按钮（位于背景移除/蒙版与拖移/等比之间的空闲行）
-export const PLAYSCRIPT_BTN_X = 1435;
-export const PLAYSCRIPT_BTN_Y = 610;
-export const PLAYSCRIPT_BTN_W = 170;
-export const PLAYSCRIPT_BTN_H = 40;
+// 编辑图层页「剧本事件」入口按钮（位于「绑紧/解松」正下方，与下方图层编辑区分离）
+export const PLAYSCRIPT_BTN_X = 1050;
+export const PLAYSCRIPT_BTN_Y = 295;
+export const PLAYSCRIPT_BTN_W = 300;
+export const PLAYSCRIPT_BTN_H = 50;
 export const MASK_SHAPE_Y = 398;
 export const MASK_SHAPE_START_X = 1100;
 export const MASK_SHAPE_BTN_W = 126;

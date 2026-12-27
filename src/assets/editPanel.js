@@ -1500,7 +1500,7 @@ export function drawMaskButton() {
         configured ? "#4CAF50" : "White", null, null, false);
 }
 
-/** 绘制「剧本事件」入口按钮（位于背景移除/蒙版与拖移/等比之间）：有绑定时亮绿并显示数量 */
+/** 绘制「剧本事件」入口按钮（位于「绑紧/解松」正下方）：有绑定时亮绿并显示数量 */
 export function drawPlayScriptEventsButton() {
     if (state.actionSwitchMode) return;
     const count = layerPlayScriptEventCount(state.tempTextureData);
@@ -1513,7 +1513,7 @@ export function drawPlayScriptEventsButton() {
     DrawButton(PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H,
         label, count > 0 ? "#4CAF50" : "White", null, null, false);
     if (MouseIn(PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H)) {
-        scheduleRightSideTooltip(hint, 520);
+        scheduleRightSideTooltip(hint, 560);
     }
 }
 

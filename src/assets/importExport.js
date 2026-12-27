@@ -187,9 +187,9 @@ export function importConfig(item, mode) {
                     const mapped = targetMappings.find(m => m.source === importedIconLayer);
                     if (mapped) item.Property.IconLayer = mapped.target;
                 }
-                // 追加模式下，仅当原道具未设置时才采用导入的禁声开关/停用事件 UUID
-                if (typeof item.Property.MuteBroadcast !== "boolean" && typeof config.muteBroadcast === "boolean") {
-                    item.Property.MuteBroadcast = config.muteBroadcast;
+                // 追加模式下，原道具未开启禁声且导入配置开启禁声时才设为 true；已开启时不被 false 关掉
+                if (!item.Property.MuteBroadcast && config.muteBroadcast === true) {
+                    item.Property.MuteBroadcast = true;
                 }
                 const importedDisableEventId = sanitizePlayScriptEventId(config.restraintDisableEventId);
                 if (!sanitizePlayScriptEventId(item.Property.RestraintDisableEventId) && importedDisableEventId) {

@@ -4212,19 +4212,26 @@ test('playScript fields survive PropertyData validation, Crafting whitelist, and
     assert.equal(target.Property.RestraintStates[0].eventId, '2001');
     assert.equal(dispatched.length, 0, 'importConfig must never emit SCA:PlayScript:trigger');
 
-    // 追加导入不覆盖已有顶层禁声与停用事件 UUID
+    // 追加导入：未开启禁声时带入导入配置的 muteBroadcast: true；不覆盖已有停用事件 UUID
     target.Property.MuteBroadcast = false;
     target.Property.RestraintDisableEventId = '7777';
     target.Property.Textures = [null, { ...texture() }];
     await api.importer.importConfig(target, 'append');
-    assert.equal(target.Property.MuteBroadcast, false);
+    assert.equal(target.Property.MuteBroadcast, true);
     assert.equal(target.Property.RestraintDisableEventId, '7777');
     assert.deepEqual(JSON.parse(JSON.stringify(target.Property.Textures[0].PlayScriptEvents)), { show: '1001', hide: '1002' });
+
+    // 已开启禁声时追加导入 muteBroadcast: false 不会被关闭
+    const origExported = exported;
+    exported = JSON.stringify({ ...parsed, muteBroadcast: false });
+    await api.importer.importConfig(target, 'append');
+    assert.equal(target.Property.MuteBroadcast, true);
+    exported = origExported;
 
     // Crafting 回写包含新字段
     context.CraftingSelectedItem = { ItemProperty: {} };
     api.serverSync.overlayCraftingProperties(target);
-    assert.equal(context.CraftingSelectedItem.ItemProperty.MuteBroadcast, false);
+    assert.equal(context.CraftingSelectedItem.ItemProperty.MuteBroadcast, true);
     assert.equal(context.CraftingSelectedItem.ItemProperty.RestraintDisableEventId, '7777');
 });
 
@@ -4250,7 +4257,7 @@ test('playScript decentralized UI persists new UUIDs silently and respects read-
     api.shared.state.tempTextureData = JSON.parse(JSON.stringify(liveItem.Property.Textures[0]));
     api.shared.state.originalEditTexture = JSON.parse(JSON.stringify(liveItem.Property.Textures[0]));
 
-    mouse = { x: 1500, y: 630 }; // 剧本事件按钮 (1435,610,170,40)
+    mouse = { x: 1200, y: 320 }; // 剧本事件按钮 (1050,295,300,50)
     api.editor.handleTextureEditClick(liveItem, 0, {});
     assert.equal(api.shared.state.playScriptEventsEditing, true);
 

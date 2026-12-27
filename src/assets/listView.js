@@ -26,8 +26,8 @@ const HIDE_GUARD_Y = 450;
 const HIDE_ROWS_START_Y = 505;
 const HIDE_ROW_HEIGHT = 55;
 const HIDE_DETAIL_BTN = { x: 1730, w: 140, h: 40 };
-const RESTRAINT_OPEN_BTN = { x: 1000, y: 25, w: 220, h: 50 };
-const MUTE_BROADCAST_BTN = { x: 1000, y: 85, w: 220, h: 50 };
+const RESTRAINT_OPEN_BTN = { x: 1000, y: 25, w: 220, h: 45 };
+const MUTE_BROADCAST_BTN = { x: 1000, y: 78, w: 220, h: 44 };
 
 /**
  * 绘制添加可信域名确认页面
@@ -193,7 +193,15 @@ export function drawTextureListMain(item, data, locked = false) {
     const muted = item.Property?.MuteBroadcast === true;
     DrawButton(MUTE_BROADCAST_BTN.x, MUTE_BROADCAST_BTN.y, MUTE_BROADCAST_BTN.w, MUTE_BROADCAST_BTN.h,
         t(muted ? "listView.mute_broadcast_on" : "listView.mute_broadcast_off"),
-        muted ? "#FF9800" : "White", null, t("listView.mute_broadcast_hint"), locked);
+        muted ? "#FF9800" : "White", null, null, locked);
+    if (MouseIn(MUTE_BROADCAST_BTN.x, MUTE_BROADCAST_BTN.y, MUTE_BROADCAST_BTN.w, MUTE_BROADCAST_BTN.h)) {
+        const showHint = () => drawHoverTooltip(t("listView.mute_broadcast_hint"), 560);
+        if (typeof DrawHoverElements !== "undefined" && Array.isArray(DrawHoverElements)) {
+            DrawHoverElements.push(showHint);
+        } else {
+            showHint();
+        }
+    }
 
     // 隐藏设置跳转（右上角图标按钮）
     DrawButton(1665, 25, 90, 90, "", "White", "Icons/Naked.png",
@@ -268,6 +276,7 @@ export function handleTextureListClick(item, data) {
         item.Property.MuteBroadcast = item.Property.MuteBroadcast !== true;
         const muted = item.Property.MuteBroadcast;
         syncItemToServer(item, null, { beacon: false });
+        if (C) CharacterRefresh(C, false, false);
         showStatus(t(muted ? "listView.mute_broadcast_on_status" : "listView.mute_broadcast_off_status"),
             muted ? "#4CAF50" : "#FFB74D");
         return;
