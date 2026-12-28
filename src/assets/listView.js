@@ -13,7 +13,7 @@ import { state, resetDragState, resetActionState, showStatus } from "./state.js"
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, hasCategoryOverrides } from "./hideArray.js";
 import { drawHoverTooltip } from "./hoverTooltip.js";
-import { createEditInputs, unregisterPoseHook } from "./editPanel.js";
+import { createEditInputs, unregisterPoseHook, cancelColorPreviewTimers } from "./editPanel.js";
 import { exportConfig, importConfig } from "./importExport.js";
 import { Logger } from "@lib/utils.js";
 import { extractDomain, addDomainToWhitelist, isPlayerBlocked, togglePlayerBlocked } from "./settings.js";
@@ -377,6 +377,7 @@ export function handlePlayerBlockClick() {
  * 若正在编辑图层，则视为「取消编辑」：还原为编辑前数据（新增未保存的空图层则移除）
  */
 export function returnToListFromSubview() {
+    cancelColorPreviewTimers();
     // 未确认就离开详细调整：还原进入前的逐组覆盖，避免本地预览状态残留
     if (state.currentView === "hideDetail" && state.originalHideOverrides !== null) {
         const item = getLiveTextureItem();
@@ -479,7 +480,9 @@ export function handleSlotAction(item, data, action, index) {
     } else if (action === "edit" || action === "add") {
         const value = texture || JSON.parse(JSON.stringify(DEFAULT_TEXTURE));
         state.originalEditTexture = texture ? JSON.parse(JSON.stringify(texture)) : null;
-        state.originalEditLayerColor = Array.isArray(item.Color) ? item.Color[index] : undefined;
+        state.originalEditLayerColor = Array.isArray(item.Color)
+            ? (item.Color[index] ?? "Default")
+            : (typeof item.Color === "string" ? item.Color : "Default");
         textures[index] = value;
         state.currentEditTexture = index;
         state.tempTextureData = JSON.parse(JSON.stringify(value));

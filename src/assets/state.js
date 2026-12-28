@@ -59,6 +59,8 @@ export const state = {
 
     // === 字段变更标记 ===
     _fieldsDirty: false,
+    // 调色盘/编辑页颜色拖拽中：true 时颜色后处理走降采样快速预览，停手后自动补一次高清渲染
+    _colorPreviewActive: false,
 
     // === 动作独立配置编辑（姿势 / 表情 / 眨眼 / 联动组合统一）===
     // null = 编辑全局配置；非 null = 当前编辑的 ActionSettings 键

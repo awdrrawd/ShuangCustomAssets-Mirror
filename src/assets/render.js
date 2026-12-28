@@ -9,6 +9,7 @@ import {
  */
 
 import { ASSET_NAME, LAYER_NAMES, UNTRUSTED_DOMAIN_IMAGE_URL } from "./constants.js";
+import { state } from "./state.js";
 import { updateHideArray } from "./hideArray.js";
 import {
     resolvePoseParams, resolveCharacterParams, renderParamsEqual,
@@ -16,7 +17,10 @@ import {
 } from "./textureReadiness.js";
 import { getCorsImage } from "@lib/utils.js";
 import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
-import { normalizeColorizeMode, resolveLayerHexColor, applyCanvasColorize } from "@lib/textureColorize.mjs";
+import {
+    COLORIZE_PREVIEW_THROTTLE_MS, COLORIZE_PREVIEW_FINAL_DELAY_MS,
+    normalizeColorizeMode, resolveLayerHexColor, renderColorizedToCanvas
+} from "@lib/textureColorize.mjs";
 import { getAnimatedImage, getGifFrameState, resolveAnimatedFrame, STREAM_RETRY_MS } from "@lib/gifPlayer.js";
 import { notifyGifFrame } from "@lib/gifAnimationLoop.js";
 import { queueOneShotRefresh, queueLayerRefresh, queueDelayedRefresh, getTextureRenderEpoch } from "@lib/refreshScheduler.js";
@@ -107,6 +111,85 @@ export function setupLayerPriorityHooks(HookManager) {
             withActionLayerPriorities(args?.[0], () => next(args)));
     } catch (error) {
         console.warn("[ShuangAssets] 注册图层优先级钩子失败", error);
+    }
+}
+
+let paletteLastDrawAt = 0;
+let paletteThrottleTimer = null;
+let paletteFinalTimer = null;
+
+function isScaNativeColorPickerActive(character) {
+    try {
+        if (typeof ItemColorItem !== "object" || ItemColorItem?.Asset?.Name !== ASSET_NAME) return false;
+        if (typeof ItemColorCharacter === "undefined" || character !== ItemColorCharacter) return false;
+        const inDialog = typeof DialogMenuMode !== "undefined" && DialogMenuMode === "colorItem";
+        const inCrafting = typeof CraftingMode !== "undefined" && CraftingMode === "Color";
+        return inDialog || inCrafting;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * 为 BC 原生调色盘拖动增加降采样 + 时间节流（120ms），停手 220ms 后自动补一次高清渲染，
+ * 避免拖色盘时每一帧都全分辨率执行像素染色导致卡顿。
+ * @param {{ hookFunction: Function }} HookManager
+ */
+export function setupColorizeHooks(HookManager) {
+    if (!HookManager || typeof HookManager.hookFunction !== "function") return;
+    try {
+        HookManager.hookFunction("CharacterLoadCanvas", 0, (args, next) => {
+            const C = args?.[0];
+            if (!isScaNativeColorPickerActive(C)) {
+                return next(args);
+            }
+            const now = Date.now();
+            const elapsed = now - paletteLastDrawAt;
+            const isBurst = elapsed < 320;
+
+            if (paletteFinalTimer) clearTimeout(paletteFinalTimer);
+            paletteFinalTimer = setTimeout(() => {
+                paletteFinalTimer = null;
+                if (paletteThrottleTimer) {
+                    clearTimeout(paletteThrottleTimer);
+                    paletteThrottleTimer = null;
+                }
+                state._colorPreviewActive = false;
+                paletteLastDrawAt = Date.now();
+                if (isScaNativeColorPickerActive(C)) next([C]);
+            }, COLORIZE_PREVIEW_FINAL_DELAY_MS);
+
+            if (!isBurst) {
+                state._colorPreviewActive = false;
+                paletteLastDrawAt = now;
+                return next(args);
+            }
+
+            state._colorPreviewActive = true;
+            if (elapsed >= COLORIZE_PREVIEW_THROTTLE_MS) {
+                if (paletteThrottleTimer) {
+                    clearTimeout(paletteThrottleTimer);
+                    paletteThrottleTimer = null;
+                }
+                paletteLastDrawAt = now;
+                return next(args);
+            }
+
+            if (!paletteThrottleTimer) {
+                const wait = Math.max(16, COLORIZE_PREVIEW_THROTTLE_MS - elapsed);
+                paletteThrottleTimer = setTimeout(() => {
+                    paletteThrottleTimer = null;
+                    paletteLastDrawAt = Date.now();
+                    if (isScaNativeColorPickerActive(C)) {
+                        state._colorPreviewActive = true;
+                        next([C]);
+                    }
+                }, wait);
+            }
+            return undefined;
+        });
+    } catch (error) {
+        console.warn("[ShuangAssets] 注册调色盘预览节流钩子失败", error);
     }
 }
 
@@ -475,11 +558,12 @@ function renderTextureVariant(ctx) {
     // 不会有「每隔固定时间就强制刷新」的持续开销
     const colorizeMode = normalizeColorizeMode(params.ColorizeMode);
     const activeColorHex = (textureAllowed && colorizeMode !== "off") ? (layerHexColor || null) : null;
+    const colorPreviewInteractive = Boolean(activeColorHex && state._colorPreviewActive);
     const maskComposite = maskInfo && geometry
         ? computeMaskComposite(params, geometry, maskInfo.sources || [])
         : null;
     const maskKey = maskInfo && maskComposite ? buildMaskCacheKey(params, maskInfo, maskComposite) : "";
-    const currentParams = `${getTextureRenderEpoch(imageUrl)}_${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}_${cutoutToken}_${maskKey}_${activeColorHex || ""}_${activeColorHex ? colorizeMode : ""}`;
+    const currentParams = `${getTextureRenderEpoch(imageUrl)}_${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}_${cutoutToken}_${maskKey}_${activeColorHex || ""}_${activeColorHex ? colorizeMode : ""}_${activeColorHex ? (colorPreviewInteractive ? "low" : "full") : ""}`;
 
     let tempCanvas = data.PersistentData?.[layerCanvasKey];
     const paramsChanged = data.PersistentData?.[layerParamsKey] !== currentParams;
@@ -519,17 +603,20 @@ function renderTextureVariant(ctx) {
         ctx2d.rotate(rad);
         // 镜射：以图片中心为轴翻转，翻转后用负偏移绘制，等价于 translate(-width/2,-height/2) 再 drawImage(0,0,...)
         ctx2d.scale(mirrorH ? -1 : 1, mirrorV ? -1 : 1);
-        ctx2d.drawImage(img, -width / 2, -height / 2, width, height);
         if (activeColorHex) {
-            const applied = applyCanvasColorize(ctx2d, bboxWidth, bboxHeight, activeColorHex, colorizeMode, displayOpacity);
-            if (!applied && displayOpacity < 1) {
-                ctx2d.save();
-                ctx2d.setTransform(1, 0, 0, 1, 0, 0);
-                ctx2d.globalCompositeOperation = "destination-in";
-                ctx2d.fillStyle = `rgba(0,0,0,${displayOpacity})`;
-                ctx2d.fillRect(0, 0, bboxWidth, bboxHeight);
-                ctx2d.restore();
+            const applied = renderColorizedToCanvas(ctx2d, img, {
+                width, height, bboxWidth, bboxHeight, rad, mirrorH, mirrorV,
+                hexColor: activeColorHex,
+                mode: colorizeMode,
+                opacity: displayOpacity,
+                interactive: colorPreviewInteractive,
+            });
+            if (!applied) {
+                ctx2d.globalAlpha = displayOpacity;
+                ctx2d.drawImage(img, -width / 2, -height / 2, width, height);
             }
+        } else {
+            ctx2d.drawImage(img, -width / 2, -height / 2, width, height);
         }
         if (maskInfo && maskComposite?.layout) {
             ctx2d.globalAlpha = 1;

@@ -143,3 +143,92 @@ test("applyCanvasColorize handles tainted/throwing context safely", () => {
     assert.equal(colorize.applyCanvasColorize(throwingCtx, 10, 10, "Default", "multiply", 1), false);
     assert.equal(colorize.applyCanvasColorize(throwingCtx, 10, 10, "#ff0000", "off", 1), false);
 });
+
+test("computeColorizeWorkSize downsamples interactive drags and caps huge final renders", () => {
+    // Small normal image (400x400 = 160k px)
+    const interactiveSmall = colorize.computeColorizeWorkSize(400, 400, true);
+    assert.equal(interactiveSmall.width, 200);
+    assert.equal(interactiveSmall.height, 200);
+    assert.equal(interactiveSmall.downsampled, true);
+
+    const finalSmall = colorize.computeColorizeWorkSize(400, 400, false);
+    assert.deepEqual(finalSmall, { width: 400, height: 400, downsampled: false });
+
+    // Very large image (2000x2000 = 4M px)
+    const interactiveLarge = colorize.computeColorizeWorkSize(2000, 2000, true);
+    assert.ok(interactiveLarge.width * interactiveLarge.height <= colorize.COLORIZE_MAX_PIXELS_INTERACTIVE + 1000);
+    assert.equal(interactiveLarge.downsampled, true);
+
+    const finalLarge = colorize.computeColorizeWorkSize(2000, 2000, false);
+    assert.ok(finalLarge.width * finalLarge.height <= colorize.COLORIZE_MAX_PIXELS_FINAL + 2000);
+    assert.equal(finalLarge.downsampled, true);
+});
+
+test("renderColorizedToCanvas reuses willReadFrequently scratch canvas and downsamples when interactive", () => {
+    const prevDocument = globalThis.document;
+    const contextOptions = [];
+    const scratchDraws = [];
+    const targetDraws = [];
+    const fakeScratchCtx = {
+        clearRect() {},
+        save() {},
+        restore() {},
+        scale() {},
+        translate() {},
+        rotate() {},
+        drawImage(...args) { scratchDraws.push(args); },
+        getImageData(x, y, w, h) {
+            return { data: new Uint8ClampedArray(w * h * 4).fill(200), width: w, height: h };
+        },
+        putImageData() {},
+        globalAlpha: 1,
+        imageSmoothingEnabled: false,
+    };
+    const fakeScratch = {
+        width: 0,
+        height: 0,
+        getContext(type, opts) {
+            contextOptions.push({ type, opts });
+            return fakeScratchCtx;
+        },
+    };
+    let created = 0;
+    globalThis.document = {
+        createElement(tag) {
+            assert.equal(tag, "canvas");
+            created++;
+            return fakeScratch;
+        },
+    };
+    const targetCtx = {
+        save() {},
+        restore() {},
+        setTransform() {},
+        drawImage(...args) { targetDraws.push(args); },
+        globalAlpha: 1,
+        imageSmoothingEnabled: false,
+    };
+    try {
+        const okLow = colorize.renderColorizedToCanvas(targetCtx, {}, {
+            width: 400, height: 400, bboxWidth: 400, bboxHeight: 400, rad: 0,
+            hexColor: "#FF0000", mode: "multiply", opacity: 0.8, interactive: true,
+        });
+        assert.equal(okLow, true);
+        assert.equal(created, 1);
+        assert.deepEqual(contextOptions, [{ type: "2d", opts: { willReadFrequently: true } }]);
+        assert.equal(fakeScratch.width, 200);
+        assert.equal(fakeScratch.height, 200);
+        assert.deepEqual(targetDraws.at(-1).slice(1), [0, 0, 400, 400]);
+
+        const okFull = colorize.renderColorizedToCanvas(targetCtx, {}, {
+            width: 400, height: 400, bboxWidth: 400, bboxHeight: 400, rad: 0,
+            hexColor: "#FF0000", mode: "multiply", opacity: 1, interactive: false,
+        });
+        assert.equal(okFull, true);
+        assert.equal(created, 1, "scratch canvas must be reused");
+        assert.equal(fakeScratch.width, 400);
+        assert.equal(fakeScratch.height, 400);
+    } finally {
+        globalThis.document = prevDocument;
+    }
+});

@@ -21,7 +21,7 @@ import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
 import { syncItemToServer, recordItemBaseline } from "./serverSync.js";
 import {
     drawTextureEditPanel, handleTextureEditClick,
-    unregisterPoseHook, createEditPanelDomInputs, positionEditPanelInputs, removeEditPanelInputs
+    unregisterPoseHook, cancelColorPreviewTimers, createEditPanelDomInputs, positionEditPanelInputs, removeEditPanelInputs
 } from "./editPanel.js";
 import {
     drawAddDomainConfirm, handleAddDomainConfirmClick,
@@ -193,6 +193,7 @@ const extended = {
             state.playScriptEventsEditing = false;
             state.originalEditTexture = null;
             state.originalEditLayerColor = undefined;
+            cancelColorPreviewTimers();
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";
@@ -317,6 +318,7 @@ const extended = {
             state.playScriptEventsEditing = false;
             state.originalEditTexture = null;
             state.originalEditLayerColor = undefined;
+            cancelColorPreviewTimers();
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";

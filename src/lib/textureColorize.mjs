@@ -21,8 +21,41 @@ export const COLORIZE_MODES = Object.freeze([
 
 export const DEFAULT_COLORIZE_MODE = "multiply";
 
+export const COLORIZE_PREVIEW_THROTTLE_MS = 120;
+export const COLORIZE_PREVIEW_FINAL_DELAY_MS = 220;
+export const COLORIZE_MAX_PIXELS_INTERACTIVE = 131072; // 拖拽预览采样上限（约 362x362）
+export const COLORIZE_MAX_PIXELS_FINAL = 1048576; // 静态最终渲染上限（1024x1024）
+
 const COLORIZE_MODE_SET = new Set(COLORIZE_MODES);
 const HEX_COLOR_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+/**
+ * 计算颜色后处理的离屏采样尺寸。
+ * 交互拖拽（interactive=true）强制降采样到最多 0.5x 且面积不超过 131072 px；
+ * 最终渲染（interactive=false）在 1048576 px 内保持原分辨率。
+ * @param {number} bboxWidth
+ * @param {number} bboxHeight
+ * @param {boolean} [interactive]
+ * @returns {{ width: number, height: number, downsampled: boolean }}
+ */
+export function computeColorizeWorkSize(bboxWidth, bboxHeight, interactive = false) {
+    const bw = Math.max(1, Number.isFinite(bboxWidth) ? Math.round(bboxWidth) : 1);
+    const bh = Math.max(1, Number.isFinite(bboxHeight) ? Math.round(bboxHeight) : 1);
+    const area = bw * bh;
+    if (interactive) {
+        const scale = Math.min(0.5, Math.sqrt(COLORIZE_MAX_PIXELS_INTERACTIVE / area));
+        const width = Math.max(1, Math.round(bw * scale));
+        const height = Math.max(1, Math.round(bh * scale));
+        return { width, height, downsampled: width < bw || height < bh };
+    }
+    if (area <= COLORIZE_MAX_PIXELS_FINAL) {
+        return { width: bw, height: bh, downsampled: false };
+    }
+    const scale = Math.sqrt(COLORIZE_MAX_PIXELS_FINAL / area);
+    const width = Math.max(1, Math.round(bw * scale));
+    const height = Math.max(1, Math.round(bh * scale));
+    return { width, height, downsampled: width < bw || height < bh };
+}
 
 /**
  * 归一化颜色后处理模式，非法/缺失值回退到 DEFAULT_COLORIZE_MODE。
@@ -184,17 +217,28 @@ function w3cSetLum(r, g, b, l, out) {
 }
 
 function w3cSetSat(r, g, b, s, out) {
-    // 保留三通道大小顺序：最小 -> 0，中间 -> (mid-min)*s/(max-min)，最大 -> s
-    const vals = [r, g, b];
+    // 保留三通道大小顺序：最小 -> 0，中间 -> (mid-min)*s/(max-min)，最大 -> s（纯标量比较，避免像素循环分配数组）
+    let minV = r;
+    let midV = g;
+    let maxV = b;
     let iMin = 0;
     let iMid = 1;
     let iMax = 2;
-    if (vals[iMin] > vals[iMid]) { const t = iMin; iMin = iMid; iMid = t; }
-    if (vals[iMid] > vals[iMax]) { const t = iMid; iMid = iMax; iMax = t; }
-    if (vals[iMin] > vals[iMid]) { const t = iMin; iMin = iMid; iMid = t; }
-    const span = vals[iMax] - vals[iMin];
+    if (minV > midV) {
+        let tv = minV; minV = midV; midV = tv;
+        let ti = iMin; iMin = iMid; iMid = ti;
+    }
+    if (midV > maxV) {
+        let tv = midV; midV = maxV; maxV = tv;
+        let ti = iMid; iMid = iMax; iMax = ti;
+    }
+    if (minV > midV) {
+        let tv = minV; minV = midV; midV = tv;
+        let ti = iMin; iMin = iMid; iMid = ti;
+    }
+    const span = maxV - minV;
     if (span > 0) {
-        out[iMid] = ((vals[iMid] - vals[iMin]) * s) / span;
+        out[iMid] = ((midV - minV) * s) / span;
         out[iMax] = s;
     } else {
         out[iMid] = 0;
@@ -310,4 +354,72 @@ export function applyCanvasColorize(ctx2d, width, height, hexColor, mode, opacit
     } catch {
         return false;
     }
+}
+
+let scratchCanvas = null;
+let scratchCtx = null;
+
+function getScratchContext(workW, workH) {
+    if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
+    if (!scratchCanvas) {
+        scratchCanvas = document.createElement("canvas");
+        scratchCtx = scratchCanvas.getContext("2d", { willReadFrequently: true });
+    }
+    if (!scratchCtx) return null;
+    if (scratchCanvas.width !== workW || scratchCanvas.height !== workH) {
+        scratchCanvas.width = workW;
+        scratchCanvas.height = workH;
+    }
+    return scratchCtx;
+}
+
+/**
+ * 在可复用的 CPU 缓冲画布（willReadFrequently）上降采样完成颜色后处理，再等比画回目标画布。
+ * 调用时保持 targetCtx 原有变换不被破坏，以便后续蒙版合成复用同一坐标系。
+ * @param {CanvasRenderingContext2D | null | undefined} targetCtx
+ * @param {CanvasImageSource} img
+ * @param {{ width: number, height: number, bboxWidth: number, bboxHeight: number, rad: number, mirrorH?: boolean, mirrorV?: boolean, hexColor: unknown, mode: unknown, opacity?: number, interactive?: boolean }} opts
+ * @returns {boolean}
+ */
+export function renderColorizedToCanvas(targetCtx, img, opts) {
+    if (!targetCtx || !img || !opts) return false;
+    const {
+        width, height, bboxWidth, bboxHeight, rad = 0,
+        mirrorH = false, mirrorV = false,
+        hexColor, mode, opacity = 1, interactive = false,
+    } = opts;
+    if (!(bboxWidth > 0) || !(bboxHeight > 0)) return false;
+    const parsed = parseHexColor(hexColor);
+    if (!parsed) return false;
+    const normalized = normalizeColorizeMode(mode);
+    if (normalized === "off") return false;
+
+    const { width: workW, height: workH } = computeColorizeWorkSize(bboxWidth, bboxHeight, interactive);
+    const workCtx = getScratchContext(workW, workH);
+    if (!workCtx) return false;
+
+    workCtx.clearRect(0, 0, workW, workH);
+    workCtx.save();
+    workCtx.globalAlpha = 1;
+    workCtx.imageSmoothingEnabled = true;
+    const sx = workW / bboxWidth;
+    const sy = workH / bboxHeight;
+    workCtx.scale(sx, sy);
+    workCtx.translate(bboxWidth / 2, bboxHeight / 2);
+    workCtx.rotate(rad);
+    workCtx.scale(mirrorH ? -1 : 1, mirrorV ? -1 : 1);
+    workCtx.drawImage(img, -width / 2, -height / 2, width, height);
+    workCtx.restore();
+
+    if (!applyCanvasColorize(workCtx, workW, workH, parsed.hex, normalized, opacity)) {
+        return false;
+    }
+
+    targetCtx.save();
+    targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+    targetCtx.imageSmoothingEnabled = true;
+    targetCtx.globalAlpha = 1;
+    targetCtx.drawImage(scratchCanvas, 0, 0, bboxWidth, bboxHeight);
+    targetCtx.restore();
+    return true;
 }
