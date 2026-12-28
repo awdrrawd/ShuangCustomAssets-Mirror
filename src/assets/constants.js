@@ -30,6 +30,7 @@ export const DEFAULT_TEXTURE = {
     MirrorH: false,  // 水平镜射
     MirrorV: false,  // 垂直镜射
     RemoveBackground: false, // 自动移除与图片边缘连通的纯色背景（仅静态图）
+    ColorizeMode: "multiply", // BC 调色盘颜色后处理模式：multiply/color/hue/overlay/bc/off
     MaskURL: "",     // 蒙版图 URL，空 = 无蒙版
     MaskMode: "keep", // "keep" 只保留蒙版内 | "cut" 挖掉蒙版内
     MaskSources: ["image"], // 启用的蒙版来源（image/custom/body 可叠加合并）；旧数据缺失时按 MaskShape 推导
@@ -433,6 +434,15 @@ export const MASK_BTN_X = 1620;      // 编辑图层页「蒙版」按钮 X（�
 export const MASK_BTN_Y = 560;
 export const MASK_BTN_W = 170;
 export const MASK_BTN_H = 40;
+// 编辑图层页「颜色后处理模式」与「当前调色盘色块/重置」按钮（位于背景移除/蒙版与拖移/等比之间）
+export const COLORIZE_MODE_BTN_X = 1435;
+export const COLORIZE_MODE_BTN_Y = 610;
+export const COLORIZE_MODE_BTN_W = 240;
+export const COLORIZE_MODE_BTN_H = 40;
+export const COLORIZE_SWATCH_BTN_X = 1685;
+export const COLORIZE_SWATCH_BTN_Y = 610;
+export const COLORIZE_SWATCH_BTN_W = 105;
+export const COLORIZE_SWATCH_BTN_H = 40;
 // 编辑图层页「剧本事件」入口按钮（位于「绑紧/解松」正下方，与下方图层编辑区分离）
 export const PLAYSCRIPT_BTN_X = 1050;
 export const PLAYSCRIPT_BTN_Y = 295;

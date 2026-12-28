@@ -19,6 +19,8 @@ import {
     URL_BOX_X, URL_BOX_Y, URL_BOX_W, URL_BOX_H, FIELD_URL, FIELD_MASK_URL,
     MASK_URL_BOX_X, MASK_URL_BOX_Y, MASK_URL_BOX_W, MASK_URL_BOX_H, MASK_STEPPER_FIELDS,
     MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H,
+    COLORIZE_MODE_BTN_X, COLORIZE_MODE_BTN_Y, COLORIZE_MODE_BTN_W, COLORIZE_MODE_BTN_H,
+    COLORIZE_SWATCH_BTN_X, COLORIZE_SWATCH_BTN_Y, COLORIZE_SWATCH_BTN_W, COLORIZE_SWATCH_BTN_H,
     PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H,
     TEXTURE_REFRESH_INTERVAL, TEXTURE_DRAG_REFRESH_INTERVAL,
     stepperPress,
@@ -75,6 +77,9 @@ import {
     resolveMaskSources, legacyMaskShapeForSources, defaultMaskSourceTransform,
     MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM
 } from "../lib/textureMask.mjs";
+import {
+    normalizeColorizeMode, nextColorizeMode, resolveLayerHexColor
+} from "@lib/textureColorize.mjs";
 
 /**
  * 获取当前编辑目标对象（全局配置或姿势独立配置）
@@ -141,6 +146,7 @@ function inheritGlobalFields(enabled = false) {
         MirrorH: g?.MirrorH === true,
         MirrorV: g?.MirrorV === true,
         RemoveBackground: g?.RemoveBackground === true,
+        ColorizeMode: normalizeColorizeMode(g?.ColorizeMode),
         MaskURL: g?.MaskURL || "",
         MaskMode: g?.MaskMode === "cut" ? "cut" : "keep",
         MaskSources: maskSources,
@@ -1500,6 +1506,61 @@ export function drawMaskButton() {
         configured ? "#4CAF50" : "White", null, null, false);
 }
 
+/**
+ * 绘制「颜色后处理模式」与「当前调色盘色块/重置」按钮。
+ * 颜色本身由 BC 原生调色盘写入 item.Color[layerIndex]；此处负责选择染色算法及快速重置为 Default。
+ */
+export function drawColorizeControls(item, textureIndex) {
+    const mode = normalizeColorizeMode(getEditTarget()?.ColorizeMode);
+    const layerHex = resolveLayerHexColor(null, item, textureIndex);
+    const modeLabel = t("editPanel.colorize_mode", [t(`editPanel.colorize_mode_${mode}`)]);
+    const modeColor = mode === "off" ? "#CCCCCC" : (layerHex ? "#4CAF50" : "White");
+    DrawButton(COLORIZE_MODE_BTN_X, COLORIZE_MODE_BTN_Y, COLORIZE_MODE_BTN_W, COLORIZE_MODE_BTN_H,
+        modeLabel, modeColor, null, null, false);
+    if (MouseIn(COLORIZE_MODE_BTN_X, COLORIZE_MODE_BTN_Y, COLORIZE_MODE_BTN_W, COLORIZE_MODE_BTN_H)) {
+        scheduleRightSideTooltip(t("editPanel.colorize_mode_help"), 560);
+    }
+
+    if (layerHex) {
+        DrawButton(COLORIZE_SWATCH_BTN_X, COLORIZE_SWATCH_BTN_Y, COLORIZE_SWATCH_BTN_W, COLORIZE_SWATCH_BTN_H,
+            layerHex, layerHex, null, null, false);
+        if (MouseIn(COLORIZE_SWATCH_BTN_X, COLORIZE_SWATCH_BTN_Y, COLORIZE_SWATCH_BTN_W, COLORIZE_SWATCH_BTN_H)) {
+            scheduleRightSideTooltip(t("editPanel.colorize_swatch_active_help", [layerHex]), 520);
+        }
+    } else {
+        DrawButton(COLORIZE_SWATCH_BTN_X, COLORIZE_SWATCH_BTN_Y, COLORIZE_SWATCH_BTN_W, COLORIZE_SWATCH_BTN_H,
+            t("editPanel.colorize_default"), "White", null, null, false);
+        if (MouseIn(COLORIZE_SWATCH_BTN_X, COLORIZE_SWATCH_BTN_Y, COLORIZE_SWATCH_BTN_W, COLORIZE_SWATCH_BTN_H)) {
+            scheduleRightSideTooltip(t("editPanel.colorize_swatch_default_help"), 520);
+        }
+    }
+}
+
+/**
+ * 处理「颜色后处理模式」切换与色块重置点击。
+ * @returns {boolean} 是否命中并处理了对应按钮
+ */
+export function handleColorizeControlsClick(item, textureIndex) {
+    if (MouseIn(COLORIZE_MODE_BTN_X, COLORIZE_MODE_BTN_Y, COLORIZE_MODE_BTN_W, COLORIZE_MODE_BTN_H)) {
+        const target = getEditTarget();
+        if (!target) return true;
+        target.ColorizeMode = nextColorizeMode(target.ColorizeMode);
+        state._fieldsDirty = true;
+        return true;
+    }
+    if (!state.actionSwitchMode && MouseIn(COLORIZE_SWATCH_BTN_X, COLORIZE_SWATCH_BTN_Y, COLORIZE_SWATCH_BTN_W, COLORIZE_SWATCH_BTN_H)) {
+        if (item?.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return true;
+        const layerHex = resolveLayerHexColor(null, item, textureIndex);
+        if (layerHex && Array.isArray(item?.Color) && textureIndex >= 0 && textureIndex < item.Color.length) {
+            item.Color[textureIndex] = "Default";
+            state._fieldsDirty = true;
+            showStatus(t("editPanel.colorize_reset_status", [textureIndex + 1]), "#FFB74D");
+        }
+        return true;
+    }
+    return false;
+}
+
 /** 绘制「剧本事件」入口按钮（位于「绑紧/解松」正下方）：有绑定时亮绿并显示数量 */
 export function drawPlayScriptEventsButton() {
     if (state.actionSwitchMode) return;
@@ -2050,6 +2111,7 @@ export function drawTextureEditPanel(item, textureIndex, data) {
     drawMirrorRow();
     drawRemoveBackgroundButton();
     drawMaskButton();
+    drawColorizeControls(item, textureIndex);
     drawPlayScriptEventsButton();
 
     // 确认保存 / 删除此贴图（仅正常编辑模式，批量编辑页面有自己的"保存并返回"按钮）
@@ -2151,6 +2213,11 @@ export function handleTextureEditClick(item, textureIndex, data) {
         return;
     }
 
+    // 颜色后处理模式与色块重置
+    if (handleColorizeControlsClick(item, textureIndex)) {
+        return;
+    }
+
     // 蒙版：进入蒙版子页（普通编辑与批量动作编辑均可配置）
     if (MouseIn(MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H)) {
         if (item.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return;
@@ -2176,8 +2243,12 @@ export function handleTextureEditClick(item, textureIndex, data) {
     if (!state.actionSwitchMode && MouseIn(1885, 245, 90, 90)) {
         item.Property.Textures[textureIndex] = null;
         trimTrailingNulls(item.Property.Textures);
+        if (Array.isArray(item.Color) && textureIndex < item.Color.length) {
+            item.Color[textureIndex] = "Default";
+        }
         state.currentEditTexture = -1;
         state.tempTextureData = null;
+        state.originalEditLayerColor = undefined;
         state.originalOverridePriority = undefined;
         state._pendingTextureRefresh = false;
         state.currentListPage = 0;
@@ -2212,6 +2283,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         finalTexture.MirrorH = state.tempTextureData?.MirrorH === true;
         finalTexture.MirrorV = state.tempTextureData?.MirrorV === true;
         finalTexture.RemoveBackground = state.tempTextureData?.RemoveBackground === true;
+        finalTexture.ColorizeMode = normalizeColorizeMode(state.tempTextureData?.ColorizeMode);
         finalTexture.MaskURL = String(state.tempTextureData?.MaskURL?.trim() || "");
         finalTexture.MaskMode = state.tempTextureData?.MaskMode === "cut" ? "cut" : "keep";
         const maskSources = resolveMaskSources(state.tempTextureData);
@@ -2277,6 +2349,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
 
         state.currentEditTexture = -1;
         state.tempTextureData = null;
+        state.originalEditLayerColor = undefined;
         state.originalOverridePriority = undefined;
         state._pendingTextureRefresh = false;
         state.currentListPage = Math.floor(textureIndex / TEXTURES_PER_PAGE);

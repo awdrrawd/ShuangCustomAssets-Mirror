@@ -30,6 +30,8 @@ export const state = {
     tutorialPage: 0, // 教程当前页码（0-indexed）
     // 进入编辑前的原始贴图数据（用于「退出=取消编辑并返回列表」时还原）
     originalEditTexture: null,
+    // 进入编辑前该图层在 item.Color 中的原始值（用于取消编辑时还原）
+    originalEditLayerColor: undefined,
 
     // 图层优先级（OverridePriority）的临时值和原始值（用于取消编辑时还原）
     tempPriority: 50,

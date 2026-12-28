@@ -412,6 +412,9 @@ export function returnToListFromSubview() {
             } else {
                 delete item.Property.OverridePriority;
             }
+            if (Array.isArray(item.Color) && state.originalEditLayerColor !== undefined) {
+                item.Color[state.currentEditTexture] = state.originalEditLayerColor;
+            }
             state._fieldsDirty = false;
             state._pendingTextureRefresh = false;
             syncItemToServer(item);
@@ -426,6 +429,7 @@ export function returnToListFromSubview() {
     state.maskPartSelecting = false;
     state.returnToMaskAfterTrust = false;
     state.originalEditTexture = null;
+    state.originalEditLayerColor = undefined;
     state.originalOverridePriority = undefined;
     state.pendingDomainToAdd = null;
     resetActionState();
@@ -447,6 +451,7 @@ export function handleSlotAction(item, data, action, index) {
         trimTrailingNulls(textures);
         if (item.Property.OverridePriority) delete item.Property.OverridePriority[LAYER_NAMES[index]];
         if (sanitizeIconLayer(item.Property.IconLayer) === index) item.Property.IconLayer = -1;
+        if (Array.isArray(item.Color) && index < item.Color.length) item.Color[index] = "Default";
     } else if (state.deleteMode) return;
     else if (action === "alias" && texture) {
         const alias = prompt(t("listView.enter_layer_alias_leave_empty_to_clear"), texture.Alias || "");
@@ -474,6 +479,7 @@ export function handleSlotAction(item, data, action, index) {
     } else if (action === "edit" || action === "add") {
         const value = texture || JSON.parse(JSON.stringify(DEFAULT_TEXTURE));
         state.originalEditTexture = texture ? JSON.parse(JSON.stringify(texture)) : null;
+        state.originalEditLayerColor = Array.isArray(item.Color) ? item.Color[index] : undefined;
         textures[index] = value;
         state.currentEditTexture = index;
         state.tempTextureData = JSON.parse(JSON.stringify(value));

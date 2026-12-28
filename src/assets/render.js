@@ -16,6 +16,7 @@ import {
 } from "./textureReadiness.js";
 import { getCorsImage } from "@lib/utils.js";
 import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
+import { normalizeColorizeMode, resolveLayerHexColor, applyCanvasColorize } from "@lib/textureColorize.mjs";
 import { getAnimatedImage, getGifFrameState, resolveAnimatedFrame, STREAM_RETRY_MS } from "@lib/gifPlayer.js";
 import { notifyGifFrame } from "@lib/gifAnimationLoop.js";
 import { queueOneShotRefresh, queueLayerRefresh, queueDelayedRefresh, getTextureRenderEpoch } from "@lib/refreshScheduler.js";
@@ -118,7 +119,7 @@ export function setupLayerPriorityHooks(HookManager) {
  * @param {object} drawData - 绘制参数 { X, Y, drawCanvas, drawCanvasBlink, C, A, CA, L }
  */
 export function renderTexture(data, originalFunction, drawData) {
-    const { X, Y, drawCanvas, drawCanvasBlink, C, A, CA, L } = drawData;
+    const { X, Y, drawCanvas, drawCanvasBlink, C, A, CA, L, Color } = drawData;
 
     const item = CA;
     const layerIndex = LAYER_NAMES.indexOf(L);
@@ -159,7 +160,8 @@ export function renderTexture(data, originalFunction, drawData) {
     const normalParams = resolveCharacterParams(texture, C, { blink: false });
     const blinkParams = resolveCharacterParams(texture, C, { blink: true });
     const sameBlink = renderParamsEqual(normalParams, blinkParams);
-    const context = { X, Y, C, A, item, layerIndex, data };
+    const layerHexColor = resolveLayerHexColor(Color, item, layerIndex);
+    const context = { X, Y, C, A, item, layerIndex, data, layerHexColor };
 
     renderTextureVariant({
         ...context,
@@ -299,7 +301,7 @@ function drawMaskComposite(ctx2d, params, maskInfo, composite, geometry, bboxWid
 function renderTextureVariant(ctx) {
     const {
         params, C, A, item, layerIndex, data, cacheSuffix,
-        X, Y, captureGeometry, drawPrimary, drawBlink
+        X, Y, captureGeometry, drawPrimary, drawBlink, layerHexColor
     } = ctx;
 
     if (!params.TextureURL) return;
@@ -471,11 +473,13 @@ function renderTextureVariant(ctx) {
     // 把目前该显示的 GIF 帧索引也纳入缓存 key：帧没换就不会跟 rotation/opacity 等其他参数一样触发重绘，
     // 帧真正换了（由该 GIF 自己的每帧延迟决定，而不是固定的轮询间隔）才会重绘一次，
     // 不会有「每隔固定时间就强制刷新」的持续开销
+    const colorizeMode = normalizeColorizeMode(params.ColorizeMode);
+    const activeColorHex = (textureAllowed && colorizeMode !== "off") ? (layerHexColor || null) : null;
     const maskComposite = maskInfo && geometry
         ? computeMaskComposite(params, geometry, maskInfo.sources || [])
         : null;
     const maskKey = maskInfo && maskComposite ? buildMaskCacheKey(params, maskInfo, maskComposite) : "";
-    const currentParams = `${getTextureRenderEpoch(imageUrl)}_${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}_${cutoutToken}_${maskKey}`;
+    const currentParams = `${getTextureRenderEpoch(imageUrl)}_${imageUrl}_${gifFrameIndex}_${width}_${height}_${rotation}_${displayOpacity}_${mirrorH ? 1 : 0}_${mirrorV ? 1 : 0}_${cutoutToken}_${maskKey}_${activeColorHex || ""}_${activeColorHex ? colorizeMode : ""}`;
 
     let tempCanvas = data.PersistentData?.[layerCanvasKey];
     const paramsChanged = data.PersistentData?.[layerParamsKey] !== currentParams;
@@ -510,12 +514,23 @@ function renderTextureVariant(ctx) {
         const ctx2d = tempCanvas.getContext("2d");
         ctx2d.clearRect(0, 0, bboxWidth, bboxHeight);
         ctx2d.save();
-        ctx2d.globalAlpha = displayOpacity;
+        ctx2d.globalAlpha = activeColorHex ? 1 : displayOpacity;
         ctx2d.translate(bboxWidth / 2, bboxHeight / 2);
         ctx2d.rotate(rad);
         // 镜射：以图片中心为轴翻转，翻转后用负偏移绘制，等价于 translate(-width/2,-height/2) 再 drawImage(0,0,...)
         ctx2d.scale(mirrorH ? -1 : 1, mirrorV ? -1 : 1);
         ctx2d.drawImage(img, -width / 2, -height / 2, width, height);
+        if (activeColorHex) {
+            const applied = applyCanvasColorize(ctx2d, bboxWidth, bboxHeight, activeColorHex, colorizeMode, displayOpacity);
+            if (!applied && displayOpacity < 1) {
+                ctx2d.save();
+                ctx2d.setTransform(1, 0, 0, 1, 0, 0);
+                ctx2d.globalCompositeOperation = "destination-in";
+                ctx2d.fillStyle = `rgba(0,0,0,${displayOpacity})`;
+                ctx2d.fillRect(0, 0, bboxWidth, bboxHeight);
+                ctx2d.restore();
+            }
+        }
         if (maskInfo && maskComposite?.layout) {
             ctx2d.globalAlpha = 1;
             ctx2d.globalCompositeOperation = maskInfo.plan.composite;

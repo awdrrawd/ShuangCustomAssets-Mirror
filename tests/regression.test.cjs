@@ -28,7 +28,8 @@ before(async () => {
         playScriptBridge: 'assets/playScriptBridge',
         playScriptEventPanel: 'assets/playScriptEventPanel',
         customIcon: 'assets/customIcon',
-        imageTrim: 'lib/imageTrim'
+        imageTrim: 'lib/imageTrim',
+        colorize: 'lib/textureColorize.mjs'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -5730,4 +5731,120 @@ test('imageTrim crops transparent margins preserving aspect ratio and falls back
     assert.equal(api.customIcon.applyDomIconToImage(domImg2, 'https://example.com/part.png', './default.png'), true);
     assert.equal(domImg2.src, 'data:image/png;base64,TRIMMED');
     void context;
+});
+
+test('ColorizeMode validation, readiness comparison, import/export colors, and editPanel controls', async () => {
+    const { api, context, player } = session();
+    context.DrawButton = () => {};
+    context.DrawText = () => {};
+    context.DrawHoverElements = [];
+
+    // 1. Validation & ActionSettings override & renderParamsEqual
+    const cleanDefault = api.validation.sanitizeTexture({ TextureURL: 'https://example.com/a.png' });
+    assert.equal(cleanDefault.ColorizeMode, 'multiply');
+    const cleanInvalid = api.validation.sanitizeTexture({ ColorizeMode: 'bogus' });
+    assert.equal(cleanInvalid.ColorizeMode, 'multiply');
+    const withAction = api.validation.sanitizeTexture({
+        TextureURL: 'https://example.com/a.png',
+        ColorizeMode: 'hue',
+        ActionSettings: {
+            'BaseUpper+Kneel': { enabled: true, ColorizeMode: 'bc' },
+            'BaseUpper+Spread': { enabled: true, ColorizeMode: 'invalid' }
+        }
+    });
+    assert.equal(withAction.ColorizeMode, 'hue');
+    assert.equal(withAction.ActionSettings['BaseUpper+Kneel'].ColorizeMode, 'bc');
+    assert.equal(withAction.ActionSettings['BaseUpper+Spread'].ColorizeMode, 'multiply');
+    assert.equal(api.renderer.resolvePoseParams(withAction, ['BaseUpper', 'Kneel']).ColorizeMode, 'bc');
+    assert.equal(api.renderer.resolvePoseParams(withAction, ['BaseUpper', 'BaseLower']).ColorizeMode, 'hue');
+    assert.equal(
+        api.readiness.renderParamsEqual(
+            { ...api.constants.DEFAULT_TEXTURE, ColorizeMode: 'multiply' },
+            { ...api.constants.DEFAULT_TEXTURE, ColorizeMode: 'overlay' }
+        ),
+        false
+    );
+
+    // 2. Export/import colors (overwrite & append with slot mapping)
+    const makeItem = (textures, colors) => ({
+        Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemMisc' }, ColorableLayerCount: api.constants.MAX_TEXTURE_COUNT },
+        Color: colors,
+        Property: { ...api.constants.DEFAULT_PROPS, Textures: textures }
+    });
+    const source = makeItem(
+        [
+            { ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/a.png' },
+            { ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/b.png' }
+        ],
+        ['#ff00aa', '#00bbcc', 'Default']
+    );
+    let clipboardText = '';
+    context.navigator = {
+        clipboard: {
+            writeText: async text => { clipboardText = text; },
+            readText: async () => clipboardText
+        }
+    };
+    context.DialogFocusItem = source;
+    player.Appearance = [source];
+    api.importer.exportConfig(source);
+    await new Promise(resolve => setImmediate(resolve));
+    const exported = JSON.parse(clipboardText);
+    assert.deepEqual(exported.colors, ['#FF00AA', '#00BBCC']);
+
+    const overwriteTarget = makeItem([], Array(api.constants.MAX_TEXTURE_COUNT).fill('Default'));
+    context.DialogFocusItem = overwriteTarget;
+    player.Appearance = [overwriteTarget];
+    await api.importer.importConfig(overwriteTarget, 'overwrite');
+    assert.equal(overwriteTarget.Color[0], '#FF00AA');
+    assert.equal(overwriteTarget.Color[1], '#00BBCC');
+    assert.equal(overwriteTarget.Color[2], 'Default');
+
+    const appendTarget = makeItem(
+        [{ ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/keep.png' }],
+        Array(api.constants.MAX_TEXTURE_COUNT).fill('Default')
+    );
+    appendTarget.Color[0] = '#112233';
+    context.DialogFocusItem = appendTarget;
+    player.Appearance = [appendTarget];
+    await api.importer.importConfig(appendTarget, 'append');
+    assert.equal(appendTarget.Color[0], '#112233');
+    assert.equal(appendTarget.Color[1], '#FF00AA');
+    assert.equal(appendTarget.Color[2], '#00BBCC');
+
+    // 3. editPanel mode cycling, swatch reset, and cancel restore
+    const editItem = makeItem(
+        [{ ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/a.png', ColorizeMode: 'multiply' }],
+        ['#AA5500', 'Default']
+    );
+    context.DialogFocusItem = editItem;
+    player.Appearance = [editItem];
+    api.shared.state.currentView = 'list';
+    api.shared.state.currentEditTexture = 0;
+    api.shared.state.tempTextureData = JSON.parse(JSON.stringify(editItem.Property.Textures[0]));
+    api.shared.state.originalEditTexture = JSON.parse(JSON.stringify(editItem.Property.Textures[0]));
+    api.shared.state.originalEditLayerColor = '#AA5500';
+    api.shared.state.actionSwitchMode = false;
+
+    const hit = (x, y, w, h, tx, ty) => tx >= x && tx <= x + w && ty >= y && ty <= y + h;
+    let mx = api.constants.COLORIZE_MODE_BTN_X + 5;
+    let my = api.constants.COLORIZE_MODE_BTN_Y + 5;
+    context.MouseIn = (x, y, w, h) => hit(x, y, w, h, mx, my);
+    assert.equal(api.editor.handleColorizeControlsClick(editItem, 0), true);
+    assert.equal(api.shared.state.tempTextureData.ColorizeMode, 'color');
+
+    mx = api.constants.COLORIZE_SWATCH_BTN_X + 5;
+    my = api.constants.COLORIZE_SWATCH_BTN_Y + 5;
+    assert.equal(api.editor.handleColorizeControlsClick(editItem, 0), true);
+    assert.equal(editItem.Color[0], 'Default');
+
+    // Cancel restores originalEditLayerColor
+    api.list.returnToListFromSubview();
+    assert.equal(editItem.Color[0], '#AA5500');
+    assert.equal(api.shared.state.originalEditLayerColor, undefined);
+
+    // 4. Crafting preview syncs Color string
+    context.CraftingSelectedItem = { ItemProperty: {}, Color: '' };
+    api.serverSync.overlayCraftingProperties(editItem);
+    assert.equal(context.CraftingSelectedItem.Color, '#AA5500,Default');
 });
