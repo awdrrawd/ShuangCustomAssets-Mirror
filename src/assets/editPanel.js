@@ -1632,7 +1632,7 @@ function renderCharacterColorPreview(character) {
     else if (typeof CharacterRefresh === "function") CharacterRefresh(character, false, false);
 }
 
-function ensureEditableColorArray(item) {
+export function ensureEditableColorArray(item) {
     if (Array.isArray(item.Color)) {
         return Array.from({ length: MAX_TEXTURE_COUNT }, (_, i) => item.Color[i] || "Default");
     }
@@ -1644,18 +1644,12 @@ function ensureEditableColorArray(item) {
 }
 
 /**
- * 在贴图编辑页直接修改指定图层的 item.Color。
- * interactive=true（拖动色盘/连续输入）时启用降采样 + 120ms 节流，并在停手 220ms 后补一次高清渲染；
- * interactive=false（松手/确认/重置）时立刻取消节流并执行高清渲染。
+ * 调度角色画布的颜色预览重绘（供编辑页与道具调色板总览共用）。
+ * interactive=true 时启用降采样 + 120ms 节流，并在停手 220ms 后自动补一次高清渲染；
+ * interactive=false 时立刻取消节流并执行高清渲染。
+ * @param {boolean} [interactive]
  */
-export function applyEditLayerColor(item, textureIndex, rawColor, { interactive = false } = {}) {
-    if (!item || !Number.isInteger(textureIndex) || textureIndex < 0 || textureIndex >= MAX_TEXTURE_COUNT) return;
-    const parsed = parseHexColor(rawColor);
-    const nextColor = parsed ? parsed.hex : "Default";
-    const colors = ensureEditableColorArray(item);
-    colors[textureIndex] = nextColor;
-    item.Color = colors;
-
+export function scheduleCharacterColorPreview(interactive = false) {
     const C = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
     if (!interactive) {
         cancelColorPreviewTimers();
@@ -1694,6 +1688,21 @@ export function applyEditLayerColor(item, textureIndex, rawColor, { interactive 
         colorPreviewLastRenderAt = Date.now();
         renderCharacterColorPreview(typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null);
     }, COLORIZE_PREVIEW_FINAL_DELAY_MS);
+}
+
+/**
+ * 在贴图编辑页直接修改指定图层的 item.Color。
+ * interactive=true（拖动色盘/连续输入）时启用降采样 + 120ms 节流，并在停手 220ms 后补一次高清渲染；
+ * interactive=false（松手/确认/重置）时立刻取消节流并执行高清渲染。
+ */
+export function applyEditLayerColor(item, textureIndex, rawColor, { interactive = false } = {}) {
+    if (!item || !Number.isInteger(textureIndex) || textureIndex < 0 || textureIndex >= MAX_TEXTURE_COUNT) return;
+    const parsed = parseHexColor(rawColor);
+    const nextColor = parsed ? parsed.hex : "Default";
+    const colors = ensureEditableColorArray(item);
+    colors[textureIndex] = nextColor;
+    item.Color = colors;
+    scheduleCharacterColorPreview(interactive);
 }
 
 /**

@@ -670,5 +670,21 @@ export default {
     "playScript.copied": "UUID copied to clipboard",
     "playScript.copy_failed": "Could not copy UUID",
     "playScript.setup_sent": "Sent setup request to PlayScript",
-    "playScript.ps_required": "Requires PlayScript with event support (existing UUIDs can still be viewed & copied)"
+    "playScript.ps_required": "Requires PlayScript with event support (existing UUIDs can still be viewed & copied)",
+    "listView.palette_open_hint": "Item Palette (batch or per-layer color and tint mode)",
+    "palette.title": "Item Palette",
+    "palette.all_colors": "All colors",
+    "palette.all_modes": "All modes",
+    "palette.reset_all": "Reset all",
+    "palette.summary": "{0} layers",
+    "palette.empty_layers": "No texture layers configured yet",
+    "palette.hidden_tag": "(Hidden)",
+    "palette.layer_fallback": "Layer {0}",
+    "palette.prev_page": "Prev",
+    "palette.next_page": "Next",
+    "palette.page_info": "{0} / {1}",
+    "palette.save_back": "Save & Back",
+    "palette.cancel": "Cancel",
+    "palette.reset_all_status": "Reset all layers to default colors",
+    "palette.mode_all_status": "Set tint mode of all layers to \"{0}\""
 };

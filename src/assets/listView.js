@@ -7,13 +7,14 @@ import { drawTextureSlots, clickTextureSlots } from "./textureListCanvas.js";
 
 import {
     MAX_TEXTURE_COUNT, TEXTURES_PER_PAGE, LAYER_NAMES,
-    DEFAULT_TEXTURE, DEFAULT_PROPS, HIDE_CATEGORIES, trimTrailingNulls
+    DEFAULT_TEXTURE, DEFAULT_PROPS, HIDE_CATEGORIES, PALETTE_OPEN_BTN, trimTrailingNulls
 } from "./constants.js";
 import { state, resetDragState, resetActionState, showStatus } from "./state.js";
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, hasCategoryOverrides } from "./hideArray.js";
 import { drawHoverTooltip } from "./hoverTooltip.js";
 import { createEditInputs, unregisterPoseHook, cancelColorPreviewTimers } from "./editPanel.js";
+import { openPaletteOverview, restorePaletteSnapshot } from "./palettePanel.js";
 import { exportConfig, importConfig } from "./importExport.js";
 import { Logger } from "@lib/utils.js";
 import { extractDomain, addDomainToWhitelist, isPlayerBlocked, togglePlayerBlocked } from "./settings.js";
@@ -210,6 +211,9 @@ export function drawTextureListMain(item, data, locked = false) {
     // 教程按钮（确认并退出按钮左侧）
     DrawButton(1775, 135, 90, 90, "", "White", "Icons/Question.png",
         t("listView.tutorial"));
+    // 道具调色板总览入口（垃圾桶左侧、教程下方）
+    DrawButton(PALETTE_OPEN_BTN.x, PALETTE_OPEN_BTN.y, PALETTE_OPEN_BTN.w, PALETTE_OPEN_BTN.h,
+        "", "White", "Icons/ColorChangeMulti.png", t("listView.palette_open_hint"), false);
     const member = CharacterGetCurrent()?.MemberNumber;
     if (Number.isSafeInteger(member) && member > 0 && member !== Player.MemberNumber) {
         DrawButton(1665, 135, 90, 90, "", "White", isPlayerBlocked(member) ? "Icons/Private.png" : "Icons/Public.png",
@@ -292,6 +296,12 @@ export function handleTextureListClick(item, data) {
     if (MouseIn(1775, 135, 90, 90)) {
         state.currentView = "tutorial";
         state.tutorialPage = 0;
+        return;
+    }
+
+    // 道具调色板总览入口
+    if (MouseIn(PALETTE_OPEN_BTN.x, PALETTE_OPEN_BTN.y, PALETTE_OPEN_BTN.w, PALETTE_OPEN_BTN.h)) {
+        openPaletteOverview(item);
         return;
     }
 
@@ -393,6 +403,15 @@ export function returnToListFromSubview() {
         state.restraintEditIndex = -1;
         state.restraintDraft = null;
         state.restraintPage = 0;
+    }
+    if (state.currentView === "palette" && state.originalPaletteSnapshot) {
+        const item = getLiveTextureItem();
+        if (item) {
+            restorePaletteSnapshot(item, state.originalPaletteSnapshot);
+            const C = CharacterGetCurrent();
+            if (C) CharacterRefresh(C, false, false);
+        }
+        state.originalPaletteSnapshot = null;
     }
 
     if (state.currentEditTexture >= 0) {

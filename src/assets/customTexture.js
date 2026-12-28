@@ -34,6 +34,10 @@ import {
     drawRestraintList, handleRestraintListClick,
     drawRestraintEditor, handleRestraintEditorClick
 } from "./restraintPanel.js";
+import {
+    drawPaletteOverview, handlePaletteOverviewClick,
+    createPaletteDomInputs, positionPaletteDomInputs, removePaletteDomInputs
+} from "./palettePanel.js";
 import { normalizeRestraintProperty, resolveRestraintItem, applyRestraintActivePose, applyRestraintFacialEffects } from "./restraintRules.js";
 import { sanitizeIconLayer } from "./customIcon.js";
 import { renderTexture } from "./render.js";
@@ -201,6 +205,8 @@ const extended = {
             state.restraintEditIndex = -1;
             state.restraintDraft = null;
             state.restraintDraftAutoName = false;
+            state.palettePage = 0;
+            state.originalPaletteSnapshot = null;
             state.hideDetailCategory = 0;
             state.hideDetailPage = 0;
             state.originalHideOverrides = null;
@@ -220,6 +226,8 @@ const extended = {
             // 都要跑这一步，否则切到列表/隐藏设置/动作选择等页面时输入框会残留在原位置
             createEditPanelDomInputs();
             positionEditPanelInputs();
+            createPaletteDomInputs();
+            positionPaletteDomInputs(item, isItemLockedForPlayer(item));
 
             if (state.currentView === "addDomainConfirm") {
                 drawAddDomainConfirm();
@@ -235,6 +243,8 @@ const extended = {
                 drawRestraintList(item);
             } else if (state.currentView === "restraintEdit") {
                 drawRestraintEditor(item);
+            } else if (state.currentView === "palette") {
+                drawPaletteOverview(item, isItemLockedForPlayer(item));
             } else {
                 drawTextureListMain(item, data, isItemLockedForPlayer(item));
             }
@@ -300,6 +310,8 @@ const extended = {
                 handleRestraintListClick(item);
             } else if (state.currentView === "restraintEdit") {
                 handleRestraintEditorClick(item);
+            } else if (state.currentView === "palette") {
+                handlePaletteOverviewClick(item);
             } else {
                 handleTextureListClick(item, data);
             }
@@ -326,6 +338,8 @@ const extended = {
             state.restraintEditIndex = -1;
             state.restraintDraft = null;
             state.restraintDraftAutoName = false;
+            state.palettePage = 0;
+            state.originalPaletteSnapshot = null;
             state.hideDetailCategory = 0;
             state.hideDetailPage = 0;
             state.originalHideOverrides = null;
@@ -335,6 +349,7 @@ const extended = {
             resetDragState();
             unregisterPoseHook();
             removeEditPanelInputs();
+            removePaletteDomInputs();
         },
 
         // 绘制每个图层

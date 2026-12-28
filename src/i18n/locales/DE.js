@@ -670,5 +670,21 @@ export default {
     "playScript.copied": "UUID in die Zwischenablage kopiert",
     "playScript.copy_failed": "UUID konnte nicht kopiert werden",
     "playScript.setup_sent": "PlayScript-Editor wurde angefragt",
-    "playScript.ps_required": "Benötigt PlayScript mit Event-Unterstützung (vorhandene UUIDs bleiben les- und kopierbar)"
+    "playScript.ps_required": "Benötigt PlayScript mit Event-Unterstützung (vorhandene UUIDs bleiben les- und kopierbar)",
+    "listView.palette_open_hint": "Objektpalette (Farbe und Tönungsmodus gesamt oder pro Ebene)",
+    "palette.title": "Objektpalette",
+    "palette.all_colors": "Alle Farben",
+    "palette.all_modes": "Alle Modi",
+    "palette.reset_all": "Alle zurück",
+    "palette.summary": "{0} Ebenen",
+    "palette.empty_layers": "Noch keine Texturebenen konfiguriert",
+    "palette.hidden_tag": "(Verborgen)",
+    "palette.layer_fallback": "Ebene {0}",
+    "palette.prev_page": "Zurück",
+    "palette.next_page": "Weiter",
+    "palette.page_info": "{0} / {1}",
+    "palette.save_back": "Speichern",
+    "palette.cancel": "Abbrechen",
+    "palette.reset_all_status": "Alle Ebenen auf Standardfarbe zurückgesetzt",
+    "palette.mode_all_status": "Tönungsmodus aller Ebenen auf „{0}“ gesetzt"
 };

@@ -29,7 +29,8 @@ before(async () => {
         playScriptEventPanel: 'assets/playScriptEventPanel',
         customIcon: 'assets/customIcon',
         imageTrim: 'lib/imageTrim',
-        colorize: 'lib/textureColorize.mjs'
+        colorize: 'lib/textureColorize.mjs',
+        palettePanel: 'assets/palettePanel'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -5991,4 +5992,135 @@ test('editPanel color picker and setupColorizeHooks throttle dragging and restor
     assert.ok(baseLoadCalls.length >= 2);
     assert.equal(baseLoadCalls.at(-1).interactive, false);
     api.editor.removeEditPanelInputs();
+});
+
+test('palettePanel overview supports batch/per-layer color and mode, pagination, snapshot rollback, save, and cached thumbnails', async () => {
+    const { api, context, player } = session();
+    const hit = (x, y, w, h, tx, ty) => tx >= x && tx <= x + w && ty >= y && ty <= y + h;
+    let mx = 0;
+    let my = 0;
+    context.MouseIn = (x, y, w, h) => hit(x, y, w, h, mx, my);
+    context.DrawButton = () => {};
+    context.DrawText = () => {};
+    context.DrawTextFit = () => {};
+    context.DrawHoverElements = [];
+    context.DrawImageResize = () => {};
+
+    let synced = 0;
+    context.ChatRoomCharacterItemUpdate = () => { synced++; };
+    context.ChatRoomCharacterUpdate = () => {};
+    context.ServerPlayerAppearanceSync = () => {};
+    context.CharacterLoadCanvas = () => {};
+
+    const textures = Array.from({ length: 6 }, (_, i) => ({
+        ...api.constants.DEFAULT_TEXTURE,
+        Alias: `图层${i + 1}`,
+        TextureURL: `https://example.com/${i}.png`,
+        ColorizeMode: i === 0 ? 'hue' : 'multiply',
+        ActionSettings: i === 0 ? { 'BaseUpper+Kneel': { enabled: true, ColorizeMode: 'hue' } } : {},
+    }));
+    const target = {
+        Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemMisc' }, ColorableLayerCount: api.constants.MAX_TEXTURE_COUNT },
+        Color: ['#111111', ...Array(api.constants.MAX_TEXTURE_COUNT - 1).fill('Default')],
+        Property: { ...api.constants.DEFAULT_PROPS, Textures: textures },
+    };
+    player.Appearance = [target];
+    context.DialogFocusItem = target;
+
+    // 1. Clicking PALETTE_OPEN_BTN on main list view opens palette overview and captures snapshot
+    api.shared.state.currentView = 'list';
+    api.shared.state.currentEditTexture = -1;
+    mx = api.constants.PALETTE_OPEN_BTN.x + 10;
+    my = api.constants.PALETTE_OPEN_BTN.y + 10;
+    api.list.handleTextureListClick(target, {});
+    assert.equal(api.shared.state.currentView, 'palette');
+    assert.ok(api.shared.state.originalPaletteSnapshot);
+
+    // 2. Batch color change updates all configured layers (leaves unused slots Default)
+    api.palettePanel.applyPaletteColorAll(target, '#ff4488', { interactive: false });
+    assert.equal(target.Color[0], '#FF4488');
+    assert.equal(target.Color[5], '#FF4488');
+    assert.equal(target.Color[6], 'Default');
+
+    // 3. Batch mode change updates all layers and existing ActionSettings ColorizeMode entries
+    const entries = api.palettePanel.getConfiguredLayers(target);
+    assert.equal(api.palettePanel.getUniformPaletteMode(entries), null);
+    api.palettePanel.applyPaletteModeAll(target, 'bc');
+    assert.equal(api.palettePanel.getUniformPaletteMode(entries), 'bc');
+    assert.equal(target.Property.Textures[0].ActionSettings['BaseUpper+Kneel'].ColorizeMode, 'bc');
+    assert.equal(target.Property.Textures[5].ColorizeMode, 'bc');
+
+    // 4. Pagination moves to page 2 (index 5 is row 0 on page 2)
+    const L = api.palettePanel.PALETTE_LAYOUT;
+    mx = L.nextBtn.x + 10;
+    my = L.nextBtn.y + 10;
+    assert.equal(api.palettePanel.handlePaletteOverviewClick(target), true);
+    assert.equal(api.shared.state.palettePage, 1);
+
+    // Row 0 on page 2 is layer index 5: cycle mode & reset color
+    mx = L.rowMode.x + 10;
+    my = L.rowStartY + L.rowMode.offsetY + 10;
+    assert.equal(api.palettePanel.handlePaletteOverviewClick(target), true);
+    assert.equal(target.Property.Textures[5].ColorizeMode, 'off');
+
+    mx = L.rowReset.x + 10;
+    my = L.rowStartY + L.rowReset.offsetY + 10;
+    assert.equal(api.palettePanel.handlePaletteOverviewClick(target), true);
+    assert.equal(target.Color[5], 'Default');
+
+    // 5. Cancel restores both original Color and ColorizeMode (including ActionSettings)
+    mx = L.cancelBtn.x + 10;
+    my = L.cancelBtn.y + 10;
+    assert.equal(api.palettePanel.handlePaletteOverviewClick(target), true);
+    assert.equal(api.shared.state.currentView, 'list');
+    assert.equal(target.Color[0], '#111111');
+    assert.equal(target.Color[5], 'Default');
+    assert.equal(target.Property.Textures[0].ColorizeMode, 'hue');
+    assert.equal(target.Property.Textures[0].ActionSettings['BaseUpper+Kneel'].ColorizeMode, 'hue');
+    assert.equal(target.Property.Textures[5].ColorizeMode, 'multiply');
+
+    // 6. Re-open, edit, and Save syncs to server and clears snapshot
+    api.palettePanel.openPaletteOverview(target);
+    api.palettePanel.applyPaletteColorAll(target, '#00ccff', { interactive: false });
+    mx = L.saveBtn.x + 10;
+    my = L.saveBtn.y + 10;
+    assert.equal(api.palettePanel.handlePaletteOverviewClick(target), true);
+    assert.equal(api.shared.state.currentView, 'list');
+    assert.equal(api.shared.state.originalPaletteSnapshot, null);
+    assert.equal(target.Color[0], '#00CCFF');
+    assert.ok(synced >= 1);
+
+    // 7. Thumbnail cache reuses tinted canvas for identical (img, size, hex, mode)
+    const mainDraws = [];
+    context.MainCanvas = {
+        drawImage: (...args) => mainDraws.push(args),
+        save() {}, restore() {}, fillRect() {}, strokeRect() {},
+    };
+    let createdCanvases = 0;
+    context.document = {
+        createElement: () => {
+            createdCanvases++;
+            return {
+                width: 0, height: 0,
+                getContext: () => ({
+                    clearRect() {},
+                    drawImage() {},
+                    getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255), width: w, height: h }),
+                    putImageData() {},
+                }),
+            };
+        },
+    };
+    const img = { naturalWidth: 64, naturalHeight: 64 };
+    assert.equal(api.palettePanel.drawLayerThumbnail(img, 10, 20, 56, '#FF0000', 'multiply'), true);
+    const countAfterFirst = createdCanvases;
+    assert.equal(api.palettePanel.drawLayerThumbnail(img, 10, 20, 56, '#FF0000', 'multiply'), true);
+    assert.equal(createdCanvases, countAfterFirst, 'tinted thumbnail canvas must be cached per image/color/mode');
+    assert.equal(mainDraws.length, 2);
+
+    // 8. returnToListFromSubview also restores snapshot if dialog closed via exit icon
+    api.palettePanel.openPaletteOverview(target);
+    api.palettePanel.applyPaletteColorAll(target, '#abcdef', { interactive: false });
+    api.list.returnToListFromSubview();
+    assert.equal(target.Color[0], '#00CCFF');
 });
