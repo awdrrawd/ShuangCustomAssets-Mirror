@@ -7,6 +7,7 @@ import { drawTrimmedFitted } from "@lib/imageTrim.js";
 import { resolveCharacterParams, isTextureBlocked } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, getAnimatedImageEnabled, getImageLoadingEnabled } from "./settings.js";
 import { sanitizeIconLayer } from "./customIcon.js";
+import { layerPlayScriptEventCount, layerPlayScriptTooltip } from "./playScriptEventPanel.js";
 
 export function slotActions(texture, deleting) {
     if (deleting) return texture ? ["delete"] : [];
@@ -92,9 +93,22 @@ function drawAction(rect, texture, status, locked, isIcon) {
             locked);
         return;
     }
+    const hasScriptEvents = action === "visible" && layerPlayScriptEventCount(texture) > 0;
+    const hint = hasScriptEvents ? layerPlayScriptTooltip(texture) : null;
     const color = action === "delete" ? "#f7aaaa"
         : action === "visible" ? (texture.Visible === false ? "#666666" : "#4CAF50") : "White";
-    DrawButton(x, y, width, height, actionLabel(action, texture), color, null, null, locked);
+    DrawButton(x, y, width, height, actionLabel(action, texture), color, null, hint, locked);
+    if (hasScriptEvents && typeof MainCanvas !== "undefined" && MainCanvas) {
+        MainCanvas.save();
+        MainCanvas.beginPath();
+        MainCanvas.arc(x + width - 10, y + 8, 4, 0, Math.PI * 2);
+        MainCanvas.fillStyle = "#80DEEA";
+        MainCanvas.fill();
+        MainCanvas.strokeStyle = "#111111";
+        MainCanvas.lineWidth = 1.5;
+        MainCanvas.stroke();
+        MainCanvas.restore();
+    }
 }
 
 export function drawTextureSlots(item, locked = false) {

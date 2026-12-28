@@ -6,6 +6,7 @@ import {
     normalizeMaskParts, normalizeMaskPoints, normalizeMaskShape, normalizeMaskSources,
     normalizeMaskSourceTransforms, resolveMaskSources, legacyMaskShapeForSources
 } from "../lib/textureMask.mjs";
+import { DEFAULT_COLORIZE_MODE, normalizeColorizeMode } from "../lib/textureColorize.mjs";
 
 const NUMBER_FIELDS = {
     OffsetX: [-10000, 10000], OffsetY: [-10000, 10000],
@@ -25,7 +26,41 @@ const BOOLEAN_FIELDS = [
 const LEGACY_POSE_KEY_PATTERN = /^[A-Za-z]+(?:\+[A-Za-z]+)*$/;
 /** 旧字段：已迁移到 ScaleX/ScaleY，严格清洗会丢弃；保留未知字段时也不能把它带回来 */
 const LEGACY_DROPPED_FIELDS = ["Scale"];
+const PLAYSCRIPT_KNOWN_EVENT_KEYS = new Set(["show", "hide"]);
+const PLAYSCRIPT_EVENT_ID_MAX_LEN = 256;
+const PLAYSCRIPT_CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
 export const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * 清洗 PlayScript 事件 UUID（不透明非空字符串，最多 256 字符、不含控制字符，严禁转 Number）。
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function sanitizePlayScriptEventId(value) {
+    if (typeof value !== "string") return "";
+    const trimmed = value.trim();
+    if (!trimmed || PLAYSCRIPT_CONTROL_CHAR_PATTERN.test(trimmed)) return "";
+    return trimmed.slice(0, PLAYSCRIPT_EVENT_ID_MAX_LEN);
+}
+
+/**
+ * 清洗图层级 PlayScriptEvents 映射。
+ * 严格模式只保留 show / hide 且值非空的字符串；preserveUnknown 为 true 时额外保留未来新增键。
+ * @param {unknown} raw
+ * @param {boolean} [preserveUnknown]
+ * @returns {Record<string, string>}
+ */
+export function sanitizePlayScriptEvents(raw, preserveUnknown = false) {
+    if (!isRecord(raw)) return {};
+    const result = {};
+    for (const [key, value] of Object.entries(raw)) {
+        if (!preserveUnknown && !PLAYSCRIPT_KNOWN_EVENT_KEYS.has(key)) continue;
+        if (typeof key !== "string" || !key || key.length > 64) continue;
+        const cleanId = sanitizePlayScriptEventId(value);
+        if (cleanId) result[key] = cleanId;
+    }
+    return result;
+}
 
 /** Only known render fields may cross the import/server boundary. Missing action fields inherit. */
 export function sanitizeRenderParams(raw, partial = false) {
@@ -35,6 +70,8 @@ export function sanitizeRenderParams(raw, partial = false) {
     if (typeof raw.MaskURL === "string") result.MaskURL = raw.MaskURL.trim().slice(0, 1000);
     if (raw.MaskMode === "keep" || raw.MaskMode === "cut") result.MaskMode = raw.MaskMode;
     else if (!partial) result.MaskMode = "keep";
+    if (raw.ColorizeMode !== undefined) result.ColorizeMode = normalizeColorizeMode(raw.ColorizeMode);
+    else if (!partial) result.ColorizeMode = DEFAULT_COLORIZE_MODE;
     if (raw.MaskSources !== undefined) result.MaskSources = normalizeMaskSources(raw.MaskSources);
     else if (raw.MaskShape !== undefined) result.MaskSources = resolveMaskSources({ MaskShape: raw.MaskShape });
     if (raw.MaskSourceTransforms !== undefined) {
@@ -113,6 +150,7 @@ export function sanitizeTexture(raw) {
         result[key] = Number.isSafeInteger(raw[key]) && raw[key] > 0 ? raw[key] : 0;
     }
     result.ActionSettings = collectKnownActionEntries(raw);
+    result.PlayScriptEvents = sanitizePlayScriptEvents(raw.PlayScriptEvents, false);
     return result;
 }
 
@@ -165,6 +203,7 @@ export function sanitizeTexturePreservingUnknown(raw) {
     preserveUnknown(raw.StateSettings, isPreservableActionKey);
 
     merged.ActionSettings = result;
+    merged.PlayScriptEvents = sanitizePlayScriptEvents(raw.PlayScriptEvents, true);
     delete merged.PoseSettings;
     delete merged.StateSettings;
     return merged;

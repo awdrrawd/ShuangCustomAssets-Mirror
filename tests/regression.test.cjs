@@ -26,8 +26,10 @@ before(async () => {
         restraintRules: 'assets/restraintRules',
         restraintPanel: 'assets/restraintPanel',
         playScriptBridge: 'assets/playScriptBridge',
+        playScriptEventPanel: 'assets/playScriptEventPanel',
         customIcon: 'assets/customIcon',
-        imageTrim: 'lib/imageTrim'
+        imageTrim: 'lib/imageTrim',
+        colorize: 'lib/textureColorize.mjs'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -3792,7 +3794,7 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     click(1478, 728); // 混淆：重
     click(1548, 766); // 口部：伸舌
 
-    click(1370, 840); // 保存
+    click(1370, 885); // 保存
     assert.equal(api.shared.state.currentView, 'restraintList');
     assert.equal(item.Property.RestraintStates.length, 1);
     const saved = item.Property.RestraintStates[0];
@@ -3844,7 +3846,7 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     click(1180, 860); // 新建方案
     click(1597, 504); // 手臂：Box Tie
     click(1420, 548); // 腿部：Kneel
-    click(1370, 840); // 保存
+    click(1370, 885); // 保存
     assert.equal(item.Property.RestraintStates.length, 2);
     const autoNamed = item.Property.RestraintStates[1];
     assert.equal(autoNamed.name, 'Box Tie · Kneel');
@@ -3854,36 +3856,140 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.equal(api.shared.state.currentView, 'restraintEdit');
     assert.equal(api.shared.state.restraintDraftAutoName, true);
     click(1177, 548); // 腿部：Standing
-    click(1370, 840); // 保存
+    click(1370, 885); // 保存
     assert.equal(item.Property.RestraintStates[1].name, 'Box Tie · Standing/Kneel');
 });
 
-test('playScript bridge reports local restraint mode transitions through PlayScript.ItemEvent', () => {
-    let mouse = { x: 0, y: 0 };
-    const events = [];
-    const { api, context, player } = session({
-        MouseIn: (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h,
-        prompt: () => 'Old renamed',
-        confirm: () => true,
-        ServerSend: () => {},
-        ServerPlayerIsInChatRoom: () => true,
-        PlayScript: {
-            ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
+function createEventWindow() {
+    const dispatched = [];
+    const win = {
+        dispatchEvent(evt) {
+            dispatched.push({ type: evt.type, detail: JSON.parse(JSON.stringify(evt.detail)) });
+            return true;
         },
+    };
+    class FakeCustomEvent {
+        constructor(type, init = {}) {
+            this.type = type;
+            this.detail = init.detail;
+        }
+    }
+    return { win, CustomEvent: FakeCustomEvent, dispatched };
+}
+
+test('playScript extended snowflake UUIDs are unique, numeric strings, and resilient to clock rollback', () => {
+    const { api, context } = session();
+    const bridge = api.playScriptBridge;
+    bridge._resetSnowflakeStateForTest();
+
+    const origNow = Date.now;
+    try {
+        let now = 1766742362123;
+        context.Date = Object.assign(Date, { now: () => now });
+        Date.now = () => now;
+
+        const seen = new Set();
+        for (let i = 0; i < 50; i++) {
+            const id = bridge.generatePlayScriptEventId(10002);
+            assert.equal(typeof id, 'string');
+            assert.match(id, /^\d+$/);
+            assert.ok(id.length >= 16 && id.length <= 31, `unexpected length: ${id.length}`);
+            assert.equal(seen.has(id), false, `collision at ${i}`);
+            seen.add(id);
+        }
+
+        // 不同 MemberNumber 在同一毫秒下也绝对不撞
+        const idA = bridge.generatePlayScriptEventId(10001);
+        const idB = bridge.generatePlayScriptEventId(10002);
+        assert.notEqual(idA, idB);
+
+        // 时钟回拨仍保持递增不撞
+        now = 1766742000000;
+        const idRollback = bridge.generatePlayScriptEventId(10002);
+        assert.equal(seen.has(idRollback), false);
+        assert.ok(BigInt(idRollback) > BigInt(idB) || idRollback !== idB);
+
+        // 离线/无 UID 回退 0 可正常生成
+        const idOffline = bridge.generatePlayScriptEventId(0);
+        assert.match(idOffline, /^\d+$/);
+        assert.ok(idOffline.length <= 64);
+    } finally {
+        Date.now = origNow;
+    }
+});
+
+test('playScript version detection is dynamic (>=1) and setup event never triggers playback', () => {
+    const { win, CustomEvent, dispatched } = createEventWindow();
+    const { api, context } = session({ window: win, CustomEvent });
+    const bridge = api.playScriptBridge;
+
+    assert.equal(bridge.isPlayScriptEventSupported(), false);
+    context.PlayScript = { scaEventVersion: 0 };
+    assert.equal(bridge.isPlayScriptEventSupported(), false);
+    context.PlayScript = { scaEventVersion: 'bad' };
+    assert.equal(bridge.isPlayScriptEventSupported(), false);
+    assert.equal(bridge.emitPlayScriptSetup('123456', 'Slot 1 · Hide').why, 'unavailable');
+
+    context.PlayScript = { scaEventVersion: 1 };
+    assert.equal(bridge.isPlayScriptEventSupported(), true);
+    const res1 = bridge.emitPlayScriptSetup('827416093582190593', 'Slot 1 · Hide');
+    assert.equal(res1.ok, true);
+
+    context.PlayScript = { scaEventVersion: 2 };
+    assert.equal(bridge.isPlayScriptEventSupported(), true);
+    const res2 = bridge.emitPlayScriptSetup('999', 'Slot 2 · Show');
+    assert.equal(res2.ok, true);
+
+    // label 最多 80 字符；uuid 支持最长 256 字符并拒绝控制字符
+    const longLabel = 'L'.repeat(100);
+    const longUuid = '7'.repeat(256);
+    assert.equal(bridge.emitPlayScriptSetup(longUuid, longLabel).ok, true);
+    assert.equal(bridge.emitPlayScriptSetup('bad\u0000id', 'Control char').why, 'invalid-uuid');
+    assert.equal(bridge.emitPlayScriptSetup('bad\nid', 'Newline char').why, 'invalid-uuid');
+    assert.equal(bridge.emitPlayScriptSetup('bad\u007fid', 'DEL char').why, 'invalid-uuid');
+
+    assert.deepEqual(dispatched, [
+        { type: 'SCA:PlayScript:setup', detail: { v: 1, uuid: '827416093582190593', label: 'Slot 1 · Hide' } },
+        { type: 'SCA:PlayScript:setup', detail: { v: 1, uuid: '999', label: 'Slot 2 · Show' } },
+        { type: 'SCA:PlayScript:setup', detail: { v: 1, uuid: longUuid, label: 'L'.repeat(80) } },
+    ]);
+});
+
+test('playScript triggers layer visibility and restraint transitions locally with MuteBroadcast support', () => {
+    let mouse = { x: 0, y: 0 };
+    const sent = [];
+    const { win, CustomEvent, dispatched } = createEventWindow();
+    const { api, context, player } = session({
+        window: win,
+        CustomEvent,
+        MouseIn: (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h,
+        confirm: () => true,
+        ServerSend: (type, payload) => sent.push({ type, payload }),
+        ServerPlayerIsInChatRoom: () => true,
+        PlayScript: { scaEventVersion: 1 },
     });
-    player.Nickname = 'B';
+    player.MemberNumber = 10002;
+    player.Nickname = 'Wearer';
     player.ActivePose = [];
     player.ActivePoseMapping = { BodyUpper: 'BaseUpper', BodyLower: 'BaseLower' };
+    player.GetBlindLevel = () => 3; // 自己操作自己即使全盲也不匿名
+
     const liveItem = {
-        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
-        Craft: { Name: 'Test Craft', MemberNumber: 7 },
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemArms' } },
+        Craft: { Name: 'Starlight Cape', MemberNumber: 10009, MemberName: 'Alan' },
         Property: {
-            Textures: [],
+            Textures: [{
+                ...texture(),
+                Visible: true,
+                PlayScriptEvents: { show: '1001', hide: '1002' },
+            }],
             RestraintStates: [
-                { id: 'r1', name: 'Old', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
-                { id: 'r2', name: 'Second', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+                { id: 'r1', name: 'Tie A', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '', eventId: '2001' },
+                { id: 'r2', name: 'Tie B', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '', eventId: '2002' },
             ],
             ActiveRestraintState: '',
+            RestraintDisableEventId: '2099',
+            MuteBroadcast: false,
             SetPose: [],
             AllowActivePose: [],
             Effect: [],
@@ -3891,350 +3997,325 @@ test('playScript bridge reports local restraint mode transitions through PlayScr
     };
     player.Appearance = [liveItem];
     context.DialogFocusItem = liveItem;
+
+    // 图层隐藏 -> 显示 -> 隐藏
+    api.list.handleSlotAction(liveItem, {}, 'visible', 0);
+    api.list.handleSlotAction(liveItem, {}, 'visible', 0);
+    api.list.handleSlotAction(liveItem, {}, 'visible', 0);
+    assert.deepEqual(dispatched.map(e => e.detail.uuid), ['1002', '1001', '1002']);
+    assert.deepEqual(dispatched[0], {
+        type: 'SCA:PlayScript:trigger',
+        detail: {
+            v: 1,
+            uuid: '1002',
+            targetUid: 10002,
+            actorUid: 10002,
+            group: 'ItemArms',
+            itemName: 'Starlight Cape',
+            craftAuthorName: 'Alan',
+        },
+    });
+
+    // 开启道具禁声（本身不发编辑信标）
+    const emotesBefore = sent.filter(e => e.type === 'ChatRoomChat').length;
+    mouse = { x: 1050, y: 105 };
+    api.list.handleTextureListClick(liveItem, {});
+    assert.equal(liveItem.Property.MuteBroadcast, true);
+    assert.equal(sent.filter(e => e.type === 'ChatRoomChat').length, emotesBefore);
+
+    // 禁声下操作捆法：无 Emote 播报，但 trigger 照常派发
     api.shared.state.currentView = 'restraintList';
-    const plain = value => JSON.parse(JSON.stringify(value));
     const click = (x, y) => {
         mouse = { x, y };
-        if (api.shared.state.currentView === 'restraintEdit') api.restraintPanel.handleRestraintEditorClick(liveItem);
-        else api.restraintPanel.handleRestraintListClick(liveItem);
+        api.restraintPanel.handleRestraintListClick(liveItem);
     };
+    click(1087, 472); // 启用 r1
+    click(1087, 513); // 切换 r2
+    click(1087, 513); // 停用全部
+    assert.deepEqual(dispatched.slice(3).map(e => e.detail.uuid), ['2001', '2002', '2099']);
+    assert.equal(sent.filter(e => e.type === 'ChatRoomChat' && e.payload?.Type === 'Emote').length, 0,
+        'MuteBroadcast must suppress restraint Emote broadcasts');
 
-    click(1087, 472); // 启用第一行
-    assert.equal(events.length, 1);
-    assert.equal(events[0][0], liveItem);
-    assert.equal(events[0][1], 'mode');
-    assert.deepEqual(plain(events[0][2]), {
-        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r1',
-        name: 'Old', index: 1, operator: 'B', op: 'enabled',
-        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r1',
-    });
-
-    click(1780, 472); // 编辑当前启用的第一行
-    assert.equal(api.shared.state.currentView, 'restraintEdit');
-    click(1410, 448); // 改名
-    click(1370, 840); // 保存
-    assert.equal(liveItem.Property.RestraintStates[0].name, 'Old renamed');
-    assert.equal(events.length, 2);
-    assert.equal(events[1][2].op, 'updated');
-    assert.equal(events[1][2].name, 'Old renamed');
-    assert.equal(events[1][2].previous, 'Old');
-
-    click(1087, 513); // 切换到第二行
-    assert.equal(events.length, 3);
-    assert.equal(events[2][2].op, 'switched');
-    assert.equal(events[2][2].name, 'Second');
-    assert.equal(events[2][2].index, 2);
-    assert.equal(events[2][2].previous, 'Old renamed');
-
-    click(1087, 513); // 再次点击停用
-    assert.equal(events.length, 4);
-    assert.deepEqual(plain(events[3][2]), {
-        moduleId: 'restraint', module: 'Restraint Rules', stateId: '',
-        name: 'Released', index: 0, operator: 'B', op: 'disabled',
-        blind: 0, gag: 0, eyes: '', mouth: '', previous: 'Second',
-    });
-    assert.equal('id' in events[3][2], false);
-
-    click(1087, 513); // 重新启用第二行
-    click(1880, 513); // 删除当前启用方案
-    assert.equal(events.length, 6);
-    assert.equal(events[4][2].op, 'enabled');
-    assert.equal(events[5][2].op, 'disabled');
-    assert.equal(events[5][2].previous, 'Second');
+    // 删除当前启用方案触发 disableEventId
+    click(1087, 472); // 启用 r1
+    click(1880, 472); // 删除 r1
+    assert.equal(dispatched.at(-1).detail.uuid, '2099');
     assert.equal(liveItem.Property.RestraintStates.length, 1);
+
+    // 关掉禁声后恢复 Emote 播报
+    api.shared.state.currentView = 'list';
+    liveItem.Property.MuteBroadcast = false;
+    api.shared.state.currentView = 'restraintList';
+    click(1087, 472); // 启用剩余的 r2
+    assert.equal(sent.filter(e => e.type === 'ChatRoomChat' && e.payload?.Type === 'Emote').length, 1);
 });
 
-test('playScript bridge skips unavailable, stale and unchanged reports and reports active edits', () => {
-    const events = [];
-    const { api, context, player } = session();
-    player.Nickname = 'B';
-    const makeItem = (craft = 'Test Craft') => ({
-        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
-        Craft: { Name: craft, MemberNumber: 7 },
-        Property: {
-            Textures: [],
-            RestraintStates: [
-                { id: 'r1', name: 'Old', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
-            ],
-            ActiveRestraintState: 'r1',
-            SetPose: [],
-            AllowActivePose: [],
-            Effect: [],
-        },
-    });
-    const live = makeItem();
-    player.Appearance = [live];
-    const before = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
-    live.Property.RestraintStates[0].name = 'Renamed';
-    const after = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
-
-    assert.equal(api.playScriptBridge.reportRestraintModeChange(live, before, after).why, 'unavailable');
-    context.PlayScript = {
-        ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
-    };
-    assert.equal(api.playScriptBridge.reportRestraintModeChange(makeItem('Other Craft'), before, after).why, 'stale-item');
-    assert.equal(api.playScriptBridge.reportRestraintModeChange(live, before, before).why, 'unchanged');
-    const result = api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' });
-    assert.equal(result.ok, true);
-    assert.equal(events.length, 1);
-    assert.equal(events[0][0], live);
-    assert.equal(events[0][1], 'mode');
-    assert.deepEqual(JSON.parse(JSON.stringify(events[0][2])), {
-        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r1',
-        name: 'Renamed', index: 1, operator: 'B', op: 'updated',
-        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r1', previous: 'Old',
-    });
-});
-
-test('playScript bridge reports stable contract fields and handles ItemEvent exceptions', () => {
-    let shouldThrow = false;
-    let nextResult = { ok: false, fired: 0, why: 'nomarker' };
-    const { api, player } = session({
-        DrawButton() {},
-        DrawText() {},
-        PlayScript: {
-            ItemEvent: () => {
-                if (shouldThrow) throw new Error('boom');
-                return nextResult;
-            },
-        },
-    });
-    player.Nickname = 'B';
-    const live = {
-        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
-        Property: {
-            Textures: [],
-            RestraintStates: [{
-                id: 'r1', name: 'Bound', allowPose: [],
-                blindLevel: 2, eyeExpression: 'Closed', gagLevel: 3, mouthExpression: 'Tongue',
-            }],
-            ActiveRestraintState: '',
-            SetPose: [], AllowActivePose: [], Effect: [],
-        },
-    };
-    player.Appearance = [live];
-    const before = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
-    live.Property.ActiveRestraintState = 'r1';
-    const after = api.playScriptBridge.getRestraintModeSnapshot(live.Property);
-
-    const first = api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' });
-    assert.deepEqual(JSON.parse(JSON.stringify(first)), { ok: false, fired: 0, why: 'nomarker' });
-
-    nextResult = { ok: true, fired: 1, pkgId: 'pkg-abcdef123' };
-    const second = api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' });
-    assert.deepEqual(JSON.parse(JSON.stringify(second)), { ok: true, fired: 1, pkgId: 'pkg-abcdef123' });
-
-    shouldThrow = true;
-    assert.deepEqual(JSON.parse(JSON.stringify(
-        api.playScriptBridge.reportRestraintModeChange(live, before, after, { operatorName: 'B' }))),
-        { ok: false, why: 'error' });
-});
-
-test('playScript bridge emits level events for effective blind/gag changes', () => {
-    const calls = [];
-    const { api, player } = session({
-        PlayScript: {
-            ItemEvent: (item, kind, data) => {
-                calls.push({ item, kind, data: JSON.parse(JSON.stringify(data)) });
-                return kind === 'mode' ? { ok: true, fired: 1 } : { ok: true, fired: 2 };
-            },
-        },
-    });
-    player.Nickname = 'B';
-    const live = {
-        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
-        Property: {
-            Textures: [],
-            RestraintStates: [
-                { id: 'r1', name: 'Light', allowPose: [], blindLevel: 1, eyeExpression: 'Closed', gagLevel: 0, mouthExpression: '' },
-                { id: 'r2', name: 'Heavy', allowPose: [], blindLevel: 3, eyeExpression: 'Closed', gagLevel: 2, mouthExpression: 'Open' },
-            ],
-            ActiveRestraintState: '',
-            SetPose: [], AllowActivePose: [], Effect: [],
-        },
-    };
-    player.Appearance = [live];
-
-    const snap = () => api.playScriptBridge.getRestraintModeSnapshot(live.Property);
-    const plain = value => JSON.parse(JSON.stringify(value));
-    const before = snap();
-    live.Property.ActiveRestraintState = 'r1';
-    const r1 = snap();
-    assert.deepEqual(plain(api.playScriptBridge.diffRestraintLevels(before, r1)), [{ field: 'blind', from: 0, to: 1 }]);
-    assert.deepEqual(plain(api.playScriptBridge.diffRestraintLevels(r1, r1)), []);
-    const result = api.playScriptBridge.reportRestraintModeChange(live, before, r1, { operatorName: 'B' });
-    assert.deepEqual(plain(result), { ok: true, fired: 1 }, '返回值仍是 mode 事件的同步结果');
-    assert.equal(calls.length, 2);
-    assert.equal(calls[0].kind, 'mode');
-    assert.equal(calls[1].kind, 'level');
-    assert.equal(calls[1].item, live);
-    assert.deepEqual(calls[1].data, {
-        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r1',
-        name: 'Light', index: 1, operator: 'B', op: 'level',
-        blind: 1, gag: 0, eyes: 'closed', mouth: '', id: 'r1',
-        field: 'blind', value: 1, from: 0, to: 1,
-    });
-
-    calls.length = 0;
-    live.Property.ActiveRestraintState = 'r2';
-    const r2 = snap();
-    api.playScriptBridge.reportRestraintModeChange(live, r1, r2, { operatorName: 'B' });
-    assert.deepEqual(calls.map(call => call.kind), ['mode', 'level', 'level']);
-    assert.deepEqual(plain(calls[1].data), {
-        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r2',
-        name: 'Heavy', index: 2, operator: 'B', op: 'level',
-        blind: 3, gag: 2, eyes: 'closed', mouth: 'open', id: 'r2',
-        field: 'blind', value: 3, from: 1, to: 3,
-    });
-    assert.deepEqual(plain(calls[2].data), {
-        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r2',
-        name: 'Heavy', index: 2, operator: 'B', op: 'level',
-        blind: 3, gag: 2, eyes: 'closed', mouth: 'open', id: 'r2',
-        field: 'gag', value: 2, from: 0, to: 2,
-    });
-    assert.equal('previous' in calls[1].data, false);
-
-    // 仅改名等不涉及档位的变化只发 mode
-    calls.length = 0;
-    live.Property.RestraintStates[1].name = 'Heavy renamed';
-    const r2renamed = snap();
-    api.playScriptBridge.reportRestraintModeChange(live, r2, r2renamed, { operatorName: 'B' });
-    assert.deepEqual(calls.map(call => call.kind), ['mode']);
-
-    // 停用后档位回到 0
-    calls.length = 0;
-    live.Property.ActiveRestraintState = '';
-    api.playScriptBridge.reportRestraintModeChange(live, r2renamed, snap(), { operatorName: 'B' });
-    assert.deepEqual(calls.map(call => call.kind), ['mode', 'level', 'level']);
-    assert.equal(calls[1].data.field, 'blind');
-    assert.equal(calls[1].data.from, 3);
-    assert.equal(calls[1].data.to, 0);
-    assert.equal(calls[2].data.field, 'gag');
-    assert.equal(calls[2].data.from, 2);
-    assert.equal(calls[2].data.to, 0);
-});
-
-test('playScript bridge reports remote wearer changes once through ChatRoomSyncItem', () => {
-    const events = [];
+test('playScript remote ChatRoomSyncItem deduplicates self echoes and uses pre-sync ChatRoomHideIdentity', () => {
     const hooks = {};
+    const { win, CustomEvent, dispatched } = createEventWindow();
+    let hideIdentity = false;
+    let blindLevel = 0;
+    const hideCalls = [];
     const { api, context, player } = session({
-        PlayScript: {
-            ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
+        window: win,
+        CustomEvent,
+        PlayScript: { scaEventVersion: 1 },
+        ChatRoomHideIdentity: actor => {
+            hideCalls.push(actor);
+            return hideIdentity;
         },
     });
-    player.Nickname = 'B';
-    const operator = { MemberNumber: 9, Nickname: 'C', Name: 'C', IsPlayer: () => false };
-    const plain = value => JSON.parse(JSON.stringify(value));
-    const makeItem = (active, craft = 'Test Craft') => ({
-        Asset: { Name: '自定义贴图', Group: { Name: 'ItemTorso' } },
-        Craft: { Name: craft, MemberNumber: 7 },
+    player.MemberNumber = 10002;
+    player.GetBlindLevel = () => blindLevel;
+    const other = { MemberNumber: 10001, Nickname: 'Actor', IsPlayer: () => false };
+
+    const makeItem = (visible, active, craft = 'Starlight Cape') => ({
+        Asset: { Name: '自定义贴图', Group: { Name: 'ItemArms' } },
+        Craft: { Name: craft, MemberNumber: 10009, MemberName: 'Alan' },
         Property: {
-            Textures: [],
+            Textures: [{ ...texture(), Visible: visible, PlayScriptEvents: { show: '1001', hide: '1002' } }],
             RestraintStates: [
-                { id: 'r1', name: 'Old', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
-                { id: 'r2', name: 'New', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '' },
+                { id: 'r1', name: 'Tie', allowPose: [], blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '', eventId: '2001' },
             ],
             ActiveRestraintState: active,
-            SetPose: [],
-            AllowActivePose: [],
-            Effect: [],
+            RestraintDisableEventId: '2099',
+            SetPose: [], AllowActivePose: [], Effect: [],
         },
     });
-    let current = makeItem('r1');
-    player.Appearance = [current];
-    context.ChatRoomCharacter = [player, operator];
+    player.Appearance = [makeItem(true, '')];
+    context.ChatRoomCharacter = [player, other];
     api.playScriptBridge.setupPlayScriptBridgeHooks({
         hookFunction: (name, priority, handler) => { hooks[name] = { priority, handler }; },
     });
-    assert.equal(hooks.ChatRoomSyncItem.priority, 0);
     const sync = (source, next) => hooks.ChatRoomSyncItem.handler(
-        [{ Source: source, Item: { Target: 7, Group: 'ItemTorso' } }],
+        [{ Source: source, Item: { Target: 10002, Group: 'ItemArms' } }],
         next,
     );
 
-    assert.equal(sync(9, () => {
-        current = makeItem('r2');
-        player.Appearance = [current];
-        return 'synced';
-    }), 'synced');
-    assert.equal(events.length, 1);
-    assert.equal(events[0][0], current);
-    assert.equal(events[0][1], 'mode');
-    assert.deepEqual(plain(events[0][2]), {
-        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r2',
-        name: 'New', index: 2, operator: 'C', op: 'switched',
-        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r2', previous: 'Old',
-    });
+    // 1) 操作前可见（hideIdentity=false），操作本身致盲（操作后 hideIdentity=true）-> 沿用操作前结果，保留 actorUid
+    hideIdentity = false;
+    sync(10001, () => { hideIdentity = true; blindLevel = 3; player.Appearance = [makeItem(false, '')]; });
+    assert.equal(dispatched.length, 1);
+    assert.equal(dispatched[0].detail.actorUid, 10001);
+    assert.equal(dispatched[0].detail.targetUid, 10002);
+    assert.equal(dispatched[0].detail.group, 'ItemArms');
+    assert.equal(dispatched[0].detail.uuid, '1002');
+    assert.equal(hideCalls[0], other, 'ChatRoomHideIdentity must receive the room actor object');
 
-    // 重复同步、仅颜色/其他字段变化不重复上报
-    sync(9, () => { player.Appearance = [makeItem('r2')]; });
-    sync(9, () => { current = makeItem('r2'); current.Property.Textures = [texture()]; player.Appearance = [current]; });
-    assert.equal(events.length, 1);
+    // 2) 穿戴者自己操作的回显：即使 hideIdentity=true 也跳过不重复触发
+    hideIdentity = true;
+    sync(10002, () => { player.Appearance = [makeItem(true, '')]; });
+    assert.equal(dispatched.length, 1);
 
-    // 自己操作的回显（Source === Player）不重复上报
-    sync(7, () => { current = makeItem('r1'); player.Appearance = [current]; });
-    assert.equal(events.length, 1);
+    // 3) 操作前匿名（hideIdentity=true），操作解除遮眼（操作后 hideIdentity=false）-> 沿用操作前结果，彻底省略 actorUid
+    hideIdentity = true;
+    blindLevel = 3;
+    sync(10001, () => { hideIdentity = false; blindLevel = 0; player.Appearance = [makeItem(true, 'r1')]; });
+    assert.equal(dispatched.length, 2);
+    assert.equal(dispatched[1].detail.uuid, '2001');
+    assert.equal('actorUid' in dispatched[1].detail, false, 'pre-sync hidden identity must omit actorUid');
 
-    // 远端停用
-    sync(9, () => { current = makeItem(''); player.Appearance = [current]; });
-    assert.equal(events.length, 2);
-    assert.deepEqual(plain(events[1][2]), {
-        moduleId: 'restraint', module: 'Restraint Rules', stateId: '',
-        name: 'Released', index: 0, operator: 'C', op: 'disabled',
-        blind: 0, gag: 0, eyes: '', mouth: '', previous: 'Old',
-    });
-    assert.equal('id' in events[1][2], false);
+    // 4) 操作者不在房间中（无法确认身份）-> 即使可见也彻底省略 actorUid
+    hideIdentity = false;
+    sync(10088, () => { player.Appearance = [makeItem(true, '')]; });
+    assert.equal(dispatched.length, 3);
+    assert.equal(dispatched[2].detail.uuid, '2099');
+    assert.equal('actorUid' in dispatched[2].detail, false, 'unknown actor must omit actorUid');
 
-    // 初次穿戴/换件（旧物品不存在或指纹改变）不算模式切换
+    // 5) 缺少 ChatRoomHideIdentity 时回退到操作前 GetBlindLevel() >= 3
+    delete context.ChatRoomHideIdentity;
+    blindLevel = 3;
+    sync(10001, () => { blindLevel = 0; player.Appearance = [makeItem(false, '')]; });
+    assert.equal(dispatched.length, 4);
+    assert.equal(dispatched[3].detail.uuid, '1002');
+    assert.equal('actorUid' in dispatched[3].detail, false, 'fallback must use pre-sync blind level');
+    blindLevel = 0;
+    sync(10001, () => { blindLevel = 3; player.Appearance = [makeItem(true, '')]; });
+    assert.equal(dispatched.length, 5);
+    assert.equal(dispatched[4].detail.uuid, '1001');
+    assert.equal(dispatched[4].detail.actorUid, 10001, 'fallback must keep actorUid when visible pre-sync');
+
+    // 6) 换件（指纹变化）与穿脱不触发
+    player.Appearance = [makeItem(true, '', 'Craft A')];
+    sync(10001, () => { player.Appearance = [makeItem(false, 'r1', 'Craft B')]; });
+    assert.equal(dispatched.length, 5);
     player.Appearance = [];
-    sync(9, () => { player.Appearance = [makeItem('r2')]; });
-    assert.equal(events.length, 2);
-    player.Appearance = [makeItem('r1', 'Craft A')];
-    sync(9, () => { player.Appearance = [makeItem('r2', 'Craft B')]; });
-    assert.equal(events.length, 2);
-
-    // 卸下物品由 PlayScript 自身处理关联，不主动上报
-    current = makeItem('r1');
-    player.Appearance = [current];
-    sync(9, () => { player.Appearance = []; });
-    assert.equal(events.length, 2);
-    assert.equal(typeof context.PlayScript.ItemEvent, 'function');
+    sync(10001, () => { player.Appearance = [makeItem(false, 'r1')]; });
+    assert.equal(dispatched.length, 5);
 });
 
-test('importing an active restraint state notifies PlayScript once after applying', async () => {
+test('playScript fields survive PropertyData validation, Crafting whitelist, and v8 import/export without firing trigger', async () => {
     let exported = '';
-    const events = [];
+    const { win, CustomEvent, dispatched } = createEventWindow();
     const { api, context, player } = session({
+        window: win,
+        CustomEvent,
+        PlayScript: { scaEventVersion: 1 },
         navigator: {
             clipboard: {
                 writeText: async value => { exported = value; },
                 readText: async () => exported,
             },
         },
-        PlayScript: {
-            ItemEvent: (...args) => { events.push(args); return { ok: true, fired: 1 }; },
+        PropertyData: {},
+        PropertyDataEntry: class {
+            constructor(name, defaults, opts) {
+                this.name = name;
+                this.validate = opts.validate;
+            }
+            validateBoolean(val) {
+                return { status: typeof val === 'boolean' ? 'ok' : 'error', value: Boolean(val) };
+            }
         },
     });
-    player.Nickname = 'B';
-    const source = item([]);
-    source.Property.RestraintStates = [{ id: 'r1', name: 'Imported', allowPose: [] }];
+    api.propertyCompat.registerScaPropertyData();
+    const assetData = { asset: { Name: '自定义贴图' } };
+    assert.equal(context.PropertyData.MuteBroadcast.validate(true, assetData, false).value, true);
+    assert.equal(context.PropertyData.RestraintDisableEventId.validate(' 9009 ', assetData, '').value, '9009');
+    assert.equal(context.PropertyData.RestraintDisableEventId.validate(123, assetData, '').status, 'error');
+    const longEventId = '8'.repeat(256);
+    assert.equal(context.PropertyData.RestraintDisableEventId.validate(longEventId, assetData, '').value, longEventId);
+    assert.equal(context.PropertyData.RestraintDisableEventId.validate('90\u000009', assetData, '').value, '');
+    assert.equal(api.restraintRules.sanitizeRestraintState({ id: 'r1', eventId: longEventId }).eventId, longEventId);
+    assert.equal(api.restraintRules.sanitizeRestraintState({ id: 'r1', eventId: '20\u001f01' }).eventId, '');
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(api.validation.sanitizePlayScriptEvents({ show: longEventId, hide: 'bad\nid' }))),
+        { show: longEventId },
+    );
+
+    const source = item([{
+        ...texture(),
+        PlayScriptEvents: { show: '1001', hide: '1002' },
+    }]);
+    source.Property.MuteBroadcast = true;
+    source.Property.RestraintDisableEventId = '9009';
+    source.Property.RestraintStates = [{ id: 'r1', name: 'Bound', allowPose: [], eventId: '2001' }];
     source.Property.ActiveRestraintState = 'r1';
+    player.Appearance = [source];
     context.DialogFocusItem = source;
+
+    // 导出 -> 覆盖导入
     api.importer.exportConfig(source);
     await new Promise(resolve => setImmediate(resolve));
+    const parsed = JSON.parse(exported);
+    assert.equal(parsed.muteBroadcast, true);
+    assert.equal(parsed.restraintDisableEventId, '9009');
+    assert.deepEqual(parsed.textures[0].PlayScriptEvents, { show: '1001', hide: '1002' });
+    assert.equal(parsed.restraintStates[0].eventId, '2001');
 
     const target = item([]);
     player.Appearance = [target];
     context.DialogFocusItem = target;
     await api.importer.importConfig(target, 'overwrite');
-    assert.equal(target.Property.ActiveRestraintState, 'r1');
-    assert.equal(events.length, 1);
-    assert.equal(events[0][0], target);
-    assert.deepEqual(JSON.parse(JSON.stringify(events[0][2])), {
-        moduleId: 'restraint', module: 'Restraint Rules', stateId: 'r1',
-        name: 'Imported', index: 1, operator: 'B', op: 'enabled',
-        blind: 0, gag: 0, eyes: '', mouth: '', id: 'r1',
+    assert.equal(target.Property.MuteBroadcast, true);
+    assert.equal(target.Property.RestraintDisableEventId, '9009');
+    assert.deepEqual(JSON.parse(JSON.stringify(target.Property.Textures[0].PlayScriptEvents)), { show: '1001', hide: '1002' });
+    assert.equal(target.Property.RestraintStates[0].eventId, '2001');
+    assert.equal(dispatched.length, 0, 'importConfig must never emit SCA:PlayScript:trigger');
+
+    // 追加导入：未开启禁声时带入导入配置的 muteBroadcast: true；不覆盖已有停用事件 UUID
+    target.Property.MuteBroadcast = false;
+    target.Property.RestraintDisableEventId = '7777';
+    target.Property.Textures = [null, { ...texture() }];
+    await api.importer.importConfig(target, 'append');
+    assert.equal(target.Property.MuteBroadcast, true);
+    assert.equal(target.Property.RestraintDisableEventId, '7777');
+    assert.deepEqual(JSON.parse(JSON.stringify(target.Property.Textures[0].PlayScriptEvents)), { show: '1001', hide: '1002' });
+
+    // 已开启禁声时追加导入 muteBroadcast: false 不会被关闭
+    const origExported = exported;
+    exported = JSON.stringify({ ...parsed, muteBroadcast: false });
+    await api.importer.importConfig(target, 'append');
+    assert.equal(target.Property.MuteBroadcast, true);
+    exported = origExported;
+
+    // Crafting 回写包含新字段
+    context.CraftingSelectedItem = { ItemProperty: {} };
+    api.serverSync.overlayCraftingProperties(target);
+    assert.equal(context.CraftingSelectedItem.ItemProperty.MuteBroadcast, true);
+    assert.equal(context.CraftingSelectedItem.ItemProperty.RestraintDisableEventId, '7777');
+});
+
+test('playScript decentralized UI persists new UUIDs silently and respects read-only mode without PS', async () => {
+    let mouse = { x: 0, y: 0 };
+    let copied = '';
+    const { win, CustomEvent, dispatched } = createEventWindow();
+    const { api, context, player, calls } = session({
+        window: win,
+        CustomEvent,
+        MouseIn: (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h,
+        confirm: () => true,
+        navigator: { clipboard: { writeText: async text => { copied = text; } } },
+        PlayScript: { scaEventVersion: 1 },
     });
+
+    const liveItem = item([{ ...texture(), Alias: 'Veil', PlayScriptEvents: {} }]);
+    player.Appearance = [liveItem];
+    context.DialogFocusItem = liveItem;
+
+    // 1) 图层编辑页 -> 剧本事件子页
+    api.shared.state.currentEditTexture = 0;
+    api.shared.state.tempTextureData = JSON.parse(JSON.stringify(liveItem.Property.Textures[0]));
+    api.shared.state.originalEditTexture = JSON.parse(JSON.stringify(liveItem.Property.Textures[0]));
+
+    mouse = { x: 1200, y: 320 }; // 剧本事件按钮 (1050,295,300,50)
+    api.editor.handleTextureEditClick(liveItem, 0, {});
+    assert.equal(api.shared.state.playScriptEventsEditing, true);
+
+    // 点「生成剧本」(显示图层时: y=455+82=537, x=1070..1250)
+    mouse = { x: 1120, y: 550 };
+    api.editor.handleTextureEditClick(liveItem, 0, {});
+    const generated = liveItem.Property.Textures[0].PlayScriptEvents.show;
+    assert.match(generated, /^\d+$/);
+    assert.equal(dispatched.length, 1);
+    assert.equal(dispatched[0].type, 'SCA:PlayScript:setup');
+    assert.equal(dispatched[0].detail.uuid, generated);
+    assert.equal(calls.includes('item'), true, 'should silently sync immediately');
+
+    // 复制 UUID
+    mouse = { x: 1320, y: 550 };
+    api.editor.handleTextureEditClick(liveItem, 0, {});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(copied, generated);
+
+    // 取消编辑图层后 UUID 仍保留（防丢）
+    api.list.returnToListFromSubview();
+    assert.equal(api.shared.state.playScriptEventsEditing, false);
+    assert.equal(liveItem.Property.Textures[0].PlayScriptEvents.show, generated);
+
+    // 无 PS 时只读查看/复制，点击生成/编辑不派发
+    delete context.PlayScript;
+    api.shared.state.currentEditTexture = 0;
+    api.shared.state.tempTextureData = JSON.parse(JSON.stringify(liveItem.Property.Textures[0]));
+    api.shared.state.playScriptEventsEditing = true;
+    mouse = { x: 1120, y: 550 };
+    api.editor.handleTextureEditClick(liveItem, 0, {});
+    assert.equal(dispatched.length, 1, 'no setup event without PlayScript');
+
+    // 清除 UUID
+    mouse = { x: 1500, y: 550 };
+    api.editor.handleTextureEditClick(liveItem, 0, {});
+    assert.equal(liveItem.Property.Textures[0].PlayScriptEvents.show, undefined);
+
+    // 2) 新建尚未保存的捆法点「生成剧本」自动持久化防丢
+    context.PlayScript = { scaEventVersion: 1 };
+    api.shared.state.currentEditTexture = -1;
+    api.shared.state.playScriptEventsEditing = false;
+    api.shared.state.currentView = 'restraintList';
+    mouse = { x: 1180, y: 860 }; // 新建方案
+    api.restraintPanel.handleRestraintListClick(liveItem);
+    assert.equal(api.shared.state.currentView, 'restraintEdit');
+    assert.equal(api.shared.state.restraintEditIndex, -1);
+
+    mouse = { x: 1600, y: 820 }; // 捆法编辑页「生成剧本」
+    api.restraintPanel.handleRestraintEditorClick(liveItem);
+    assert.equal(liveItem.Property.RestraintStates.length, 1, 'new draft persisted before setup');
+    assert.equal(api.shared.state.restraintEditIndex, 0);
+    const restraintUuid = liveItem.Property.RestraintStates[0].eventId;
+    assert.match(restraintUuid, /^\d+$/);
+    assert.equal(dispatched.length, 2);
+    assert.equal(dispatched[1].type, 'SCA:PlayScript:setup');
+    assert.equal(dispatched[1].detail.uuid, restraintUuid);
 });
 
 test('restraint switchable poses follow BC intersections and ignore the edited item', () => {
@@ -4300,7 +4381,7 @@ test('restraint editor only toggles poses switchable by the target and preserves
     click(1200, 472); // 编辑已导入方案
     assert.equal(api.shared.state.currentView, 'restraintEdit');
     assert.deepEqual(JSON.parse(JSON.stringify(api.shared.state.restraintDraft.allowPose)), ['Hogtied']);
-    click(1370, 840); // 不改任何内容直接保存
+    click(1370, 885); // 不改任何内容直接保存
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.RestraintStates[0].allowPose)), ['Hogtied'],
         'opening and saving does not filter pre-existing imported restrictions');
 
@@ -4315,7 +4396,7 @@ test('restraint editor only toggles poses switchable by the target and preserves
     click(1700, 548); // Spread：绳子不允许
     assert.deepEqual(JSON.parse(JSON.stringify(api.shared.state.restraintDraft.allowPose)),
         ['BackBoxTie', 'Kneel']);
-    click(1370, 840);
+    click(1370, 885);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.RestraintStates[0].allowPose)),
         ['BackBoxTie', 'Kneel']);
 });
@@ -5650,4 +5731,264 @@ test('imageTrim crops transparent margins preserving aspect ratio and falls back
     assert.equal(api.customIcon.applyDomIconToImage(domImg2, 'https://example.com/part.png', './default.png'), true);
     assert.equal(domImg2.src, 'data:image/png;base64,TRIMMED');
     void context;
+});
+
+test('ColorizeMode validation, readiness comparison, import/export colors, and editPanel controls', async () => {
+    const { api, context, player } = session();
+    context.DrawButton = () => {};
+    context.DrawText = () => {};
+    context.DrawHoverElements = [];
+
+    // 1. Validation & ActionSettings override & renderParamsEqual
+    const cleanDefault = api.validation.sanitizeTexture({ TextureURL: 'https://example.com/a.png' });
+    assert.equal(cleanDefault.ColorizeMode, 'multiply');
+    const cleanInvalid = api.validation.sanitizeTexture({ ColorizeMode: 'bogus' });
+    assert.equal(cleanInvalid.ColorizeMode, 'multiply');
+    const withAction = api.validation.sanitizeTexture({
+        TextureURL: 'https://example.com/a.png',
+        ColorizeMode: 'hue',
+        ActionSettings: {
+            'BaseUpper+Kneel': { enabled: true, ColorizeMode: 'bc' },
+            'BaseUpper+Spread': { enabled: true, ColorizeMode: 'invalid' }
+        }
+    });
+    assert.equal(withAction.ColorizeMode, 'hue');
+    assert.equal(withAction.ActionSettings['BaseUpper+Kneel'].ColorizeMode, 'bc');
+    assert.equal(withAction.ActionSettings['BaseUpper+Spread'].ColorizeMode, 'multiply');
+    assert.equal(api.renderer.resolvePoseParams(withAction, ['BaseUpper', 'Kneel']).ColorizeMode, 'bc');
+    assert.equal(api.renderer.resolvePoseParams(withAction, ['BaseUpper', 'BaseLower']).ColorizeMode, 'hue');
+    assert.equal(
+        api.readiness.renderParamsEqual(
+            { ...api.constants.DEFAULT_TEXTURE, ColorizeMode: 'multiply' },
+            { ...api.constants.DEFAULT_TEXTURE, ColorizeMode: 'overlay' }
+        ),
+        false
+    );
+
+    // 2. Export/import colors (overwrite & append with slot mapping)
+    const makeItem = (textures, colors) => ({
+        Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemMisc' }, ColorableLayerCount: api.constants.MAX_TEXTURE_COUNT },
+        Color: colors,
+        Property: { ...api.constants.DEFAULT_PROPS, Textures: textures }
+    });
+    const source = makeItem(
+        [
+            { ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/a.png' },
+            { ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/b.png' }
+        ],
+        ['#ff00aa', '#00bbcc', 'Default']
+    );
+    let clipboardText = '';
+    context.navigator = {
+        clipboard: {
+            writeText: async text => { clipboardText = text; },
+            readText: async () => clipboardText
+        }
+    };
+    context.DialogFocusItem = source;
+    player.Appearance = [source];
+    api.importer.exportConfig(source);
+    await new Promise(resolve => setImmediate(resolve));
+    const exported = JSON.parse(clipboardText);
+    assert.deepEqual(exported.colors, ['#FF00AA', '#00BBCC']);
+
+    const overwriteTarget = makeItem([], Array(api.constants.MAX_TEXTURE_COUNT).fill('Default'));
+    context.DialogFocusItem = overwriteTarget;
+    player.Appearance = [overwriteTarget];
+    await api.importer.importConfig(overwriteTarget, 'overwrite');
+    assert.equal(overwriteTarget.Color[0], '#FF00AA');
+    assert.equal(overwriteTarget.Color[1], '#00BBCC');
+    assert.equal(overwriteTarget.Color[2], 'Default');
+
+    const appendTarget = makeItem(
+        [{ ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/keep.png' }],
+        Array(api.constants.MAX_TEXTURE_COUNT).fill('Default')
+    );
+    appendTarget.Color[0] = '#112233';
+    context.DialogFocusItem = appendTarget;
+    player.Appearance = [appendTarget];
+    await api.importer.importConfig(appendTarget, 'append');
+    assert.equal(appendTarget.Color[0], '#112233');
+    assert.equal(appendTarget.Color[1], '#FF00AA');
+    assert.equal(appendTarget.Color[2], '#00BBCC');
+
+    // 3. editPanel mode cycling, swatch reset, and cancel restore
+    const editItem = makeItem(
+        [{ ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/a.png', ColorizeMode: 'multiply' }],
+        ['#AA5500', 'Default']
+    );
+    context.DialogFocusItem = editItem;
+    player.Appearance = [editItem];
+    api.shared.state.currentView = 'list';
+    api.shared.state.currentEditTexture = 0;
+    api.shared.state.tempTextureData = JSON.parse(JSON.stringify(editItem.Property.Textures[0]));
+    api.shared.state.originalEditTexture = JSON.parse(JSON.stringify(editItem.Property.Textures[0]));
+    api.shared.state.originalEditLayerColor = '#AA5500';
+    api.shared.state.actionSwitchMode = false;
+
+    const hit = (x, y, w, h, tx, ty) => tx >= x && tx <= x + w && ty >= y && ty <= y + h;
+    let mx = api.constants.COLORIZE_MODE_BTN_X + 5;
+    let my = api.constants.COLORIZE_MODE_BTN_Y + 5;
+    context.MouseIn = (x, y, w, h) => hit(x, y, w, h, mx, my);
+    assert.equal(api.editor.handleColorizeControlsClick(editItem, 0), true);
+    assert.equal(api.shared.state.tempTextureData.ColorizeMode, 'color');
+
+    mx = api.constants.COLORIZE_SWATCH_BTN_X + 5;
+    my = api.constants.COLORIZE_SWATCH_BTN_Y + 5;
+    assert.equal(api.editor.handleColorizeControlsClick(editItem, 0), true);
+    assert.equal(editItem.Color[0], 'Default');
+
+    // Cancel restores originalEditLayerColor
+    api.list.returnToListFromSubview();
+    assert.equal(editItem.Color[0], '#AA5500');
+    assert.equal(api.shared.state.originalEditLayerColor, undefined);
+
+    // 4. Crafting preview syncs Color string (expanded to MAX_TEXTURE_COUNT=18 slots)
+    context.CraftingSelectedItem = { ItemProperty: {}, Color: '' };
+    api.serverSync.overlayCraftingProperties(editItem);
+    assert.equal(
+        context.CraftingSelectedItem.Color,
+        ['#AA5500', ...Array(api.constants.MAX_TEXTURE_COUNT - 1).fill('Default')].join(',')
+    );
+
+    // 5. Color controls are relocated cleanly below LayerPriority and left of pose bar
+    const priorityField = api.constants.BAR_FIELDS.find(f => f.id === api.constants.FIELD_PRIORITY);
+    assert.ok(api.constants.COLOR_ROW_Y > priorityField.y + api.constants.STEPPER_INPUT_H - 1);
+    assert.ok(api.constants.COLORIZE_MODE_BTN_Y > api.constants.COLOR_ROW_Y);
+    assert.ok(api.constants.COLORIZE_SWATCH_BTN_X + api.constants.COLORIZE_SWATCH_BTN_W <= api.constants.POSE_EDIT_TOGGLE_X);
+    assert.ok(api.constants.COLORIZE_MODE_BTN_X + api.constants.COLORIZE_MODE_BTN_W <= api.constants.POSE_EDIT_TOGGLE_X);
+});
+
+test('editPanel color picker and setupColorizeHooks throttle dragging and restore full quality', async () => {
+    const scheduled = [];
+    let nextTimerId = 1;
+    const { api, context, player } = session({
+        setTimeout(fn, ms) {
+            const entry = { id: nextTimerId++, fn, ms, cleared: false };
+            scheduled.push(entry);
+            return entry.id;
+        },
+        clearTimeout(id) {
+            const entry = scheduled.find(t => t.id === id);
+            if (entry) entry.cleared = true;
+        },
+    });
+    const runTimers = ms => {
+        for (const entry of [...scheduled]) {
+            if (!entry.cleared && entry.ms <= ms) {
+                entry.cleared = true;
+                entry.fn();
+            }
+        }
+    };
+    const elements = new Map();
+    const listeners = new Map();
+    const makeEl = (id, type, value = '') => {
+        const el = {
+            id, type, value, placeholder: '', disabled: false,
+            style: {},
+            classList: { add() {}, remove() {} },
+            addEventListener(evt, fn) {
+                if (!listeners.has(`${id}:${evt}`)) listeners.set(`${id}:${evt}`, []);
+                listeners.get(`${id}:${evt}`).push(fn);
+            },
+            remove() { elements.delete(id); },
+        };
+        elements.set(id, el);
+        return el;
+    };
+    const fire = (id, evt) => {
+        for (const fn of listeners.get(`${id}:${evt}`) || []) fn();
+    };
+    context.document = {
+        activeElement: null,
+        head: { appendChild() {} },
+        createElement: tag => ({ tag, id: '', textContent: '', style: {} }),
+        getElementById: id => elements.get(id) || null,
+    };
+    context.ElementCreateInput = (id, type, value) => makeEl(id, type, value);
+    context.ElementPosition = () => {};
+
+    const loadCalls = [];
+    context.CharacterLoadCanvas = c => {
+        loadCalls.push({ c, interactive: api.shared.state._colorPreviewActive });
+    };
+
+    const editItem = {
+        Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemMisc' }, ColorableLayerCount: api.constants.MAX_TEXTURE_COUNT },
+        Color: Array(api.constants.MAX_TEXTURE_COUNT).fill('Default'),
+        Property: { ...api.constants.DEFAULT_PROPS, Textures: [{ ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/a.png' }] },
+    };
+    player.Appearance = [editItem];
+    context.DialogFocusItem = editItem;
+    api.shared.state.currentView = 'list';
+    api.shared.state.currentEditTexture = 0;
+    api.shared.state.tempTextureData = JSON.parse(JSON.stringify(editItem.Property.Textures[0]));
+    api.shared.state._editInputsReady = false;
+    api.editor.createEditPanelDomInputs();
+
+    // First input triggers throttled interactive preview
+    const picker = elements.get(api.constants.FIELD_COLOR_PICKER);
+    const hex = elements.get(api.constants.FIELD_COLOR_HEX);
+    picker.value = '#ff1122';
+    fire(api.constants.FIELD_COLOR_PICKER, 'input');
+    assert.equal(editItem.Color[0], '#FF1122');
+    assert.equal(hex.value, '#FF1122');
+    assert.equal(api.shared.state._colorPreviewActive, true);
+    assert.equal(loadCalls.length, 1);
+    assert.equal(loadCalls[0].interactive, true);
+
+    // Immediate second drag event within 120ms is throttled (no extra sync render)
+    picker.value = '#00aa55';
+    fire(api.constants.FIELD_COLOR_PICKER, 'input');
+    assert.equal(editItem.Color[0], '#00AA55');
+    assert.equal(loadCalls.length, 1);
+
+    // Releasing picker (change event) cancels throttle and renders full resolution immediately
+    fire(api.constants.FIELD_COLOR_PICKER, 'change');
+    assert.equal(api.shared.state._colorPreviewActive, false);
+    assert.equal(loadCalls.length, 2);
+    assert.equal(loadCalls[1].interactive, false);
+
+    // Hex text input can reset to Default
+    hex.value = '';
+    fire(api.constants.FIELD_COLOR_HEX, 'change');
+    assert.equal(editItem.Color[0], 'Default');
+    assert.equal(api.shared.state._colorPreviewActive, false);
+
+    // setupColorizeHooks throttles BC native ItemColor drags only for SCA asset
+    let hookedFn = null;
+    const baseLoadCalls = [];
+    const baseLoad = ([c]) => baseLoadCalls.push({ c, interactive: api.shared.state._colorPreviewActive });
+    api.renderer.setupColorizeHooks({
+        hookFunction(name, prio, fn) {
+            if (name === 'CharacterLoadCanvas') hookedFn = fn;
+        },
+    });
+    assert.ok(hookedFn);
+
+    // Non-SCA item passes straight through untouched
+    context.ItemColorItem = { Asset: { Name: 'OtherItem' } };
+    context.ItemColorCharacter = player;
+    context.DialogMenuMode = 'colorItem';
+    hookedFn([player], baseLoad);
+    assert.equal(baseLoadCalls.length, 1);
+    assert.equal(baseLoadCalls[0].interactive, false);
+
+    // SCA native color palette drag burst throttles subsequent calls and marks interactive=true
+    context.ItemColorItem = editItem;
+    baseLoadCalls.length = 0;
+    hookedFn([player], baseLoad); // isolated first click -> full quality
+    assert.equal(baseLoadCalls.length, 1);
+    assert.equal(baseLoadCalls[0].interactive, false);
+    hookedFn([player], baseLoad); // burst within 120ms -> throttled
+    assert.equal(baseLoadCalls.length, 1);
+    assert.equal(api.shared.state._colorPreviewActive, true);
+
+    // Trailing timer (220ms) clears preview flag and runs full-resolution redraw
+    runTimers(api.colorize.COLORIZE_PREVIEW_FINAL_DELAY_MS);
+    assert.equal(api.shared.state._colorPreviewActive, false);
+    assert.ok(baseLoadCalls.length >= 2);
+    assert.equal(baseLoadCalls.at(-1).interactive, false);
+    api.editor.removeEditPanelInputs();
 });

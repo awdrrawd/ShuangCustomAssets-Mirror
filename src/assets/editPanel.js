@@ -7,7 +7,7 @@ import { t, L } from "../i18n/index.js";
  */
 
 import {
-    LAYER_NAMES, TEXTURES_PER_PAGE,
+    LAYER_NAMES, TEXTURES_PER_PAGE, MAX_TEXTURE_COUNT,
     STEPPER_FIELDS, STEPPER_MINUS_X, STEPPER_PLUS_X, STEPPER_BTN_W, STEPPER_BTN_H,
     STEPPER_INPUT_X, STEPPER_INPUT_W, STEPPER_INPUT_H,
     BAR_FIELDS, BAR_TRACK_X, BAR_TRACK_W, BAR_TRACK_H, BAR_HANDLE_SIZE,
@@ -19,6 +19,13 @@ import {
     URL_BOX_X, URL_BOX_Y, URL_BOX_W, URL_BOX_H, FIELD_URL, FIELD_MASK_URL,
     MASK_URL_BOX_X, MASK_URL_BOX_Y, MASK_URL_BOX_W, MASK_URL_BOX_H, MASK_STEPPER_FIELDS,
     MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H,
+    FIELD_COLOR_PICKER, FIELD_COLOR_HEX,
+    COLOR_ROW_LABEL_Y, COLOR_PICKER_X, COLOR_PICKER_Y, COLOR_PICKER_W, COLOR_PICKER_H,
+    COLOR_HEX_X, COLOR_HEX_Y, COLOR_HEX_W, COLOR_HEX_H,
+    COLORIZE_MODE_ROW_LABEL_Y,
+    COLORIZE_MODE_BTN_X, COLORIZE_MODE_BTN_Y, COLORIZE_MODE_BTN_W, COLORIZE_MODE_BTN_H,
+    COLORIZE_SWATCH_BTN_X, COLORIZE_SWATCH_BTN_Y, COLORIZE_SWATCH_BTN_W, COLORIZE_SWATCH_BTN_H,
+    PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H,
     TEXTURE_REFRESH_INTERVAL, TEXTURE_DRAG_REFRESH_INTERVAL,
     stepperPress,
     POSE_LABELS, getPoseKey, POSE_BAR_Y, POSE_TOGGLE_H, POSE_BUTTON_Y,
@@ -53,11 +60,17 @@ import { getCorsImage, Logger, hideNumberInputSpinner } from "@lib/utils.js";
 import { expressionValueLabel } from "../lib/expressionLabels.js";
 import { BLINK_ACTION_ICON, expressionIconPath, poseIconPath } from "../lib/actionIcons.js";
 import { drawIconLabelButton } from "./iconLabelButton.js";
+import { drawHoverTooltip } from "./hoverTooltip.js";
 import { getAnimatedImage } from "@lib/gifPlayer.js";
 import { resolveTextureImageUrl } from "./textureReadiness.js";
 import { isUrlAllowed, isDomainInWhitelist, extractDomain } from "./settings.js";
 import { getLiveTextureItem } from "./textureFocus.js";
 import { drawMaskEditPage, handleMaskEditClick, isMaskConfigured, leaveMaskEditPage } from "./maskPanel.js";
+import {
+    drawLayerPlayScriptEventsPage, handleLayerPlayScriptEventsClick,
+    layerPlayScriptEventCount, layerPlayScriptTooltip, leaveLayerPlayScriptEventsPage
+} from "./playScriptEventPanel.js";
+import { sanitizePlayScriptEvents } from "./textureValidation.js";
 import {
     setMaskSources, getMaskTransformFields, setMaskSourceTransform,
     prepareMaskTransformEdit, getSelectedMaskSource, ensureMaskSourceTransformEntry
@@ -68,6 +81,10 @@ import {
     resolveMaskSources, legacyMaskShapeForSources, defaultMaskSourceTransform,
     MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM
 } from "../lib/textureMask.mjs";
+import {
+    COLORIZE_PREVIEW_THROTTLE_MS, COLORIZE_PREVIEW_FINAL_DELAY_MS,
+    parseHexColor, normalizeColorizeMode, nextColorizeMode, resolveLayerHexColor
+} from "@lib/textureColorize.mjs";
 
 /**
  * 获取当前编辑目标对象（全局配置或姿势独立配置）
@@ -134,6 +151,7 @@ function inheritGlobalFields(enabled = false) {
         MirrorH: g?.MirrorH === true,
         MirrorV: g?.MirrorV === true,
         RemoveBackground: g?.RemoveBackground === true,
+        ColorizeMode: normalizeColorizeMode(g?.ColorizeMode),
         MaskURL: g?.MaskURL || "",
         MaskMode: g?.MaskMode === "cut" ? "cut" : "keep",
         MaskSources: maskSources,
@@ -1073,7 +1091,7 @@ export function setupStepperListeners() {
  * 会马上清空 barDrag.fieldId，导致 BAR 只能点击跳变、无法真正按住拖动
  */
 function tryStartBarDrag() {
-    if (state.currentEditTexture < 0 || state.currentView !== "list" || state.actionSwitchMode === "select" || state.maskEditing) return;
+    if (state.currentEditTexture < 0 || state.currentView !== "list" || state.actionSwitchMode === "select" || state.maskEditing || state.playScriptEventsEditing) return;
     for (const field of BAR_FIELDS) {
         const barTop = field.y + STEPPER_INPUT_H / 2 - BAR_HANDLE_SIZE / 2;
         if (MouseIn(BAR_TRACK_X - BAR_HANDLE_SIZE / 2, barTop, BAR_TRACK_W + BAR_HANDLE_SIZE, BAR_HANDLE_SIZE)) {
@@ -1214,6 +1232,70 @@ export function createEditPanelDomInputs() {
         state._fieldsDirty = true;
     });
 
+    // 编辑页内置颜色选择器：拖动时降采样 + 节流刷新，停手/确认时补一次高清渲染
+    const colorInput = ElementCreateInput(FIELD_COLOR_PICKER, "color", "#ffffff");
+    colorInput.style.padding = "2px";
+    colorInput.style.cursor = "pointer";
+    colorInput.addEventListener("input", () => {
+        const item = getLiveTextureItem();
+        if (!item || state.currentEditTexture < 0) return;
+        if (item.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return;
+        const parsed = parseHexColor(colorInput.value);
+        if (!parsed) return;
+        applyEditLayerColor(item, state.currentEditTexture, parsed.hex, { interactive: true });
+        const hexEl = document.getElementById(FIELD_COLOR_HEX);
+        if (hexEl && document.activeElement !== hexEl) hexEl.value = parsed.hex;
+    });
+    colorInput.addEventListener("change", () => {
+        const item = getLiveTextureItem();
+        if (!item || state.currentEditTexture < 0) return;
+        if (item.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return;
+        const parsed = parseHexColor(colorInput.value);
+        if (!parsed) return;
+        applyEditLayerColor(item, state.currentEditTexture, parsed.hex, { interactive: false });
+        const hexEl = document.getElementById(FIELD_COLOR_HEX);
+        if (hexEl && document.activeElement !== hexEl) hexEl.value = parsed.hex;
+    });
+
+    // 十六进制色值输入框：支持直接粘贴 #RRGGBB 或输入 Default / 留空重置
+    const hexInput = ElementCreateInput(FIELD_COLOR_HEX, "text", "", 7);
+    hexInput.placeholder = "Default";
+    hexInput.addEventListener("input", () => {
+        const item = getLiveTextureItem();
+        if (!item || state.currentEditTexture < 0) return;
+        if (item.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return;
+        const raw = hexInput.value.trim();
+        if (!raw || raw.toLowerCase() === "default") {
+            applyEditLayerColor(item, state.currentEditTexture, "Default", { interactive: false });
+            return;
+        }
+        const parsed = parseHexColor(raw);
+        if (!parsed) return;
+        applyEditLayerColor(item, state.currentEditTexture, parsed.hex, { interactive: true });
+        const pickerEl = document.getElementById(FIELD_COLOR_PICKER);
+        if (pickerEl && document.activeElement !== pickerEl) pickerEl.value = parsed.hex.toLowerCase();
+    });
+    hexInput.addEventListener("change", () => {
+        const item = getLiveTextureItem();
+        if (!item || state.currentEditTexture < 0) return;
+        if (item.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return;
+        const raw = hexInput.value.trim();
+        if (!raw || raw.toLowerCase() === "default") {
+            applyEditLayerColor(item, state.currentEditTexture, "Default", { interactive: false });
+            hexInput.value = "";
+            return;
+        }
+        const parsed = parseHexColor(raw);
+        if (parsed) {
+            applyEditLayerColor(item, state.currentEditTexture, parsed.hex, { interactive: false });
+            hexInput.value = parsed.hex;
+            const pickerEl = document.getElementById(FIELD_COLOR_PICKER);
+            if (pickerEl) pickerEl.value = parsed.hex.toLowerCase();
+        } else {
+            hexInput.value = resolveLayerHexColor(null, item, state.currentEditTexture) || "";
+        }
+    });
+
     // 数值字段（X偏移/Y偏移/缩放X/缩放Y/透明度/旋转/图层优先级）：type=number
     for (const field of [...STEPPER_FIELDS, ...BAR_FIELDS, ...MASK_STEPPER_FIELDS]) {
         const input = ElementCreateInput(field.id, "number", String(field.def), "");
@@ -1247,7 +1329,8 @@ export function positionEditPanelInputs() {
         && state.currentView === "list";
     const maskShowing = showing && state.maskEditing;
     const maskInputsShowing = maskShowing && !state.maskPartSelecting;
-    const editShowing = showing && !maskShowing;
+    const editShowing = showing && !maskShowing && !state.playScriptEventsEditing;
+    const colorInputsShowing = editShowing && !state.actionSwitchMode;
     const maskTarget = maskShowing ? getEditTarget() : null;
     const maskUsesImage = resolveMaskSources(maskTarget).includes(MASK_SOURCE_IMAGE);
 
@@ -1307,6 +1390,38 @@ export function positionEditPanelInputs() {
         }
     }
 
+    // 颜色选择器与色值输入框（仅正常编辑模式，位于图层优先级正下方）
+    const colorPickerEl = document.getElementById(FIELD_COLOR_PICKER);
+    const colorHexEl = document.getElementById(FIELD_COLOR_HEX);
+    if (colorPickerEl || colorHexEl) {
+        if (colorInputsShowing) {
+            const liveItem = getLiveTextureItem();
+            const locked = Boolean(liveItem?.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), liveItem));
+            const layerHex = resolveLayerHexColor(null, liveItem, state.currentEditTexture);
+            if (colorPickerEl) {
+                ElementPosition(FIELD_COLOR_PICKER, COLOR_PICKER_X + COLOR_PICKER_W / 2,
+                    COLOR_PICKER_Y + COLOR_PICKER_H / 2, COLOR_PICKER_W, COLOR_PICKER_H);
+                colorPickerEl.disabled = locked;
+                if (document.activeElement !== colorPickerEl) {
+                    const nextPicker = (layerHex || "#FFFFFF").toLowerCase();
+                    if (colorPickerEl.value !== nextPicker) colorPickerEl.value = nextPicker;
+                }
+            }
+            if (colorHexEl) {
+                ElementPosition(FIELD_COLOR_HEX, COLOR_HEX_X + COLOR_HEX_W / 2,
+                    COLOR_HEX_Y + COLOR_HEX_H / 2, COLOR_HEX_W, COLOR_HEX_H);
+                colorHexEl.disabled = locked;
+                if (document.activeElement !== colorHexEl) {
+                    const nextHex = layerHex || "";
+                    if (colorHexEl.value !== nextHex) colorHexEl.value = nextHex;
+                }
+            }
+        } else {
+            if (colorPickerEl) ElementPosition(FIELD_COLOR_PICKER, -999, -999, 0, 0);
+            if (colorHexEl) ElementPosition(FIELD_COLOR_HEX, -999, -999, 0, 0);
+        }
+    }
+
     // 下拉框：每帧定位，内部根据 actionSwitchMode 自动隐藏
     positionComboDropdown();
 }
@@ -1315,9 +1430,10 @@ export function positionEditPanelInputs() {
  * 移除编辑图层面板的全部 DOM 输入框（退出道具编辑时调用，与 settings.js 的 _removeDomainInput 等一致）
  */
 export function removeEditPanelInputs() {
+    cancelColorPreviewTimers();
     if (!state._editInputsReady) return;
     state._editInputsReady = false;
-    const ids = [FIELD_URL, FIELD_MASK_URL, ...STEPPER_FIELDS.map(f => f.id), ...BAR_FIELDS.map(f => f.id), ...MASK_STEPPER_FIELDS.map(f => f.id)];
+    const ids = [FIELD_URL, FIELD_MASK_URL, FIELD_COLOR_PICKER, FIELD_COLOR_HEX, ...STEPPER_FIELDS.map(f => f.id), ...BAR_FIELDS.map(f => f.id), ...MASK_STEPPER_FIELDS.map(f => f.id)];
     for (const id of ids) {
         const el = document.getElementById(id);
         if (el) el.remove();
@@ -1392,7 +1508,7 @@ export function handleBarFieldClick(field) {
  */
 export function updateBarDrag() {
     if (!barDrag.fieldId) return;
-    if (!state._pointerDown || state.currentView !== "list" || state.actionSwitchMode === "select" || state.maskEditing) {
+    if (!state._pointerDown || state.currentView !== "list" || state.actionSwitchMode === "select" || state.maskEditing || state.playScriptEventsEditing) {
         barDrag.fieldId = null;
         return;
     }
@@ -1461,13 +1577,29 @@ export function drawMirrorRow() {
 }
 
 /**
+ * 把悬浮提示放到光标右侧并交给 DrawHoverElements 统一置顶绘制，
+ * 避免 BC 原生 DrawButton 向左展开的提示框被左侧 DOM 数值输入框遮挡。
+ */
+function scheduleRightSideTooltip(text, width = 520) {
+    if (!text) return;
+    if (typeof DrawHoverElements !== "undefined" && Array.isArray(DrawHoverElements)) {
+        DrawHoverElements.push(() => drawHoverTooltip(text, width));
+    } else {
+        drawHoverTooltip(text, width);
+    }
+}
+
+/**
  * 绘制「背景移除」开关（镜像行右侧空位，坐标固定 1435,560）。
  * 容差/羽化是全局设置，这里只做每图层开关。
  */
 export function drawRemoveBackgroundButton() {
     const enabled = getEditTarget()?.RemoveBackground === true;
     DrawButton(1435, 560, 170, 40, t("editPanel.remove_background"),
-        enabled ? "#4CAF50" : "White", null, t("editPanel.remove_background_help"), false);
+        enabled ? "#4CAF50" : "White", null, null, false);
+    if (MouseIn(1435, 560, 170, 40)) {
+        scheduleRightSideTooltip(t("editPanel.remove_background_help"), 520);
+    }
 }
 
 /** 绘制「蒙版」入口按钮（背景移除右侧）：已配置蒙版时绿色，点击进入蒙版子页 */
@@ -1475,6 +1607,169 @@ export function drawMaskButton() {
     const configured = isMaskConfigured(getEditTarget());
     DrawButton(MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H, t("editPanel.mask"),
         configured ? "#4CAF50" : "White", null, null, false);
+}
+
+let colorPreviewThrottleTimer = null;
+let colorPreviewFinalTimer = null;
+let colorPreviewLastRenderAt = 0;
+
+/** 清理颜色拖拽预览计时器并退出降采样模式 */
+export function cancelColorPreviewTimers() {
+    if (colorPreviewThrottleTimer) {
+        clearTimeout(colorPreviewThrottleTimer);
+        colorPreviewThrottleTimer = null;
+    }
+    if (colorPreviewFinalTimer) {
+        clearTimeout(colorPreviewFinalTimer);
+        colorPreviewFinalTimer = null;
+    }
+    state._colorPreviewActive = false;
+}
+
+function renderCharacterColorPreview(character) {
+    if (!character) return;
+    if (typeof CharacterLoadCanvas === "function") CharacterLoadCanvas(character);
+    else if (typeof CharacterRefresh === "function") CharacterRefresh(character, false, false);
+}
+
+function ensureEditableColorArray(item) {
+    if (Array.isArray(item.Color)) {
+        return Array.from({ length: MAX_TEXTURE_COUNT }, (_, i) => item.Color[i] || "Default");
+    }
+    if (typeof item.Color === "string" && item.Color.trim()) {
+        const parts = item.Color.split(",").map(s => s.trim());
+        return Array.from({ length: MAX_TEXTURE_COUNT }, (_, i) => parts[i] || "Default");
+    }
+    return Array(MAX_TEXTURE_COUNT).fill("Default");
+}
+
+/**
+ * 在贴图编辑页直接修改指定图层的 item.Color。
+ * interactive=true（拖动色盘/连续输入）时启用降采样 + 120ms 节流，并在停手 220ms 后补一次高清渲染；
+ * interactive=false（松手/确认/重置）时立刻取消节流并执行高清渲染。
+ */
+export function applyEditLayerColor(item, textureIndex, rawColor, { interactive = false } = {}) {
+    if (!item || !Number.isInteger(textureIndex) || textureIndex < 0 || textureIndex >= MAX_TEXTURE_COUNT) return;
+    const parsed = parseHexColor(rawColor);
+    const nextColor = parsed ? parsed.hex : "Default";
+    const colors = ensureEditableColorArray(item);
+    colors[textureIndex] = nextColor;
+    item.Color = colors;
+
+    const C = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
+    if (!interactive) {
+        cancelColorPreviewTimers();
+        colorPreviewLastRenderAt = Date.now();
+        renderCharacterColorPreview(C);
+        return;
+    }
+
+    state._colorPreviewActive = true;
+    const now = Date.now();
+    const elapsed = now - colorPreviewLastRenderAt;
+    if (elapsed >= COLORIZE_PREVIEW_THROTTLE_MS) {
+        if (colorPreviewThrottleTimer) {
+            clearTimeout(colorPreviewThrottleTimer);
+            colorPreviewThrottleTimer = null;
+        }
+        colorPreviewLastRenderAt = now;
+        renderCharacterColorPreview(C);
+    } else if (!colorPreviewThrottleTimer) {
+        const wait = Math.max(16, COLORIZE_PREVIEW_THROTTLE_MS - elapsed);
+        colorPreviewThrottleTimer = setTimeout(() => {
+            colorPreviewThrottleTimer = null;
+            colorPreviewLastRenderAt = Date.now();
+            renderCharacterColorPreview(typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null);
+        }, wait);
+    }
+
+    if (colorPreviewFinalTimer) clearTimeout(colorPreviewFinalTimer);
+    colorPreviewFinalTimer = setTimeout(() => {
+        colorPreviewFinalTimer = null;
+        if (colorPreviewThrottleTimer) {
+            clearTimeout(colorPreviewThrottleTimer);
+            colorPreviewThrottleTimer = null;
+        }
+        state._colorPreviewActive = false;
+        colorPreviewLastRenderAt = Date.now();
+        renderCharacterColorPreview(typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null);
+    }, COLORIZE_PREVIEW_FINAL_DELAY_MS);
+}
+
+/**
+ * 绘制「颜色」行（色盘 + hex 输入 + 原色重置）与「染色模式」行。
+ * 位于图层优先级（y=830..870）正下方，可直接改色而无需跳转 BC 调色盘。
+ */
+export function drawColorizeControls(item, textureIndex) {
+    const mode = normalizeColorizeMode(getEditTarget()?.ColorizeMode);
+    const layerHex = resolveLayerHexColor(null, item, textureIndex);
+
+    if (!state.actionSwitchMode) {
+        DrawText(t("editPanel.color_label"), 1100, COLOR_ROW_LABEL_Y, "White", "Gray");
+        DrawButton(COLORIZE_SWATCH_BTN_X, COLORIZE_SWATCH_BTN_Y, COLORIZE_SWATCH_BTN_W, COLORIZE_SWATCH_BTN_H,
+            t("editPanel.colorize_default"), layerHex ? "#FFB74D" : "White", null, null, false);
+        if (MouseIn(COLORIZE_SWATCH_BTN_X, COLORIZE_SWATCH_BTN_Y, COLORIZE_SWATCH_BTN_W, COLORIZE_SWATCH_BTN_H)) {
+            scheduleRightSideTooltip(
+                layerHex ? t("editPanel.colorize_swatch_active_help", [layerHex]) : t("editPanel.colorize_swatch_default_help"),
+                520
+            );
+        }
+    }
+
+    DrawText(t("editPanel.colorize_mode_label"), 1100, COLORIZE_MODE_ROW_LABEL_Y, "White", "Gray");
+    const modeLabel = t("editPanel.colorize_mode", [t(`editPanel.colorize_mode_${mode}`)]);
+    const modeColor = mode === "off" ? "#CCCCCC" : (layerHex ? "#4CAF50" : "White");
+    DrawButton(COLORIZE_MODE_BTN_X, COLORIZE_MODE_BTN_Y, COLORIZE_MODE_BTN_W, COLORIZE_MODE_BTN_H,
+        modeLabel, modeColor, null, null, false);
+    if (MouseIn(COLORIZE_MODE_BTN_X, COLORIZE_MODE_BTN_Y, COLORIZE_MODE_BTN_W, COLORIZE_MODE_BTN_H)) {
+        scheduleRightSideTooltip(t("editPanel.colorize_mode_help"), 560);
+    }
+}
+
+/**
+ * 处理「颜色」重置按钮与「染色模式」切换按钮点击。
+ * @returns {boolean} 是否命中并处理了对应按钮
+ */
+export function handleColorizeControlsClick(item, textureIndex) {
+    if (MouseIn(COLORIZE_MODE_BTN_X, COLORIZE_MODE_BTN_Y, COLORIZE_MODE_BTN_W, COLORIZE_MODE_BTN_H)) {
+        const target = getEditTarget();
+        if (!target) return true;
+        target.ColorizeMode = nextColorizeMode(target.ColorizeMode);
+        state._fieldsDirty = true;
+        return true;
+    }
+    if (!state.actionSwitchMode && MouseIn(COLORIZE_SWATCH_BTN_X, COLORIZE_SWATCH_BTN_Y, COLORIZE_SWATCH_BTN_W, COLORIZE_SWATCH_BTN_H)) {
+        if (item?.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return true;
+        if (resolveLayerHexColor(null, item, textureIndex)) {
+            applyEditLayerColor(item, textureIndex, "Default", { interactive: false });
+            if (typeof document !== "undefined") {
+                const hexEl = document.getElementById(FIELD_COLOR_HEX);
+                if (hexEl) hexEl.value = "";
+                const pickerEl = document.getElementById(FIELD_COLOR_PICKER);
+                if (pickerEl) pickerEl.value = "#ffffff";
+            }
+            showStatus(t("editPanel.colorize_reset_status", [textureIndex + 1]), "#FFB74D");
+        }
+        return true;
+    }
+    return false;
+}
+
+/** 绘制「剧本事件」入口按钮（位于「绑紧/解松」正下方）：有绑定时亮绿并显示数量 */
+export function drawPlayScriptEventsButton() {
+    if (state.actionSwitchMode) return;
+    const count = layerPlayScriptEventCount(state.tempTextureData);
+    const label = count > 0
+        ? t("editPanel.playscript_events_count", [count])
+        : t("editPanel.playscript_events");
+    const hint = count > 0
+        ? layerPlayScriptTooltip(state.tempTextureData).replace(" | ", "\n")
+        : t("editPanel.playscript_events_hint");
+    DrawButton(PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H,
+        label, count > 0 ? "#4CAF50" : "White", null, null, false);
+    if (MouseIn(PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H)) {
+        scheduleRightSideTooltip(hint, 560);
+    }
 }
 
 /**
@@ -1580,7 +1875,7 @@ export function handleScaleDragButtonClick() {
 }
 
 function canDragPreview(target, item) {
-    return state._pointerDown && target && item && state.currentView === "list" && !state.maskEditing && state.actionSwitchMode !== "select" &&
+    return state._pointerDown && target && item && state.currentView === "list" && !state.maskEditing && !state.playScriptEventsEditing && state.actionSwitchMode !== "select" &&
         MouseX >= 0 && MouseX <= 1000 && MouseY >= 0 && MouseY <= 1000 &&
         (!item.Property?.LockedBy || DialogCanUnlock(CharacterGetCurrent(), item));
 }
@@ -1645,7 +1940,7 @@ export function updateDragMove() {
  * 长按时间越长，步进间隔越短、步长越大
  */
 export function updateSteppers() {
-    if (!state._pointerDown || state.currentView !== "list" || state.actionSwitchMode === "select" || (state.maskEditing && state.maskPartSelecting)) {
+    if (!state._pointerDown || state.currentView !== "list" || state.actionSwitchMode === "select" || state.playScriptEventsEditing || (state.maskEditing && state.maskPartSelecting)) {
         stepperPress.fieldId = null;
         return;
     }
@@ -1793,6 +2088,7 @@ export function createEditInputs(texture) {
     state._fieldsDirty = false;
     resetActionState();
     state.maskEditing = false;
+    state.playScriptEventsEditing = false;
     state.maskEditSource = null;
     state.maskPartSelecting = false;
     state.maskAutoConvertPending = false;
@@ -1947,6 +2243,11 @@ export function drawTextureEditPanel(item, textureIndex, data) {
         return;
     }
 
+    if (state.playScriptEventsEditing) {
+        drawLayerPlayScriptEventsPage(item, textureIndex);
+        return;
+    }
+
     if (state.actionSwitchMode === "special") {
         drawComboSelector();
     } else {
@@ -2004,6 +2305,8 @@ export function drawTextureEditPanel(item, textureIndex, data) {
     drawMirrorRow();
     drawRemoveBackgroundButton();
     drawMaskButton();
+    drawColorizeControls(item, textureIndex);
+    drawPlayScriptEventsButton();
 
     // 确认保存 / 删除此贴图（仅正常编辑模式，批量编辑页面有自己的"保存并返回"按钮）
     if (!state.actionSwitchMode) {
@@ -2041,6 +2344,11 @@ export function handleTextureEditClick(item, textureIndex, data) {
 
     if (state.maskEditing) {
         handleMaskEditClick(item, textureIndex, getEditTarget());
+        return;
+    }
+
+    if (state.playScriptEventsEditing) {
+        handleLayerPlayScriptEventsClick(item, textureIndex);
         return;
     }
 
@@ -2099,6 +2407,11 @@ export function handleTextureEditClick(item, textureIndex, data) {
         return;
     }
 
+    // 颜色后处理模式与色块重置
+    if (handleColorizeControlsClick(item, textureIndex)) {
+        return;
+    }
+
     // 蒙版：进入蒙版子页（普通编辑与批量动作编辑均可配置）
     if (MouseIn(MASK_BTN_X, MASK_BTN_Y, MASK_BTN_W, MASK_BTN_H)) {
         if (item.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return;
@@ -2111,12 +2424,26 @@ export function handleTextureEditClick(item, textureIndex, data) {
         return;
     }
 
+    // 剧本事件：进入图层剧本事件子页（仅正常编辑模式）
+    if (!state.actionSwitchMode && MouseIn(PLAYSCRIPT_BTN_X, PLAYSCRIPT_BTN_Y, PLAYSCRIPT_BTN_W, PLAYSCRIPT_BTN_H)) {
+        if (item.Property?.LockedBy && !DialogCanUnlock(CharacterGetCurrent(), item)) return;
+        resetDragState();
+        hideTransformOverlay();
+        state.playScriptEventsEditing = true;
+        return;
+    }
+
     // 删除此贴图（仅正常编辑模式）：清空槽位而非移除，保持其他槽位的渲染优先级不变
     if (!state.actionSwitchMode && MouseIn(1885, 245, 90, 90)) {
         item.Property.Textures[textureIndex] = null;
         trimTrailingNulls(item.Property.Textures);
+        if (Array.isArray(item.Color) && textureIndex < item.Color.length) {
+            item.Color[textureIndex] = "Default";
+        }
+        cancelColorPreviewTimers();
         state.currentEditTexture = -1;
         state.tempTextureData = null;
+        state.originalEditLayerColor = undefined;
         state.originalOverridePriority = undefined;
         state._pendingTextureRefresh = false;
         state.currentListPage = 0;
@@ -2151,6 +2478,7 @@ export function handleTextureEditClick(item, textureIndex, data) {
         finalTexture.MirrorH = state.tempTextureData?.MirrorH === true;
         finalTexture.MirrorV = state.tempTextureData?.MirrorV === true;
         finalTexture.RemoveBackground = state.tempTextureData?.RemoveBackground === true;
+        finalTexture.ColorizeMode = normalizeColorizeMode(state.tempTextureData?.ColorizeMode);
         finalTexture.MaskURL = String(state.tempTextureData?.MaskURL?.trim() || "");
         finalTexture.MaskMode = state.tempTextureData?.MaskMode === "cut" ? "cut" : "keep";
         const maskSources = resolveMaskSources(state.tempTextureData);
@@ -2182,9 +2510,10 @@ export function handleTextureEditClick(item, textureIndex, data) {
         finalTexture.MaskRotation = Math.max(-360, Math.min(360, toIntOr(state.tempTextureData?.MaskRotation, 0)));
         finalTexture.MaskMirrorH = state.tempTextureData?.MaskMirrorH === true;
         finalTexture.MaskMirrorV = state.tempTextureData?.MaskMirrorV === true;
-        // Preserve Visible
+        // Preserve Visible & PlayScriptEvents
         const existing = item.Property.Textures[textureIndex];
         finalTexture.Visible = (existing && existing.Visible !== undefined) ? existing.Visible : true;
+        finalTexture.PlayScriptEvents = sanitizePlayScriptEvents(state.tempTextureData?.PlayScriptEvents, true);
         // ActionSettings is already in finalTexture from the deep copy
 
         // 追踪字段
@@ -2211,10 +2540,12 @@ export function handleTextureEditClick(item, textureIndex, data) {
         item.Property.OverridePriority[layerName] = state.tempPriority;
 
         // 立即同步到服务器
+        cancelColorPreviewTimers();
         syncItemToServer(item);
 
         state.currentEditTexture = -1;
         state.tempTextureData = null;
+        state.originalEditLayerColor = undefined;
         state.originalOverridePriority = undefined;
         state._pendingTextureRefresh = false;
         state.currentListPage = Math.floor(textureIndex / TEXTURES_PER_PAGE);

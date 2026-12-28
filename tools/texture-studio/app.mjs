@@ -102,6 +102,7 @@ const state = {
         url: "",
         alias: "",
         visible: true,
+        playScriptEvents: {},
         offsetX: 1,
         offsetY: 1,
         scaleX: 100,
@@ -2120,7 +2121,8 @@ function currentTextureObject(includePoses) {
         MaskRotation: state.sca.maskRotation,
         MaskMirrorH: state.sca.maskMirrorH,
         MaskMirrorV: state.sca.maskMirrorV,
-        ActionSettings: actions
+        ActionSettings: actions,
+        PlayScriptEvents: clonePlain(state.sca.playScriptEvents || {})
     });
 }
 
@@ -2296,6 +2298,7 @@ function loadImportedTexture(index, { stash = true } = {}) {
     }
     state.poseSettings = clonePlain(poseEntries);
     state.sca.actionSettings = clonePlain(extraActions);
+    state.sca.playScriptEvents = clonePlain(texture.PlayScriptEvents || {});
     const enabledPose = Object.keys(state.poseSettings).find(key => state.poseSettings[key]?.enabled);
     state.currentPose = enabledPose || state.currentPose;
     $("export-config-layer").value = String(index);

@@ -13,19 +13,21 @@ import { state, resetDragState, resetActionState, showStatus } from "./state.js"
 import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, hasCategoryOverrides } from "./hideArray.js";
 import { drawHoverTooltip } from "./hoverTooltip.js";
-import { createEditInputs, unregisterPoseHook } from "./editPanel.js";
+import { createEditInputs, unregisterPoseHook, cancelColorPreviewTimers } from "./editPanel.js";
 import { exportConfig, importConfig } from "./importExport.js";
 import { Logger } from "@lib/utils.js";
 import { extractDomain, addDomainToWhitelist, isPlayerBlocked, togglePlayerBlocked } from "./settings.js";
 import { sanitizeIconLayer, refreshCraftingAssetButton } from "./customIcon.js";
 import { getLiveTextureItem } from "./textureFocus.js";
+import { getPlayScriptItemSnapshot, reportPlayScriptItemChanges } from "./playScriptBridge.js";
 
 // 隐藏设置页布局：异常保护行 + 8 个分类行；说明改为悬浮提示，不再占用纵向空间
 const HIDE_GUARD_Y = 450;
 const HIDE_ROWS_START_Y = 505;
 const HIDE_ROW_HEIGHT = 55;
 const HIDE_DETAIL_BTN = { x: 1730, w: 140, h: 40 };
-const RESTRAINT_OPEN_BTN = { x: 1000, y: 25, w: 220, h: 50 };
+const RESTRAINT_OPEN_BTN = { x: 1000, y: 25, w: 220, h: 45 };
+const MUTE_BROADCAST_BTN = { x: 1000, y: 78, w: 220, h: 44 };
 
 /**
  * 绘制添加可信域名确认页面
@@ -188,6 +190,19 @@ export function drawTextureListMain(item, data, locked = false) {
     DrawButton(RESTRAINT_OPEN_BTN.x, RESTRAINT_OPEN_BTN.y, RESTRAINT_OPEN_BTN.w, RESTRAINT_OPEN_BTN.h,
         t("restraint.button"), "#8E24AA", null, t("restraint.button_hint"), false);
 
+    const muted = item.Property?.MuteBroadcast === true;
+    DrawButton(MUTE_BROADCAST_BTN.x, MUTE_BROADCAST_BTN.y, MUTE_BROADCAST_BTN.w, MUTE_BROADCAST_BTN.h,
+        t(muted ? "listView.mute_broadcast_on" : "listView.mute_broadcast_off"),
+        muted ? "#FF9800" : "White", null, null, locked);
+    if (MouseIn(MUTE_BROADCAST_BTN.x, MUTE_BROADCAST_BTN.y, MUTE_BROADCAST_BTN.w, MUTE_BROADCAST_BTN.h)) {
+        const showHint = () => drawHoverTooltip(t("listView.mute_broadcast_hint"), 560);
+        if (typeof DrawHoverElements !== "undefined" && Array.isArray(DrawHoverElements)) {
+            DrawHoverElements.push(showHint);
+        } else {
+            showHint();
+        }
+    }
+
     // 隐藏设置跳转（右上角图标按钮）
     DrawButton(1665, 25, 90, 90, "", "White", "Icons/Naked.png",
         t("listView.hide_settings_hide_body_parts_clothing"));
@@ -250,6 +265,20 @@ export function handleTextureListClick(item, data) {
     if (MouseIn(RESTRAINT_OPEN_BTN.x, RESTRAINT_OPEN_BTN.y, RESTRAINT_OPEN_BTN.w, RESTRAINT_OPEN_BTN.h)) {
         state.currentView = "restraintList";
         state.restraintPage = 0;
+        return;
+    }
+
+    // 道具禁声开关：静默同步，不发公屏编辑广播
+    if (MouseIn(MUTE_BROADCAST_BTN.x, MUTE_BROADCAST_BTN.y, MUTE_BROADCAST_BTN.w, MUTE_BROADCAST_BTN.h)) {
+        const C = CharacterGetCurrent();
+        if (item.Property?.LockedBy && (!C || !DialogCanUnlock(C, item))) return;
+        if (!item.Property) item.Property = { ...DEFAULT_PROPS, Textures: [] };
+        item.Property.MuteBroadcast = item.Property.MuteBroadcast !== true;
+        const muted = item.Property.MuteBroadcast;
+        syncItemToServer(item, null, { beacon: false });
+        if (C) CharacterRefresh(C, false, false);
+        showStatus(t(muted ? "listView.mute_broadcast_on_status" : "listView.mute_broadcast_off_status"),
+            muted ? "#4CAF50" : "#FFB74D");
         return;
     }
 
@@ -348,6 +377,7 @@ export function handlePlayerBlockClick() {
  * 若正在编辑图层，则视为「取消编辑」：还原为编辑前数据（新增未保存的空图层则移除）
  */
 export function returnToListFromSubview() {
+    cancelColorPreviewTimers();
     // 未确认就离开详细调整：还原进入前的逐组覆盖，避免本地预览状态残留
     if (state.currentView === "hideDetail" && state.originalHideOverrides !== null) {
         const item = getLiveTextureItem();
@@ -383,6 +413,9 @@ export function returnToListFromSubview() {
             } else {
                 delete item.Property.OverridePriority;
             }
+            if (Array.isArray(item.Color) && state.originalEditLayerColor !== undefined) {
+                item.Color[state.currentEditTexture] = state.originalEditLayerColor;
+            }
             state._fieldsDirty = false;
             state._pendingTextureRefresh = false;
             syncItemToServer(item);
@@ -393,9 +426,11 @@ export function returnToListFromSubview() {
     state.currentEditTexture = -1;
     state.tempTextureData = null;
     state.maskEditing = false;
+    state.playScriptEventsEditing = false;
     state.maskPartSelecting = false;
     state.returnToMaskAfterTrust = false;
     state.originalEditTexture = null;
+    state.originalEditLayerColor = undefined;
     state.originalOverridePriority = undefined;
     state.pendingDomainToAdd = null;
     resetActionState();
@@ -417,14 +452,23 @@ export function handleSlotAction(item, data, action, index) {
         trimTrailingNulls(textures);
         if (item.Property.OverridePriority) delete item.Property.OverridePriority[LAYER_NAMES[index]];
         if (sanitizeIconLayer(item.Property.IconLayer) === index) item.Property.IconLayer = -1;
+        if (Array.isArray(item.Color) && index < item.Color.length) item.Color[index] = "Default";
     } else if (state.deleteMode) return;
     else if (action === "alias" && texture) {
         const alias = prompt(t("listView.enter_layer_alias_leave_empty_to_clear"), texture.Alias || "");
         if (alias === null) return;
         texture.Alias = alias.trim().slice(0, 200);
     } else if (action === "visible" && texture) {
+        const beforeSnap = getPlayScriptItemSnapshot(item.Property);
         texture.Visible = texture.Visible === false;
         texture.CurrentConfigurator = Player.MemberNumber || 0;
+        syncItemToServer(item);
+        refreshCraftingAssetButton(item);
+        if (C) CharacterRefresh(C, false, false);
+        reportPlayScriptItemChanges(item, beforeSnap, getPlayScriptItemSnapshot(item.Property), {
+            actorUid: Player?.MemberNumber,
+        });
+        return;
     } else if (action === "icon" && texture) {
         if (sanitizeIconLayer(item.Property.IconLayer) === index) {
             item.Property.IconLayer = -1;
@@ -436,6 +480,9 @@ export function handleSlotAction(item, data, action, index) {
     } else if (action === "edit" || action === "add") {
         const value = texture || JSON.parse(JSON.stringify(DEFAULT_TEXTURE));
         state.originalEditTexture = texture ? JSON.parse(JSON.stringify(texture)) : null;
+        state.originalEditLayerColor = Array.isArray(item.Color)
+            ? (item.Color[index] ?? "Default")
+            : (typeof item.Color === "string" ? item.Color : "Default");
         textures[index] = value;
         state.currentEditTexture = index;
         state.tempTextureData = JSON.parse(JSON.stringify(value));

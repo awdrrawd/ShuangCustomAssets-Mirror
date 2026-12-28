@@ -48,7 +48,12 @@ export function overlayCraftingProperties(item) {
     }
     // TypeRecord 由 BC 自己维护，留在 ItemProperty 里会被当成非法字段
     delete property.TypeRecord;
-    if (item?.Asset?.Name === ASSET_NAME) refreshCraftingAssetButton(item);
+    if (item?.Asset?.Name === ASSET_NAME) {
+        if (Array.isArray(item.Color)) {
+            CraftingSelectedItem.Color = item.Color.join(",");
+        }
+        refreshCraftingAssetButton(item);
+    }
     return true;
 }
 
@@ -117,7 +122,9 @@ export function syncItemToServer(item, owner = null, { beacon = true } = {}) {
     const key = itemKeyOf(item);
     const snap = JSON.stringify(item.Property ?? {});
     const prev = snapshotStore.get(key);
-    if (beacon && prev !== undefined && prev !== snap) {
+    // 道具禁声：仅屏蔽该 SCA 道具自身的公屏编辑广播，不影响 snapshotStore 更新（避免解除禁声时补播旧改动）
+    const muted = item?.Property?.MuteBroadcast === true;
+    if (beacon && !muted && prev !== undefined && prev !== snap) {
         const now = Date.now();
         const last = lastBroadcast.get(key) || 0;
         if (now - last >= BEACON_DEBOUNCE_MS) {

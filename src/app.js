@@ -22,7 +22,7 @@ import { setupPropertyValidationCompat, setupCraftingPropertyCompat, registerSca
 import { overlayCraftingProperties } from "./assets/serverSync.js";
 import { setupRefreshWidget } from "./assets/refreshWidget.js";
 import { setupRestraintHooks } from "./assets/restraintRules.js";
-import { setupLayerPriorityHooks } from "./assets/render.js";
+import { setupLayerPriorityHooks, setupColorizeHooks } from "./assets/render.js";
 import { setupPlayScriptBridgeHooks } from "./assets/playScriptBridge.js";
 import { setupCustomIconHooks } from "./assets/customIcon.js";
 
@@ -60,6 +60,8 @@ function init() {
             setupRestraintHooks(HookManager);
             // 让动作独立设置的图层优先级在 BC 排序图层时生效
             setupLayerPriorityHooks(HookManager);
+            // BC 原生调色盘拖动时降采样并节流重绘，停手补高清
+            setupColorizeHooks(HookManager);
             // 注册 PlayScript 道具事件桥接（可选；远端修改以穿戴者客户端确认后上报）
             setupPlayScriptBridgeHooks(HookManager);
             // 注册自定义道具图标钩子（允许将任意贴图图层作为道具图标）

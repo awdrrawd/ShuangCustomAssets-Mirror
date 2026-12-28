@@ -1,6 +1,6 @@
 import { ASSET_NAME, DEFAULT_PROPS, MAX_TEXTURE_COUNT, trimTrailingNulls } from "./constants.js";
 import { TIETIE_ASSET_NAME, TIETIE_PROPERTY_KEY } from "./customTietie/constants.js";
-import { sanitizeTexturePreservingUnknown } from "./textureValidation.js";
+import { sanitizeTexturePreservingUnknown, sanitizePlayScriptEventId } from "./textureValidation.js";
 import { sanitizeHideOverrides } from "./hideArray.js";
 import { sanitizeRestraintStates, sanitizeRestraintPoseNames } from "./restraintRules.js";
 import { sanitizeIconLayer } from "./customIcon.js";
@@ -167,7 +167,16 @@ function validateActiveRestraintState(prop) {
     if (typeof prop !== "string") {
         return { status: "error", value: "", errorDescription: ["Invalid 'ActiveRestraintState': expected a string"] };
     }
-    return { status: "ok", value: prop.trim().slice(0, 64) };
+    return { status: "ok", value: sanitizePlayScriptEventId(prop) };
+}
+
+/** RestraintDisableEventId：动作限制全部停用时触发的 PlayScript 事件 UUID */
+function validateEventId(prop) {
+    if (prop == null) return { status: "ok", value: "" };
+    if (typeof prop !== "string") {
+        return { status: "error", value: "", errorDescription: ["Invalid 'RestraintDisableEventId': expected a string"] };
+    }
+    return { status: "ok", value: sanitizePlayScriptEventId(prop) };
 }
 
 /** SetPose / AllowActivePose：BC 原生字段；旧版未注册时做姿势名清洗保底 */
@@ -275,6 +284,7 @@ export function registerScaPropertyData() {
     register("HideOverrides", ASSET_NAME, validateHideOverrides);
     register("RestraintStates", ASSET_NAME, validateRestraintStates);
     register("ActiveRestraintState", ASSET_NAME, validateActiveRestraintState);
+    register("RestraintDisableEventId", ASSET_NAME, validateEventId);
     register("SetPose", ASSET_NAME, validatePoseList);
     register("AllowActivePose", ASSET_NAME, validatePoseList);
     register("Effect", ASSET_NAME, validateEffectList);

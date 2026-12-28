@@ -17,6 +17,7 @@ import {
     RESTRAINT_GAG_EFFECT_BY_LEVEL,
     ASSET_NAME,
 } from "./constants.js";
+import { sanitizePlayScriptEventId } from "./textureValidation.js";
 
 const MAX_NAME_LENGTH = 40;
 const MAX_ID_LENGTH = 64;
@@ -161,6 +162,7 @@ export function sanitizeRestraintState(raw, index = 0) {
         eyeExpression: cleanEnum(raw.eyeExpression, RESTRAINT_EYE_EXPRESSIONS),
         gagLevel: cleanLevel(raw.gagLevel, RESTRAINT_GAG_LEVELS),
         mouthExpression: cleanEnum(raw.mouthExpression, RESTRAINT_MOUTH_EXPRESSIONS),
+        eventId: sanitizePlayScriptEventId(raw.eventId),
     };
 }
 

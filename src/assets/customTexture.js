@@ -1,6 +1,6 @@
 import { messages } from "../i18n/messages.js";
 import { t } from "../i18n/index.js";
-import { sanitizeTexturePreservingUnknown } from "./textureValidation.js";
+import { sanitizeTexturePreservingUnknown, sanitizePlayScriptEventId } from "./textureValidation.js";
 /**
  * 自定义贴图道具 - 游戏多图层版本
  * 每个贴图对应一个游戏图层
@@ -21,7 +21,7 @@ import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
 import { syncItemToServer, recordItemBaseline } from "./serverSync.js";
 import {
     drawTextureEditPanel, handleTextureEditClick,
-    unregisterPoseHook, createEditPanelDomInputs, positionEditPanelInputs, removeEditPanelInputs
+    unregisterPoseHook, cancelColorPreviewTimers, createEditPanelDomInputs, positionEditPanelInputs, removeEditPanelInputs
 } from "./editPanel.js";
 import {
     drawAddDomainConfirm, handleAddDomainConfirmClick,
@@ -69,14 +69,14 @@ const asset = {
     Priority: 50,
     PoseMapping: {},
     DynamicGroupName: "ItemMisc",
-    AllowColorize: false,
+    AllowColorize: true,
     Extended: true,
     AllowLock: true,       // 允许上锁
     AllowTighten: true,    // 允许调节松紧度
     AllowEffect: [...RESTRAINT_EFFECT_NAMES], // 允许通过 Effect 施加失明/语言混淆等级
     DrawLocks: false,      // 不自动添加 Lock 图层（避免干扰多层贴图结构）
     Difficulty: 2,         // 基础松紧度
-    Layer: LAYER_NAMES.map(name => ({ Name: name, AllowColorize: false }))
+    Layer: LAYER_NAMES.map(name => ({ Name: name, AllowColorize: true }))
 };
 
 const translation = {
@@ -126,6 +126,8 @@ const extended = {
         // 动作限制（捆法）及派生给 BC 的原生姿势/效果字段
         RestraintStates: [],
         ActiveRestraintState: "",
+        RestraintDisableEventId: "",
+        MuteBroadcast: false,
         SetPose: [],
         AllowActivePose: [],
         Effect: [],
@@ -143,6 +145,8 @@ const extended = {
             if (!item.Property) item.Property = { ...DEFAULT_PROPS };
             if (!item.Property.Textures) item.Property.Textures = [];
             item.Property.IconLayer = sanitizeIconLayer(item.Property.IconLayer);
+            item.Property.MuteBroadcast = item.Property.MuteBroadcast === true;
+            item.Property.RestraintDisableEventId = sanitizePlayScriptEventId(item.Property.RestraintDisableEventId);
             // 兼容旧数据：v5 及以前用单一 HideBody 开关，v6 拆为 头部/上半身/下半身 三个
             // 旧 HideBody=true 时，三个新分类全部置 true（等价于原来的「隐藏整个身体」），然后删除旧字段
             if (item.Property.HideBody === true) {
@@ -186,7 +190,10 @@ const extended = {
             state.maskAutoConvertPending = false;
             state.maskTextureGeometry = null;
             state.returnToMaskAfterTrust = false;
+            state.playScriptEventsEditing = false;
             state.originalEditTexture = null;
+            state.originalEditLayerColor = undefined;
+            cancelColorPreviewTimers();
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";
@@ -308,7 +315,10 @@ const extended = {
             state.maskAutoConvertPending = false;
             state.maskTextureGeometry = null;
             state.returnToMaskAfterTrust = false;
+            state.playScriptEventsEditing = false;
             state.originalEditTexture = null;
+            state.originalEditLayerColor = undefined;
+            cancelColorPreviewTimers();
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";

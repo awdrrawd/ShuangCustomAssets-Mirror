@@ -226,7 +226,7 @@ function maskTransformsEqual(a, b) {
 export function renderParamsEqual(a, b) {
     const fields = [
         "TextureURL", "OffsetX", "OffsetY", "ScaleX", "ScaleY", "Rotation", "Opacity", "Visible",
-        "MirrorH", "MirrorV", "RemoveBackground", "MaskURL", "MaskMode", "MaskShape", "MaskShapeWidth",
+        "MirrorH", "MirrorV", "RemoveBackground", "ColorizeMode", "MaskURL", "MaskMode", "MaskShape", "MaskShapeWidth",
         "MaskShapeHeight", "MaskFollowTexture", "MaskOffsetX", "MaskOffsetY", "MaskScaleX", "MaskScaleY",
         "MaskScaleLocked", "MaskRotation", "MaskMirrorH", "MaskMirrorV"
     ];

@@ -492,6 +492,22 @@ function collectKnownActionEntries(raw) {
     return result;
 }
 
+const PLAYSCRIPT_KNOWN_EVENT_KEYS = new Set(["show", "hide"]);
+const PLAYSCRIPT_EVENT_ID_MAX_LEN = 256;
+const PLAYSCRIPT_CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
+
+function sanitizePlayScriptEvents(raw) {
+    if (!isRecord(raw)) return {};
+    const result = {};
+    for (const [key, value] of Object.entries(raw)) {
+        if (!PLAYSCRIPT_KNOWN_EVENT_KEYS.has(key) || typeof value !== "string") continue;
+        const trimmed = value.trim();
+        if (!trimmed || PLAYSCRIPT_CONTROL_CHAR_PATTERN.test(trimmed)) continue;
+        result[key] = trimmed.slice(0, PLAYSCRIPT_EVENT_ID_MAX_LEN);
+    }
+    return result;
+}
+
 /** Mirrors sanitizeTexture; throws on non-objects like the importer does. */
 export function normalizeTexture(raw) {
     if (!isRecord(raw)) throw new Error("Invalid texture configuration");
@@ -501,6 +517,7 @@ export function normalizeTexture(raw) {
         result[key] = Number.isSafeInteger(raw[key]) && raw[key] > 0 ? raw[key] : 0;
     }
     result.ActionSettings = collectKnownActionEntries(raw);
+    result.PlayScriptEvents = sanitizePlayScriptEvents(raw.PlayScriptEvents);
     return result;
 }
 
