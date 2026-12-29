@@ -1,4 +1,5 @@
 import { sanitizeTexture, isRecord } from "../assets/textureValidation.js";
+import { compactActionSettings } from "./actionCompaction.mjs";
 import { MAX_TEXTURE_COUNT, ASSET_NAME } from "../assets/constants.js";
 import { state } from "../assets/state.js";
 import { getSettings, SETTINGS_KEY } from "./settingsStorage.js";
@@ -133,7 +134,12 @@ export async function importPlayerBackup(raw) {
         if (!isRecord(property)) throw new Error("Invalid backup properties");
         if (property.Textures === undefined) return;
         if (!Array.isArray(property.Textures) || property.Textures.length > MAX_TEXTURE_COUNT) throw new Error("Invalid backup textures");
-        property.Textures = property.Textures.map(value => value === null ? null : sanitizeTexture(value));
+        property.Textures = property.Textures.map(value => {
+            if (value === null) return null;
+            const cleaned = sanitizeTexture(value);
+            cleaned.ActionSettings = compactActionSettings(cleaned);
+            return cleaned;
+        });
     };
     for (const saved of backup.appearance) {
         if (!isRecord(saved) || saved.Name !== ASSET_NAME || typeof saved.Group !== 'string' ||

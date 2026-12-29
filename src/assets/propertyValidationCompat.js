@@ -1,6 +1,7 @@
 import { ASSET_NAME, DEFAULT_PROPS, MAX_TEXTURE_COUNT, trimTrailingNulls } from "./constants.js";
 import { TIETIE_ASSET_NAME, TIETIE_PROPERTY_KEY } from "./customTietie/constants.js";
 import { sanitizeTexturePreservingUnknown, sanitizePlayScriptEventId } from "./textureValidation.js";
+import { compactActionSettings } from "../lib/actionCompaction.mjs";
 import { sanitizeHideOverrides } from "./hideArray.js";
 import { sanitizeRestraintStates, sanitizeRestraintPoseNames } from "./restraintRules.js";
 import { sanitizeIconLayer } from "./customIcon.js";
@@ -117,7 +118,9 @@ function validateTextures(prop) {
     const value = prop.map((texture, i) => {
         if (texture == null) return null;
         try {
-            return sanitizeTexturePreservingUnknown(texture);
+            const cleaned = sanitizeTexturePreservingUnknown(texture);
+            cleaned.ActionSettings = compactActionSettings(cleaned);
+            return cleaned;
         } catch (_) {
             errorDescription.push(`Invalid 'Textures[${i}]'`);
             return null;

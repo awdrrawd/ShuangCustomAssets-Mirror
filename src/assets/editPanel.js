@@ -65,13 +65,14 @@ import {
     layerPlayScriptEventCount, layerPlayScriptTooltip, leaveLayerPlayScriptEventsPage
 } from "./playScriptEventPanel.js";
 import { sanitizePlayScriptEvents } from "./textureValidation.js";
+import { compactActionSettings } from "../lib/actionCompaction.mjs";
 import {
     setMaskSources, getMaskTransformFields, setMaskSourceTransform,
     prepareMaskTransformEdit, getSelectedMaskSource, ensureMaskSourceTransformEntry
 } from "./maskTransform.js";
 import {
     normalizeMaskParts, normalizeMaskPoints, normalizeMaskShape, normalizeMaskShapeSize,
-    normalizeMaskSources, normalizeMaskSourceTransform, normalizeMaskSourceTransforms, resolveMaskParts,
+    normalizeMaskSources, normalizeMaskSourceTransforms, resolveMaskParts,
     resolveMaskSources, legacyMaskShapeForSources, defaultMaskSourceTransform,
     MASK_SOURCE_IMAGE, MASK_SOURCE_CUSTOM
 } from "../lib/textureMask.mjs";
@@ -114,20 +115,8 @@ function inheritGlobalFields(enabled = false) {
     const maskSources = resolveMaskSources(g);
     const storedMaskParts = normalizeMaskParts(g?.MaskParts);
     const maskParts = storedMaskParts.length ? storedMaskParts : resolveMaskParts(g);
+    // 只复制全局已有的独立变换表；未设置的来源在解析时回退旧字段（缺省字段继承全局）
     const sourceTransforms = normalizeMaskSourceTransforms(g?.MaskSourceTransforms);
-    const legacyTransform = normalizeMaskSourceTransform({
-        MaskOffsetX: g?.MaskOffsetX,
-        MaskOffsetY: g?.MaskOffsetY,
-        MaskScaleX: g?.MaskScaleX,
-        MaskScaleY: g?.MaskScaleY,
-        MaskScaleLocked: g?.MaskScaleLocked,
-        MaskRotation: g?.MaskRotation,
-        MaskMirrorH: g?.MaskMirrorH,
-        MaskMirrorV: g?.MaskMirrorV
-    });
-    for (const source of maskSources) {
-        if (!sourceTransforms[source]) sourceTransforms[source] = { ...legacyTransform };
-    }
     return {
         enabled,
         TextureURL: g?.TextureURL || "",
@@ -1860,6 +1849,21 @@ export function createEditInputs(texture) {
     }
     state.tempPriority = priorityValue;
     state.originalOverridePriority = op !== undefined ? JSON.parse(JSON.stringify(op)) : undefined;
+
+    // 存储的动作条目是差量（缺省字段继承全局）；进入编辑前补齐全局当前值，
+    // 让面板读值与预览直接拿到生效值。保存时会再次压缩回差量。
+    expandStoredActionSettings();
+}
+
+/** 用全局当前值与默认值补齐 ActionSettings 中缺省的字段（仅作用于编辑期 tempTextureData） */
+function expandStoredActionSettings() {
+    const settings = state.tempTextureData?.ActionSettings;
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) return;
+    for (const [key, entry] of Object.entries(settings)) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+        const enabled = entry.enabled === true;
+        settings[key] = { ...inheritGlobalFields(enabled), ...entry, enabled };
+    }
 }
 
 /**
@@ -2247,7 +2251,8 @@ export function handleTextureEditClick(item, textureIndex, data) {
         const existing = item.Property.Textures[textureIndex];
         finalTexture.Visible = (existing && existing.Visible !== undefined) ? existing.Visible : true;
         finalTexture.PlayScriptEvents = sanitizePlayScriptEvents(state.tempTextureData?.PlayScriptEvents, true);
-        // ActionSettings is already in finalTexture from the deep copy
+        // 动作配置只保存与全局不同的字段（缺省字段渲染时继承全局），避免每层重复存整份全局快照
+        finalTexture.ActionSettings = compactActionSettings(finalTexture, { globalPriority: state.tempPriority });
 
         // 追踪字段
         const mn = typeof Player?.MemberNumber === "number" ? Player.MemberNumber : 0;
