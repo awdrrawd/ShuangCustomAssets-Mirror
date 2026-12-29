@@ -1748,6 +1748,68 @@ test('confirming a layer saves normalized mask fields', () => {
     assert.deepEqual(plainJson(savedAdditive.MaskPoints), [[1, 2], [100, 2], [100, 201]]);
 });
 
+test('action settings save as deltas and reopen with inherited global values', () => {
+    const { api, context, player } = session({ MouseIn: (x, y) => x === 1885 && y === 135 });
+    player.RegisterHook = () => {};
+    const asset = { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemTorso' } };
+    const stored = {
+        ...api.constants.DEFAULT_TEXTURE,
+        TextureURL: 'https://example.com/image.png',
+        OffsetX: 15,
+        ActionSettings: {
+            Kneel: { enabled: true, OffsetX: 15, OffsetY: 42 },
+            Hogtied: { enabled: true }
+        }
+    };
+    const target = { Asset: asset, Property: { Textures: [stored], OverridePriority: { Layer1: 50 } } };
+    player.Appearance = [target];
+    context.DialogFocusItem = target;
+    Object.assign(api.shared.state, {
+        currentEditTexture: 0,
+        tempTextureData: JSON.parse(JSON.stringify(stored)),
+        originalEditTexture: JSON.parse(JSON.stringify(stored)),
+        originalOverridePriority: undefined,
+        currentView: 'list',
+        actionSwitchMode: false,
+        actionEditing: null,
+        maskEditing: false
+    });
+    api.editor.createEditInputs(stored);
+    // 重新打开时缺省字段补成全局值，编辑面板读到生效值
+    assert.equal(api.shared.state.tempTextureData.ActionSettings.Hogtied.OffsetX, 15);
+    assert.equal(api.shared.state.tempTextureData.ActionSettings.Hogtied.OffsetY, 1);
+    const offsetX = api.constants.STEPPER_FIELDS.find(field => field.prop === 'OffsetX');
+    const offsetY = api.constants.STEPPER_FIELDS.find(field => field.prop === 'OffsetY');
+    api.shared.state.actionEditing = 'Hogtied';
+    assert.equal(api.editor.getFieldValue(offsetX), 15);
+    api.editor.setFieldValue(offsetY, 33);
+    api.shared.state.actionEditing = null;
+
+    // 确认保存：与全局相同的字段（含继承来的 LayerPriority/MaskSourceTransforms）全部删除
+    api.editor.handleTextureEditClick(target, 0, {});
+    const saved = target.Property.Textures[0].ActionSettings;
+    assert.deepEqual(plainJson(saved.Kneel), { enabled: true, OffsetY: 42 });
+    assert.deepEqual(plainJson(saved.Hogtied), { enabled: true, OffsetY: 33 });
+    assert.equal(saved.Kneel.OffsetX, undefined);
+    assert.equal(saved.Hogtied.LayerPriority, undefined);
+    assert.equal(saved.Hogtied.MaskSourceTransforms, undefined);
+
+    // 压缩后的条目渲染时仍正确合并出全局值与动作覆盖值
+    const resolved = api.renderer.resolvePoseParams(target.Property.Textures[0], ['Hogtied']);
+    assert.equal(resolved.OffsetX, 15);
+    assert.equal(resolved.OffsetY, 33);
+
+    // 再次打开仍能补齐全局值
+    Object.assign(api.shared.state, {
+        tempTextureData: JSON.parse(JSON.stringify(target.Property.Textures[0])),
+        currentEditTexture: 0,
+        actionEditing: null
+    });
+    api.editor.createEditInputs(target.Property.Textures[0]);
+    assert.equal(api.shared.state.tempTextureData.ActionSettings.Hogtied.OffsetX, 15);
+    assert.equal(api.shared.state.tempTextureData.ActionSettings.Hogtied.OffsetY, 33);
+});
+
 test('action layer priority is per-action, editable and restored after BC sorting', () => {
     const { api, player, context } = session();
     const field = api.constants.BAR_FIELDS.find(f => f.id === api.constants.FIELD_PRIORITY);

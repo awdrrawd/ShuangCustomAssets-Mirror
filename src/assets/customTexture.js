@@ -1,6 +1,7 @@
 import { messages } from "../i18n/messages.js";
 import { t } from "../i18n/index.js";
 import { sanitizeTexturePreservingUnknown, sanitizePlayScriptEventId } from "./textureValidation.js";
+import { compactActionSettings } from "../lib/actionCompaction.mjs";
 /**
  * 自定义贴图道具 - 游戏多图层版本
  * 每个贴图对应一个游戏图层
@@ -179,7 +180,12 @@ const extended = {
 
             // 兼容旧数据：v6 及以前贴图用单一 Scale 字段，v7 拆分为 ScaleX/ScaleY（默认等比锁定，行为不变）
             item.Property.Textures = item.Property.Textures.map(texture => {
-                try { return texture == null ? null : sanitizeTexturePreservingUnknown(texture); } catch { return null; }
+                try {
+                    if (texture == null) return null;
+                    const cleaned = sanitizeTexturePreservingUnknown(texture);
+                    cleaned.ActionSettings = compactActionSettings(cleaned);
+                    return cleaned;
+                } catch { return null; }
             });
 
             state.deleteMode = false;

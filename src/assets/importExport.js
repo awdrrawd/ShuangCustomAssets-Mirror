@@ -1,5 +1,6 @@
 import { t } from "../i18n/index.js";
 import { sanitizeTexture, sanitizePlayScriptEventId } from "./textureValidation.js";
+import { compactActionSettings } from "../lib/actionCompaction.mjs";
 /**
  * 自定义贴图道具 - 配置导入/导出
  */
@@ -122,6 +123,7 @@ export function importConfig(item, mode) {
             const validTextures = config.textures.map(t => {
                 if (t == null) return null;
                 const cleaned = sanitizeTexture(t);
+                cleaned.ActionSettings = compactActionSettings(cleaned);
                 cleaned.TextureURLSource = typeof Player?.MemberNumber === "number" ? Player.MemberNumber : 0;
                 cleaned.CurrentConfigurator = cleaned.TextureURLSource;
                 return cleaned;
