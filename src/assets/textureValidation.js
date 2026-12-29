@@ -6,6 +6,7 @@ import {
     normalizeMaskParts, normalizeMaskPoints, normalizeMaskShape, normalizeMaskSources,
     normalizeMaskSourceTransforms, resolveMaskSources, legacyMaskShapeForSources
 } from "../lib/textureMask.mjs";
+import { DEFAULT_COLORIZE_MODE, normalizeColorizeMode } from "../lib/textureColorize.mjs";
 
 const NUMBER_FIELDS = {
     OffsetX: [-10000, 10000], OffsetY: [-10000, 10000],
@@ -69,6 +70,8 @@ export function sanitizeRenderParams(raw, partial = false) {
     if (typeof raw.MaskURL === "string") result.MaskURL = raw.MaskURL.trim().slice(0, 1000);
     if (raw.MaskMode === "keep" || raw.MaskMode === "cut") result.MaskMode = raw.MaskMode;
     else if (!partial) result.MaskMode = "keep";
+    if (raw.ColorizeMode !== undefined) result.ColorizeMode = normalizeColorizeMode(raw.ColorizeMode);
+    else if (!partial) result.ColorizeMode = DEFAULT_COLORIZE_MODE;
     if (raw.MaskSources !== undefined) result.MaskSources = normalizeMaskSources(raw.MaskSources);
     else if (raw.MaskShape !== undefined) result.MaskSources = resolveMaskSources({ MaskShape: raw.MaskShape });
     if (raw.MaskSourceTransforms !== undefined) {

@@ -11,6 +11,7 @@ import { syncItemToServer } from "./serverSync.js";
 import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
 import { sanitizeRestraintStates, sanitizeActiveRestraintState, normalizeRestraintProperty, applyRestraintActivePose, applyRestraintFacialEffects, resolveRestraintItem } from "./restraintRules.js";
 import { sanitizeIconLayer } from "./customIcon.js";
+import { sanitizeColorList } from "@lib/textureColorize.mjs";
 import { Logger } from "@lib/utils.js";
 import { getLiveTextureItem } from "./textureFocus.js";
 
@@ -33,6 +34,7 @@ export function exportConfig(item) {
         textures: textures, // 保留 null 以维持槽位位置
         iconLayer: sanitizeIconLayer(item.Property?.IconLayer),
         overridePriority: overridePriority, // 图层优先级（键为 LayerN，值为 -99~99）
+        colors: sanitizeColorList(item.Color, MAX_TEXTURE_COUNT), // BC 调色盘颜色（按图层下标对齐，末尾 Default 裁剪）
         muteBroadcast: item.Property?.MuteBroadcast === true,
         restraintDisableEventId: sanitizePlayScriptEventId(item.Property?.RestraintDisableEventId),
         restraintStates,
@@ -83,6 +85,17 @@ export function sanitizePriorityMap(raw, layerCount) {
         result[key] = Math.max(-99, Math.min(99, val));
     }
     return result;
+}
+
+function ensureItemColorArray(item) {
+    if (Array.isArray(item.Color)) {
+        return Array.from({ length: MAX_TEXTURE_COUNT }, (_, i) => item.Color[i] || "Default");
+    }
+    if (typeof item.Color === "string") {
+        const expanded = sanitizeColorList(item.Color, MAX_TEXTURE_COUNT);
+        return Array.from({ length: MAX_TEXTURE_COUNT }, (_, i) => expanded[i] || "Default");
+    }
+    return Array(MAX_TEXTURE_COUNT).fill("Default");
 }
 
 /**
@@ -189,6 +202,18 @@ export function importConfig(item, mode) {
                     const mapped = targetMappings.find(m => m.source === importedIconLayer);
                     if (mapped) item.Property.IconLayer = mapped.target;
                 }
+                // 调色盘颜色：按实际映射后的槽位迁移导入的 colors
+                const importedColors = sanitizeColorList(config.colors, MAX_TEXTURE_COUNT);
+                if (importedColors.length > 0) {
+                    const nextColors = ensureItemColorArray(item);
+                    for (const mapping of targetMappings) {
+                        const color = importedColors[mapping.source];
+                        if (color && color !== "Default") {
+                            nextColors[mapping.target] = color;
+                        }
+                    }
+                    item.Color = nextColors;
+                }
                 // 追加模式下，原道具未开启禁声且导入配置开启禁声时才设为 true；已开启时不被 false 关掉
                 if (!item.Property.MuteBroadcast && config.muteBroadcast === true) {
                     item.Property.MuteBroadcast = true;
@@ -230,6 +255,11 @@ export function importConfig(item, mode) {
                     item.Property.OverridePriority = importedPriority;
                 } else {
                     delete item.Property.OverridePriority;
+                }
+                // 调色盘颜色：覆盖模式按导入内容重建（兼容旧版配置：无该字段时恢复全部 Default）
+                const importedColors = sanitizeColorList(config.colors, MAX_TEXTURE_COUNT);
+                if (item.Color !== undefined || importedColors.length > 0 || item.Asset?.ColorableLayerCount > 0) {
+                    item.Color = Array.from({ length: MAX_TEXTURE_COUNT }, (_, i) => importedColors[i] || "Default");
                 }
             }
 

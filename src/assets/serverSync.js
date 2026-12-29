@@ -48,7 +48,12 @@ export function overlayCraftingProperties(item) {
     }
     // TypeRecord 由 BC 自己维护，留在 ItemProperty 里会被当成非法字段
     delete property.TypeRecord;
-    if (item?.Asset?.Name === ASSET_NAME) refreshCraftingAssetButton(item);
+    if (item?.Asset?.Name === ASSET_NAME) {
+        if (Array.isArray(item.Color)) {
+            CraftingSelectedItem.Color = item.Color.join(",");
+        }
+        refreshCraftingAssetButton(item);
+    }
     return true;
 }
 

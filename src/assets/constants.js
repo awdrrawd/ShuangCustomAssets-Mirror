@@ -30,6 +30,7 @@ export const DEFAULT_TEXTURE = {
     MirrorH: false,  // 水平镜射
     MirrorV: false,  // 垂直镜射
     RemoveBackground: false, // 自动移除与图片边缘连通的纯色背景（仅静态图）
+    ColorizeMode: "multiply", // BC 调色盘颜色后处理模式：multiply/color/hue/overlay/bc/off
     MaskURL: "",     // 蒙版图 URL，空 = 无蒙版
     MaskMode: "keep", // "keep" 只保留蒙版内 | "cut" 挖掉蒙版内
     MaskSources: ["image"], // 启用的蒙版来源（image/custom/body 可叠加合并）；旧数据缺失时按 MaskShape 推导
@@ -427,12 +428,34 @@ export const FIELD_MASK_OFFSET_Y = "CustomTextureMaskOffsetY";
 export const FIELD_MASK_SCALE_X = "CustomTextureMaskScaleX";
 export const FIELD_MASK_SCALE_Y = "CustomTextureMaskScaleY";
 export const FIELD_MASK_ROTATION = "CustomTextureMaskRotation";
+export const FIELD_COLOR_PICKER = "CustomTextureColorPicker";
+export const FIELD_COLOR_HEX = "CustomTextureColorHex";
 
 // === 蒙版子页 UI 坐标 ===
 export const MASK_BTN_X = 1620;      // 编辑图层页「蒙版」按钮 X（背景移除右侧）
 export const MASK_BTN_Y = 560;
 export const MASK_BTN_W = 170;
 export const MASK_BTN_H = 40;
+// 编辑图层页「颜色」与「染色模式」控件：置于图层优先级（y=830..870）正下方，位于姿势栏（x>=1450）左侧
+export const COLOR_ROW_Y = 880;
+export const COLOR_ROW_LABEL_Y = 900;
+export const COLOR_PICKER_X = 1220;
+export const COLOR_PICKER_Y = 880;
+export const COLOR_PICKER_W = 52;
+export const COLOR_PICKER_H = 40;
+export const COLOR_HEX_X = 1278;
+export const COLOR_HEX_Y = 880;
+export const COLOR_HEX_W = 96;
+export const COLOR_HEX_H = 40;
+export const COLORIZE_SWATCH_BTN_X = 1380;
+export const COLORIZE_SWATCH_BTN_Y = 880;
+export const COLORIZE_SWATCH_BTN_W = 60;
+export const COLORIZE_SWATCH_BTN_H = 40;
+export const COLORIZE_MODE_ROW_LABEL_Y = 948;
+export const COLORIZE_MODE_BTN_X = 1220;
+export const COLORIZE_MODE_BTN_Y = 928;
+export const COLORIZE_MODE_BTN_W = 220;
+export const COLORIZE_MODE_BTN_H = 40;
 // 编辑图层页「剧本事件」入口按钮（位于「绑紧/解松」正下方，与下方图层编辑区分离）
 export const PLAYSCRIPT_BTN_X = 1050;
 export const PLAYSCRIPT_BTN_Y = 295;

@@ -22,7 +22,7 @@ import { updateHideArray, sanitizeHideOverrides } from "./hideArray.js";
 import { syncItemToServer, recordItemBaseline } from "./serverSync.js";
 import {
     drawTextureEditPanel, handleTextureEditClick,
-    unregisterPoseHook, createEditPanelDomInputs, positionEditPanelInputs, removeEditPanelInputs
+    unregisterPoseHook, cancelColorPreviewTimers, createEditPanelDomInputs, positionEditPanelInputs, removeEditPanelInputs
 } from "./editPanel.js";
 import {
     drawAddDomainConfirm, handleAddDomainConfirmClick,
@@ -70,14 +70,14 @@ const asset = {
     Priority: 50,
     PoseMapping: {},
     DynamicGroupName: "ItemMisc",
-    AllowColorize: false,
+    AllowColorize: true,
     Extended: true,
     AllowLock: true,       // 允许上锁
     AllowTighten: true,    // 允许调节松紧度
     AllowEffect: [...RESTRAINT_EFFECT_NAMES], // 允许通过 Effect 施加失明/语言混淆等级
     DrawLocks: false,      // 不自动添加 Lock 图层（避免干扰多层贴图结构）
     Difficulty: 2,         // 基础松紧度
-    Layer: LAYER_NAMES.map(name => ({ Name: name, AllowColorize: false }))
+    Layer: LAYER_NAMES.map(name => ({ Name: name, AllowColorize: true }))
 };
 
 const translation = {
@@ -198,6 +198,8 @@ const extended = {
             state.returnToMaskAfterTrust = false;
             state.playScriptEventsEditing = false;
             state.originalEditTexture = null;
+            state.originalEditLayerColor = undefined;
+            cancelColorPreviewTimers();
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";
@@ -321,6 +323,8 @@ const extended = {
             state.returnToMaskAfterTrust = false;
             state.playScriptEventsEditing = false;
             state.originalEditTexture = null;
+            state.originalEditLayerColor = undefined;
+            cancelColorPreviewTimers();
             state.originalOverridePriority = undefined;
             state.currentListPage = 0;
             state.currentView = "list";

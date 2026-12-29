@@ -30,6 +30,8 @@ export const state = {
     tutorialPage: 0, // 教程当前页码（0-indexed）
     // 进入编辑前的原始贴图数据（用于「退出=取消编辑并返回列表」时还原）
     originalEditTexture: null,
+    // 进入编辑前该图层在 item.Color 中的原始值（用于取消编辑时还原）
+    originalEditLayerColor: undefined,
 
     // 图层优先级（OverridePriority）的临时值和原始值（用于取消编辑时还原）
     tempPriority: 50,
@@ -57,6 +59,8 @@ export const state = {
 
     // === 字段变更标记 ===
     _fieldsDirty: false,
+    // 调色盘/编辑页颜色拖拽中：true 时颜色后处理走降采样快速预览，停手后自动补一次高清渲染
+    _colorPreviewActive: false,
 
     // === 动作独立配置编辑（姿势 / 表情 / 眨眼 / 联动组合统一）===
     // null = 编辑全局配置；非 null = 当前编辑的 ActionSettings 键

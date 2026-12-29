@@ -28,7 +28,8 @@ before(async () => {
         playScriptBridge: 'assets/playScriptBridge',
         playScriptEventPanel: 'assets/playScriptEventPanel',
         customIcon: 'assets/customIcon',
-        imageTrim: 'lib/imageTrim'
+        imageTrim: 'lib/imageTrim',
+        colorize: 'lib/textureColorize.mjs'
     };
     const bundle = await rollup({
         input: 'test-entry',
@@ -5792,4 +5793,264 @@ test('imageTrim crops transparent margins preserving aspect ratio and falls back
     assert.equal(api.customIcon.applyDomIconToImage(domImg2, 'https://example.com/part.png', './default.png'), true);
     assert.equal(domImg2.src, 'data:image/png;base64,TRIMMED');
     void context;
+});
+
+test('ColorizeMode validation, readiness comparison, import/export colors, and editPanel controls', async () => {
+    const { api, context, player } = session();
+    context.DrawButton = () => {};
+    context.DrawText = () => {};
+    context.DrawHoverElements = [];
+
+    // 1. Validation & ActionSettings override & renderParamsEqual
+    const cleanDefault = api.validation.sanitizeTexture({ TextureURL: 'https://example.com/a.png' });
+    assert.equal(cleanDefault.ColorizeMode, 'multiply');
+    const cleanInvalid = api.validation.sanitizeTexture({ ColorizeMode: 'bogus' });
+    assert.equal(cleanInvalid.ColorizeMode, 'multiply');
+    const withAction = api.validation.sanitizeTexture({
+        TextureURL: 'https://example.com/a.png',
+        ColorizeMode: 'hue',
+        ActionSettings: {
+            'BaseUpper+Kneel': { enabled: true, ColorizeMode: 'bc' },
+            'BaseUpper+Spread': { enabled: true, ColorizeMode: 'invalid' }
+        }
+    });
+    assert.equal(withAction.ColorizeMode, 'hue');
+    assert.equal(withAction.ActionSettings['BaseUpper+Kneel'].ColorizeMode, 'bc');
+    assert.equal(withAction.ActionSettings['BaseUpper+Spread'].ColorizeMode, 'multiply');
+    assert.equal(api.renderer.resolvePoseParams(withAction, ['BaseUpper', 'Kneel']).ColorizeMode, 'bc');
+    assert.equal(api.renderer.resolvePoseParams(withAction, ['BaseUpper', 'BaseLower']).ColorizeMode, 'hue');
+    assert.equal(
+        api.readiness.renderParamsEqual(
+            { ...api.constants.DEFAULT_TEXTURE, ColorizeMode: 'multiply' },
+            { ...api.constants.DEFAULT_TEXTURE, ColorizeMode: 'overlay' }
+        ),
+        false
+    );
+
+    // 2. Export/import colors (overwrite & append with slot mapping)
+    const makeItem = (textures, colors) => ({
+        Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemMisc' }, ColorableLayerCount: api.constants.MAX_TEXTURE_COUNT },
+        Color: colors,
+        Property: { ...api.constants.DEFAULT_PROPS, Textures: textures }
+    });
+    const source = makeItem(
+        [
+            { ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/a.png' },
+            { ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/b.png' }
+        ],
+        ['#ff00aa', '#00bbcc', 'Default']
+    );
+    let clipboardText = '';
+    context.navigator = {
+        clipboard: {
+            writeText: async text => { clipboardText = text; },
+            readText: async () => clipboardText
+        }
+    };
+    context.DialogFocusItem = source;
+    player.Appearance = [source];
+    api.importer.exportConfig(source);
+    await new Promise(resolve => setImmediate(resolve));
+    const exported = JSON.parse(clipboardText);
+    assert.deepEqual(exported.colors, ['#FF00AA', '#00BBCC']);
+
+    const overwriteTarget = makeItem([], Array(api.constants.MAX_TEXTURE_COUNT).fill('Default'));
+    context.DialogFocusItem = overwriteTarget;
+    player.Appearance = [overwriteTarget];
+    await api.importer.importConfig(overwriteTarget, 'overwrite');
+    assert.equal(overwriteTarget.Color[0], '#FF00AA');
+    assert.equal(overwriteTarget.Color[1], '#00BBCC');
+    assert.equal(overwriteTarget.Color[2], 'Default');
+
+    const appendTarget = makeItem(
+        [{ ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/keep.png' }],
+        Array(api.constants.MAX_TEXTURE_COUNT).fill('Default')
+    );
+    appendTarget.Color[0] = '#112233';
+    context.DialogFocusItem = appendTarget;
+    player.Appearance = [appendTarget];
+    await api.importer.importConfig(appendTarget, 'append');
+    assert.equal(appendTarget.Color[0], '#112233');
+    assert.equal(appendTarget.Color[1], '#FF00AA');
+    assert.equal(appendTarget.Color[2], '#00BBCC');
+
+    // 3. editPanel mode cycling, swatch reset, and cancel restore
+    const editItem = makeItem(
+        [{ ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/a.png', ColorizeMode: 'multiply' }],
+        ['#AA5500', 'Default']
+    );
+    context.DialogFocusItem = editItem;
+    player.Appearance = [editItem];
+    api.shared.state.currentView = 'list';
+    api.shared.state.currentEditTexture = 0;
+    api.shared.state.tempTextureData = JSON.parse(JSON.stringify(editItem.Property.Textures[0]));
+    api.shared.state.originalEditTexture = JSON.parse(JSON.stringify(editItem.Property.Textures[0]));
+    api.shared.state.originalEditLayerColor = '#AA5500';
+    api.shared.state.actionSwitchMode = false;
+
+    const hit = (x, y, w, h, tx, ty) => tx >= x && tx <= x + w && ty >= y && ty <= y + h;
+    let mx = api.constants.COLORIZE_MODE_BTN_X + 5;
+    let my = api.constants.COLORIZE_MODE_BTN_Y + 5;
+    context.MouseIn = (x, y, w, h) => hit(x, y, w, h, mx, my);
+    assert.equal(api.editor.handleColorizeControlsClick(editItem, 0), true);
+    assert.equal(api.shared.state.tempTextureData.ColorizeMode, 'color');
+
+    mx = api.constants.COLORIZE_SWATCH_BTN_X + 5;
+    my = api.constants.COLORIZE_SWATCH_BTN_Y + 5;
+    assert.equal(api.editor.handleColorizeControlsClick(editItem, 0), true);
+    assert.equal(editItem.Color[0], 'Default');
+
+    // Cancel restores originalEditLayerColor
+    api.list.returnToListFromSubview();
+    assert.equal(editItem.Color[0], '#AA5500');
+    assert.equal(api.shared.state.originalEditLayerColor, undefined);
+
+    // 4. Crafting preview syncs Color string (expanded to MAX_TEXTURE_COUNT=18 slots)
+    context.CraftingSelectedItem = { ItemProperty: {}, Color: '' };
+    api.serverSync.overlayCraftingProperties(editItem);
+    assert.equal(
+        context.CraftingSelectedItem.Color,
+        ['#AA5500', ...Array(api.constants.MAX_TEXTURE_COUNT - 1).fill('Default')].join(',')
+    );
+
+    // 5. Color controls are relocated cleanly below LayerPriority and left of pose bar
+    const priorityField = api.constants.BAR_FIELDS.find(f => f.id === api.constants.FIELD_PRIORITY);
+    assert.ok(api.constants.COLOR_ROW_Y > priorityField.y + api.constants.STEPPER_INPUT_H - 1);
+    assert.ok(api.constants.COLORIZE_MODE_BTN_Y > api.constants.COLOR_ROW_Y);
+    assert.ok(api.constants.COLORIZE_SWATCH_BTN_X + api.constants.COLORIZE_SWATCH_BTN_W <= api.constants.POSE_EDIT_TOGGLE_X);
+    assert.ok(api.constants.COLORIZE_MODE_BTN_X + api.constants.COLORIZE_MODE_BTN_W <= api.constants.POSE_EDIT_TOGGLE_X);
+});
+
+test('editPanel color picker and setupColorizeHooks throttle dragging and restore full quality', async () => {
+    const scheduled = [];
+    let nextTimerId = 1;
+    const { api, context, player } = session({
+        setTimeout(fn, ms) {
+            const entry = { id: nextTimerId++, fn, ms, cleared: false };
+            scheduled.push(entry);
+            return entry.id;
+        },
+        clearTimeout(id) {
+            const entry = scheduled.find(t => t.id === id);
+            if (entry) entry.cleared = true;
+        },
+    });
+    const runTimers = ms => {
+        for (const entry of [...scheduled]) {
+            if (!entry.cleared && entry.ms <= ms) {
+                entry.cleared = true;
+                entry.fn();
+            }
+        }
+    };
+    const elements = new Map();
+    const listeners = new Map();
+    const makeEl = (id, type, value = '') => {
+        const el = {
+            id, type, value, placeholder: '', disabled: false,
+            style: {},
+            classList: { add() {}, remove() {} },
+            addEventListener(evt, fn) {
+                if (!listeners.has(`${id}:${evt}`)) listeners.set(`${id}:${evt}`, []);
+                listeners.get(`${id}:${evt}`).push(fn);
+            },
+            remove() { elements.delete(id); },
+        };
+        elements.set(id, el);
+        return el;
+    };
+    const fire = (id, evt) => {
+        for (const fn of listeners.get(`${id}:${evt}`) || []) fn();
+    };
+    context.document = {
+        activeElement: null,
+        head: { appendChild() {} },
+        createElement: tag => ({ tag, id: '', textContent: '', style: {} }),
+        getElementById: id => elements.get(id) || null,
+    };
+    context.ElementCreateInput = (id, type, value) => makeEl(id, type, value);
+    context.ElementPosition = () => {};
+
+    const loadCalls = [];
+    context.CharacterLoadCanvas = c => {
+        loadCalls.push({ c, interactive: api.shared.state._colorPreviewActive });
+    };
+
+    const editItem = {
+        Asset: { Name: api.constants.ASSET_NAME, Group: { Name: 'ItemMisc' }, ColorableLayerCount: api.constants.MAX_TEXTURE_COUNT },
+        Color: Array(api.constants.MAX_TEXTURE_COUNT).fill('Default'),
+        Property: { ...api.constants.DEFAULT_PROPS, Textures: [{ ...api.constants.DEFAULT_TEXTURE, TextureURL: 'https://example.com/a.png' }] },
+    };
+    player.Appearance = [editItem];
+    context.DialogFocusItem = editItem;
+    api.shared.state.currentView = 'list';
+    api.shared.state.currentEditTexture = 0;
+    api.shared.state.tempTextureData = JSON.parse(JSON.stringify(editItem.Property.Textures[0]));
+    api.shared.state._editInputsReady = false;
+    api.editor.createEditPanelDomInputs();
+
+    // First input triggers throttled interactive preview
+    const picker = elements.get(api.constants.FIELD_COLOR_PICKER);
+    const hex = elements.get(api.constants.FIELD_COLOR_HEX);
+    picker.value = '#ff1122';
+    fire(api.constants.FIELD_COLOR_PICKER, 'input');
+    assert.equal(editItem.Color[0], '#FF1122');
+    assert.equal(hex.value, '#FF1122');
+    assert.equal(api.shared.state._colorPreviewActive, true);
+    assert.equal(loadCalls.length, 1);
+    assert.equal(loadCalls[0].interactive, true);
+
+    // Immediate second drag event within 120ms is throttled (no extra sync render)
+    picker.value = '#00aa55';
+    fire(api.constants.FIELD_COLOR_PICKER, 'input');
+    assert.equal(editItem.Color[0], '#00AA55');
+    assert.equal(loadCalls.length, 1);
+
+    // Releasing picker (change event) cancels throttle and renders full resolution immediately
+    fire(api.constants.FIELD_COLOR_PICKER, 'change');
+    assert.equal(api.shared.state._colorPreviewActive, false);
+    assert.equal(loadCalls.length, 2);
+    assert.equal(loadCalls[1].interactive, false);
+
+    // Hex text input can reset to Default
+    hex.value = '';
+    fire(api.constants.FIELD_COLOR_HEX, 'change');
+    assert.equal(editItem.Color[0], 'Default');
+    assert.equal(api.shared.state._colorPreviewActive, false);
+
+    // setupColorizeHooks throttles BC native ItemColor drags only for SCA asset
+    let hookedFn = null;
+    const baseLoadCalls = [];
+    const baseLoad = ([c]) => baseLoadCalls.push({ c, interactive: api.shared.state._colorPreviewActive });
+    api.renderer.setupColorizeHooks({
+        hookFunction(name, prio, fn) {
+            if (name === 'CharacterLoadCanvas') hookedFn = fn;
+        },
+    });
+    assert.ok(hookedFn);
+
+    // Non-SCA item passes straight through untouched
+    context.ItemColorItem = { Asset: { Name: 'OtherItem' } };
+    context.ItemColorCharacter = player;
+    context.DialogMenuMode = 'colorItem';
+    hookedFn([player], baseLoad);
+    assert.equal(baseLoadCalls.length, 1);
+    assert.equal(baseLoadCalls[0].interactive, false);
+
+    // SCA native color palette drag burst throttles subsequent calls and marks interactive=true
+    context.ItemColorItem = editItem;
+    baseLoadCalls.length = 0;
+    hookedFn([player], baseLoad); // isolated first click -> full quality
+    assert.equal(baseLoadCalls.length, 1);
+    assert.equal(baseLoadCalls[0].interactive, false);
+    hookedFn([player], baseLoad); // burst within 120ms -> throttled
+    assert.equal(baseLoadCalls.length, 1);
+    assert.equal(api.shared.state._colorPreviewActive, true);
+
+    // Trailing timer (220ms) clears preview flag and runs full-resolution redraw
+    runTimers(api.colorize.COLORIZE_PREVIEW_FINAL_DELAY_MS);
+    assert.equal(api.shared.state._colorPreviewActive, false);
+    assert.ok(baseLoadCalls.length >= 2);
+    assert.equal(baseLoadCalls.at(-1).interactive, false);
+    api.editor.removeEditPanelInputs();
 });
