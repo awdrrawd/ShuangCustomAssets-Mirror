@@ -1,3 +1,7 @@
+import {
+    MASK_SOURCE_KEYS, resolveMaskSourceTransform,
+} from "./textureMask.mjs";
+
 /**
  * 动作配置（ActionSettings）差量压缩（纯函数，Node 可单测）。
  *
@@ -38,6 +42,20 @@ export function sameActionValue(a, b) {
 }
 
 /**
+ * MaskSourceTransforms 语义等价：条目里的独立变换表和「不写该字段、继承全局」解析出的
+ * 每个来源实际变换一致（含全局旧单一变换字段回退）。这样旧版本预填的默认变换表可安全删除。
+ */
+function maskTransformsEquivalent(texture, entry) {
+    const merged = { ...texture, ...entry };
+    for (const source of MASK_SOURCE_KEYS) {
+        const globalTransform = resolveMaskSourceTransform(texture, source);
+        const entryTransform = resolveMaskSourceTransform(merged, source);
+        if (!sameActionValue(globalTransform, entryTransform)) return false;
+    }
+    return true;
+}
+
+/**
  * 把贴图的 ActionSettings 压缩为差量条目，不修改入参。
  * @param {object} texture 已清洗的贴图对象（顶层全局字段完整）
  * @param {{ globalPriority?: number|null }} [options]
@@ -48,6 +66,13 @@ export function compactActionSettings(texture, options = {}) {
     const settings = texture?.ActionSettings;
     if (!isPlainRecord(settings)) return {};
     const globalPriority = typeof options?.globalPriority === "number" ? options.globalPriority : null;
+
+    /** 字段值是否等同于继承全局（MaskSourceTransforms 按实际生效变换语义比较） */
+    const isEquivalentToGlobal = (field, entry) => {
+        if (field === "MaskSourceTransforms") return maskTransformsEquivalent(texture, entry);
+        const global = resolveGlobal(field);
+        return global.known && sameActionValue(entry[field], global.value);
+    };
 
     /** 解析字段对应的全局值；未登记（未知字段或未提供全局优先级）时视为不可比较 */
     const resolveGlobal = (field) => {
@@ -66,10 +91,9 @@ export function compactActionSettings(texture, options = {}) {
     const differingFields = new Set();
     for (const [, entry] of entries) {
         if (!isPlainRecord(entry)) continue;
-        for (const [field, value] of Object.entries(entry)) {
+        for (const [field] of Object.entries(entry)) {
             if (field === "enabled") continue;
-            const global = resolveGlobal(field);
-            if (global.known && !sameActionValue(value, global.value)) differingFields.add(field);
+            if (!isEquivalentToGlobal(field, entry)) differingFields.add(field);
         }
     }
 
@@ -85,8 +109,7 @@ export function compactActionSettings(texture, options = {}) {
                 compact.enabled = value === true;
                 continue;
             }
-            const global = resolveGlobal(field);
-            if (!global.known || differingFields.has(field) || !sameActionValue(value, global.value)) {
+            if (differingFields.has(field) || !isEquivalentToGlobal(field, entry)) {
                 compact[field] = value;
             }
         }

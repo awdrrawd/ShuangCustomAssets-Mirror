@@ -101,6 +101,62 @@ test("嵌套数组与对象按深比较处理", () => {
     assert.deepEqual(compactActionSettings(onlySame), { same: { enabled: true } });
 });
 
+test("MaskSourceTransforms 按实际生效变换语义比较", () => {
+    const transform = (overrides = {}) => ({
+        MaskOffsetX: 0, MaskOffsetY: 0, MaskScaleX: 100, MaskScaleY: 100,
+        MaskScaleLocked: true, MaskRotation: 0, MaskMirrorH: false, MaskMirrorV: false,
+        ...overrides
+    });
+
+    // 全局没有独立变换表，旧条目预填默认表（含未启用来源）与继承结果一致 -> 删除
+    const defaultPrefill = makeTexture({
+        MaskSourceTransforms: {},
+        ActionSettings: {
+            Prefill: { enabled: true, MaskSourceTransforms: { image: transform(), body: transform() } },
+        },
+    });
+    assert.deepEqual(compactActionSettings(defaultPrefill), { Prefill: { enabled: true } });
+
+    // 全局旧单一变换字段为 12：条目里拷贝了 12 等价；仍是 0 默认值则不等价
+    const legacyCopy = makeTexture({
+        MaskOffsetX: 12,
+        MaskSourceTransforms: {},
+        ActionSettings: {
+            Copied: { enabled: true, MaskSourceTransforms: { image: transform({ MaskOffsetX: 12 }) } },
+        },
+    });
+    assert.deepEqual(compactActionSettings(legacyCopy), { Copied: { enabled: true } });
+    const staleDefault = makeTexture({
+        MaskOffsetX: 12,
+        MaskSourceTransforms: {},
+        ActionSettings: {
+            Stale: { enabled: true, MaskSourceTransforms: { image: transform() } },
+        },
+    });
+    assert.deepEqual(compactActionSettings(staleDefault).Stale.MaskSourceTransforms.image.MaskOffsetX, 0);
+
+    // 全局已有 image 独立变换；条目拷贝 image 并附带默认 body，与继承结果一致 -> 删除
+    const withGlobalMap = makeTexture({
+        MaskSourceTransforms: { image: transform({ MaskOffsetX: 5 }) },
+        ActionSettings: {
+            Full: { enabled: true, MaskSourceTransforms: { image: transform({ MaskOffsetX: 5 }), body: transform() } },
+        },
+    });
+    assert.deepEqual(compactActionSettings(withGlobalMap), { Full: { enabled: true } });
+
+    // 有实质不同的条目时保留，且本层其他条目按保守规则显式保留
+    const mixed = makeTexture({
+        MaskSourceTransforms: {},
+        ActionSettings: {
+            Moved: { enabled: true, MaskSourceTransforms: { image: transform({ MaskOffsetX: 7 }) } },
+            Inherit: { enabled: true, MaskSourceTransforms: { image: transform() } },
+        },
+    });
+    const compactedMixed = compactActionSettings(mixed);
+    assert.equal(compactedMixed.Moved.MaskSourceTransforms.image.MaskOffsetX, 7);
+    assert.equal(compactedMixed.Inherit.MaskSourceTransforms.image.MaskOffsetX, 0);
+});
+
 test("LayerPriority：提供全局优先级时按差量处理，未提供时保留", () => {
     const texture = makeTexture({
         ActionSettings: {
