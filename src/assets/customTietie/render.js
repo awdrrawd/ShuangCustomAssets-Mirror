@@ -365,7 +365,7 @@ function bodyAlphaAt(body, x, y) {
 }
 
 function resolveRoomTarget(x, y) {
-    return resolveVisualTarget(x, y, roomSlots, roomBodies, bodyAlphaAt);
+    return resolveVisualTarget(x, y, roomSlots, roomBodies, bodyAlphaAt, slotById);
 }
 
 /**
@@ -631,7 +631,7 @@ export function setupTietieRender(hooks) {
                 const hit = (scaGroups || globalHighlightEnabled()) && roomPointerActive()
                     ? resolveRoomTarget(MouseX, MouseY) : null;
                 // 本插件组员始终可点；其他模组的身体只有开关开启时才接管（普通身体保留原有的视觉优先行为）
-                if (hit && shouldRedirectClick(hit, nativeSlotAt(MouseX, MouseY, roomSlots))
+                if (hit && shouldRedirectClick(hit, nativeSlotAt(MouseX, MouseY, roomSlots, slotById))
                     && (hit.body.displaced || (!hit.body.offSlot && scaGroups))) {
                     if (typeof OnlineGameClick === "function" && OnlineGameClick()) return;
                     const C = ChatRoomCharacterDrawlist?.find(c => Number(c.MemberNumber) === hit.id);

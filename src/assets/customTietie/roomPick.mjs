@@ -12,6 +12,9 @@ const SPRITE_H = 1000;
 
 /** 点是否落在（可能旋转过的）身体矩形内 */
 export function insideGeometry(geo, x, y) {
+    if (!geo.rotation) {
+        return x >= geo.x && x <= geo.x + geo.w && y >= geo.y && y <= geo.y + geo.h;
+    }
     const p = geometryLocalPoint(geo, x, y);
     return p.x >= geo.x && p.x <= geo.x + geo.w && p.y >= geo.y && p.y <= geo.y + geo.h;
 }
@@ -27,9 +30,15 @@ function insideSlot(slot, x, y) {
  */
 export function screenToSource(body, x, y) {
     const g = body.geometry;
-    const p = geometryLocalPoint(g, x, y);
-    let u = (p.x - g.x) / g.w;
-    let v = (p.y - g.y) / g.h;
+    let px = x;
+    let py = y;
+    if (g.rotation) {
+        const p = geometryLocalPoint(g, x, y);
+        px = p.x;
+        py = p.y;
+    }
+    let u = (px - g.x) / g.w;
+    let v = (py - g.y) / g.h;
     if (u < 0 || u > 1 || v < 0 || v > 1) return null;
     if (body.mirror) u = 1 - u;
     if (body.invert) v = 1 - v;
@@ -47,8 +56,8 @@ export function screenToSource(body, x, y) {
  * @param {(body:object, x:number, y:number)=>boolean} alphaAt 该点此身体是否不透明（读不到像素时应回 true）
  * @returns {{id:number, via:"pixel"|"slot", body:object, slot:object}|null}
  */
-export function resolveVisualTarget(x, y, slots, bodies, alphaAt) {
-    const slotById = new Map(slots.map(s => [s.id, s]));
+export function resolveVisualTarget(x, y, slots, bodies, alphaAt, slotMap = null) {
+    const slotById = slotMap ?? new Map(slots.map(s => [s.id, s]));
     for (let i = bodies.length - 1; i >= 0; i--) {
         const body = bodies[i];
         const slot = slotById.get(body.id);
@@ -62,7 +71,10 @@ export function resolveVisualTarget(x, y, slots, bodies, alphaAt) {
 }
 
 /** 游标所在的 BC 原生格子（BC 自己會把點擊交給這個人） */
-export function nativeSlotAt(x, y, slots) {
+export function nativeSlotAt(x, y, slots, slotMap = null) {
+    if (slotMap) {
+        for (const slot of slotMap.values()) if (insideSlot(slot, x, y)) return slot;
+    }
     return slots.find(s => insideSlot(s, x, y)) ?? null;
 }
 

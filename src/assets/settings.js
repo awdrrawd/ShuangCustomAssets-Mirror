@@ -389,17 +389,34 @@ function _getContainer() {
 }
 
 function _removeContainer() {
-    const el = document.getElementById(CONTAINER_ID);
+    const el = settingsContainerEl();
     if (el) el.remove();
+    _containerElCache = null;
+    _containerPosKey = "";
+}
+
+let _containerElCache = null;
+let _containerPosKey = "";
+function settingsContainerEl() {
+    if (_containerElCache && _containerElCache.isConnected === true) return _containerElCache;
+    _containerElCache = document.getElementById(CONTAINER_ID);
+    return _containerElCache;
 }
 
 function _posContainer() {
-    const el = document.getElementById(CONTAINER_ID);
+    const el = settingsContainerEl();
     if (!el) return;
-    const sx = MainCanvas.canvas.clientWidth / MainCanvasWidth;
-    const sy = MainCanvas.canvas.clientHeight / MainCanvasHeight;
-    el.style.left = (MainCanvas.canvas.offsetLeft + 180 * sx) + "px";
-    el.style.top = (MainCanvas.canvas.offsetTop + 75 * sy) + "px";
+    const cw = MainCanvas.canvas.clientWidth;
+    const ch = MainCanvas.canvas.clientHeight;
+    const ox = MainCanvas.canvas.offsetLeft;
+    const oy = MainCanvas.canvas.offsetTop;
+    const key = `${cw}|${ch}|${ox}|${oy}|${MainCanvasWidth}|${MainCanvasHeight}`;
+    if (key === _containerPosKey) return;
+    _containerPosKey = key;
+    const sx = cw / MainCanvasWidth;
+    const sy = ch / MainCanvasHeight;
+    el.style.left = (ox + 180 * sx) + "px";
+    el.style.top = (oy + 75 * sy) + "px";
     el.style.width = ((MainCanvasWidth - 420) * sx) + "px";
     el.style.height = ((MainCanvasHeight - 115) * sy) + "px";
 }
@@ -408,7 +425,7 @@ function _posContainer() {
 // 改为采样 canvas 面板中心处的像素亮度来决定亮/暗主题（切换 .sca-dark）
 let _lastThemeCheck = 0;
 function _applyTheme() {
-    const el = document.getElementById(CONTAINER_ID);
+    const el = settingsContainerEl();
     if (!el) return;
     const now = Date.now();
     if (now - _lastThemeCheck < 500) return; // 节流：无需每帧采样
@@ -488,11 +505,20 @@ function settingsToggle(key, label, help = "") {
     return settingRow(label, `<button class="sca-btn ${enabled ? 'primary' : ''}" aria-pressed="${enabled}" onclick="ShuangSettings.toggle('${key}')">${t(enabled ? 'settings.on' : 'settings.off')}</button>`, help);
 }
 let craftCountUpdated = 0;
+let _craftCountElCache = null;
+let _craftCountHtml = "";
 function updateCraftCountDisplay() {
-    const el = document.querySelector('[data-sca-craft-count]');
+    let el = _craftCountElCache;
+    if (!el || el.isConnected !== true) {
+        el = document.querySelector('[data-sca-craft-count]');
+        _craftCountElCache = el;
+    }
     if (!el || Date.now() - craftCountUpdated < 500) return;
     craftCountUpdated = Date.now();
-    el.innerHTML = craftCountRow('settings.custom_texture_count');
+    const html = craftCountRow('settings.custom_texture_count');
+    if (html === _craftCountHtml) return;
+    _craftCountHtml = html;
+    el.innerHTML = html;
 }
 function craftCountRow(label) {
     const count = countCustomTextureCrafts();
