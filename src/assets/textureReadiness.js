@@ -143,7 +143,7 @@ function collectActiveExpressionTokens(activeExpressionKeys) {
  * @returns {object}
  */
 export function resolveTextureParams(texture, drawPose, activeExpressionKeys = [], options = {}) {
-    let params = resolvePoseParams(texture, drawPose);
+    let params = sanitizeRenderParams(texture);
     const settings = texture?.ActionSettings;
     if (!settings || typeof settings !== "object" || Array.isArray(settings)) return params;
 
@@ -177,6 +177,17 @@ export function resolveTextureParams(texture, drawPose, activeExpressionKeys = [
         if (forced) params = applyActionEntry(params, forced, true);
     }
     return params;
+}
+
+/** 贴图的动作配置里是否存在会响应眨眼状态变化的条目 */
+export function hasBlinkActionSettings(texture) {
+    const settings = texture?.ActionSettings;
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) return false;
+    for (const key in settings) {
+        if (!Object.hasOwn(settings, key)) continue;
+        if (parseActionKey(key)?.blink === true) return true;
+    }
+    return false;
 }
 
 /**
@@ -753,7 +764,10 @@ export function allTexturesReadyForHide(item, character) {
     for (const texture of textures.slice(0, MAX_TEXTURE_COUNT)) {
         if (!texture) continue;
         const normalParams = resolveCharacterParams(texture, character, { blink: false });
-        const blinkParams = resolveCharacterParams(texture, character, { blink: true });
+        // 没有眨眼动作条目的贴图，眨眼不会改变解析结果
+        const blinkParams = hasBlinkActionSettings(texture)
+            ? resolveCharacterParams(texture, character, { blink: true })
+            : normalParams;
         const parameterVariants = [normalParams];
         // 眨眼帧不会触发 CharacterRefresh，必须在正常判断时就确认眨眼变体也已就绪
         if (!renderParamsEqual(normalParams, blinkParams)) parameterVariants.push(blinkParams);

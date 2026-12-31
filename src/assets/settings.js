@@ -512,6 +512,8 @@ function updateCraftCountDisplay() {
     if (!el || el.isConnected !== true) {
         el = document.querySelector('[data-sca-craft-count]');
         _craftCountElCache = el;
+        _craftCountHtml = "";
+        craftCountUpdated = 0;
     }
     if (!el || Date.now() - craftCountUpdated < 500) return;
     craftCountUpdated = Date.now();

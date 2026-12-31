@@ -23,7 +23,8 @@ import {
     getMaskImage,
     getTextureStatusFromParams,
     isTextureBlocked,
-    getBlockedPlayers
+    getBlockedPlayers,
+    hasBlinkActionSettings
 } from "./textureReadiness.js";
 import {
     isUrlAllowed,
@@ -743,7 +744,9 @@ function collectTextureUsages() {
                 const texture = textures[layerIndex];
                 if (!texture) continue;
                 const normalParams = resolveCharacterParams(texture, character, { blink: false });
-                const blinkParams = resolveCharacterParams(texture, character, { blink: true });
+                const blinkParams = hasBlinkActionSettings(texture)
+                    ? resolveCharacterParams(texture, character, { blink: true })
+                    : normalParams;
                 const variants = [{ params: normalParams, suffix: "" }];
                 if (!renderParamsEqual(normalParams, blinkParams)) variants.push({ params: blinkParams, suffix: "Blink" });
                 for (const { params, suffix } of variants) {

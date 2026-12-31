@@ -13,7 +13,8 @@ import { state } from "./state.js";
 import { updateHideArray } from "./hideArray.js";
 import {
     resolvePoseParams, resolveCharacterParams, renderParamsEqual,
-    getBlockedPlayers, isTextureBlocked, resolveTextureImageUrl, getMaskImage, resolveMaskPlan
+    getBlockedPlayers, isTextureBlocked, resolveTextureImageUrl, getMaskImage, resolveMaskPlan,
+    hasBlinkActionSettings
 } from "./textureReadiness.js";
 import { getCorsImage } from "@lib/utils.js";
 import { getCutoutCanvas } from "@lib/backgroundRemoval.js";
@@ -241,7 +242,9 @@ export function renderTexture(data, originalFunction, drawData) {
     if (isTextureBlocked(texture, C, getBlockedPlayers())) return;
 
     const normalParams = resolveCharacterParams(texture, C, { blink: false });
-    const blinkParams = resolveCharacterParams(texture, C, { blink: true });
+    const blinkParams = hasBlinkActionSettings(texture)
+        ? resolveCharacterParams(texture, C, { blink: true })
+        : normalParams;
     const sameBlink = renderParamsEqual(normalParams, blinkParams);
     const layerHexColor = resolveLayerHexColor(Color, item, layerIndex);
     const context = { X, Y, C, A, item, layerIndex, data, layerHexColor };
