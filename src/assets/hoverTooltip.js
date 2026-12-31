@@ -26,8 +26,15 @@ function charWidth(ch, font) {
     return CJK_RE.test(ch) ? FONT_SIZE : FONT_SIZE / 2;
 }
 
+const WRAP_CACHE_LIMIT = 64;
+const _wrapCache = new Map();
+
 /** 逐字折行；优先在空格处断开，中文可在任意字之间断开 */
 function wrapText(text, maxWidth, font) {
+    return wrapTextUncached(text, maxWidth, font);
+}
+
+function wrapTextUncached(text, maxWidth, font) {
     const lines = [];
     let line = "";
     let lineWidth = 0;
@@ -74,7 +81,14 @@ export function drawHoverTooltip(text, width = 760) {
 
     const boxWidth = Math.max(240, Math.min(width, 900));
     const font = currentFont();
-    const lines = wrapText(text, boxWidth - PADDING * 2, font);
+    const innerWidth = boxWidth - PADDING * 2;
+    const cacheKey = `${font}\u0000${innerWidth}\u0000${text}`;
+    let lines = _wrapCache.get(cacheKey);
+    if (!lines) {
+        lines = wrapText(text, innerWidth, font);
+        if (_wrapCache.size >= WRAP_CACHE_LIMIT) _wrapCache.delete(_wrapCache.keys().next().value);
+        _wrapCache.set(cacheKey, lines);
+    }
     const boxHeight = lines.length * LINE_HEIGHT + PADDING * 2;
 
     const mouseX = typeof MouseX === "number" ? MouseX : 1000;

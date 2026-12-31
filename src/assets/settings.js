@@ -48,7 +48,10 @@ export function getDomainWarningEnabled() {
 }
 
 export function getPluginEnabled() { return getSettings().pluginEnabled !== false; }
-export function getImageLoadingEnabled() { return getPluginEnabled() && getSettings().imagesEnabled !== false; }
+export function getImageLoadingEnabled() {
+    const s = getSettings();
+    return s.pluginEnabled !== false && s.imagesEnabled !== false;
+}
 /** 设置页开关与面板「隐藏」按钮共用；事件通知悬浮球立即响应 */
 export const REFRESH_WIDGET_EVENT = "SCA_refresh_widget_changed";
 export function getRefreshWidgetEnabled() { return getSettings().refreshWidgetEnabled !== false; }
@@ -118,28 +121,72 @@ export function getGifFrameRate() {
     return (typeof s.gifFrameRate === "number" && s.gifFrameRate >= 33) ? s.gifFrameRate : 100;
 }
 
+const _domainCache = new Map();
+const DOMAIN_CACHE_LIMIT = 512;
+
 export function extractDomain(url) {
-    try { return new URL(url).hostname; } catch { return null; }
+    if (typeof url !== "string") return null;
+    const cached = _domainCache.get(url);
+    if (cached !== undefined) return cached;
+    let domain = null;
+    try { domain = new URL(url).hostname; } catch { /* invalid url */ }
+    if (_domainCache.size >= DOMAIN_CACHE_LIMIT) _domainCache.clear();
+    _domainCache.set(url, domain);
+    return domain;
+}
+
+/** 白名单匹配器缓存：按 allowedDomains 引用/长度与手动修订号失效，通配符正则预编译一次 */
+let _whitelistRevision = 0;
+let _whitelistCache = { source: null, length: -1, revision: -1, exact: [], wildcards: [] };
+
+export function invalidateWhitelistCache() {
+    _whitelistRevision++;
+}
+
+function whitelistCacheFor(settings) {
+    const arr = settings.allowedDomains || [];
+    if (_whitelistCache.source === arr && _whitelistCache.length === arr.length
+        && _whitelistCache.revision === _whitelistRevision) {
+        return _whitelistCache;
+    }
+    const exact = [...ALWAYS_ALLOWED_DOMAINS];
+    const wildcards = [];
+    for (const d of arr) {
+        if (typeof d !== "string" || !d) continue;
+        if (d.includes("*")) {
+            wildcards.push(new RegExp("^" + d.replace(/\./g, "\\.").replace(/\*/g, "[^/]+") + "$"));
+        } else if (!exact.includes(d)) {
+            exact.push(d);
+        }
+    }
+    _whitelistCache = {
+        source: arr,
+        length: arr.length,
+        revision: _whitelistRevision,
+        exact,
+        wildcards,
+    };
+    return _whitelistCache;
 }
 
 export function isDomainInWhitelist(url) {
     const domain = extractDomain(url);
     if (!domain) return false;
     const settings = getSettings();
-    const allowed = [...(settings.allowedDomains || []), ...ALWAYS_ALLOWED_DOMAINS];
-    return allowed.some(d => {
-        if (d.includes("*")) {
-            const p = new RegExp("^" + d.replace(/\./g, "\\.").replace(/\*/g, "[^/]+") + "$");
-            return p.test(domain);
-        }
-        return domain === d || domain.endsWith("." + d);
-    });
+    const { exact, wildcards } = whitelistCacheFor(settings);
+    for (const d of exact) {
+        if (domain === d || domain.endsWith("." + d)) return true;
+    }
+    for (const p of wildcards) {
+        if (p.test(domain)) return true;
+    }
+    return false;
 }
 
 export function isUrlAllowed(url) {
-    if (!getImageLoadingEnabled()) return false;
-    if (typeof url !== "string" || !url.startsWith("https://")) return false;
     const s = getSettings();
+    if (s.pluginEnabled === false || s.imagesEnabled === false) return false;
+    if (typeof url !== "string" || !url.startsWith("https://")) return false;
     if (s.urlLoadMode === "unrestricted") return true;
     return isDomainInWhitelist(url);
 }
@@ -152,6 +199,7 @@ export function addDomainToWhitelist(domain) {
     if (!s.allowedDomains) s.allowedDomains = [];
     if (s.allowedDomains.includes(domain)) return false;
     s.allowedDomains.push(domain);
+    invalidateWhitelistCache();
     saveSettings();
     return true;
 }
@@ -1040,6 +1088,7 @@ window.ShuangSettings = {
     removeDomain: (index) => {
         const s = getSettings();
         s.allowedDomains.splice(index, 1);
+        invalidateWhitelistCache();
         saveSettings();
         _renderWhitelistPage();
     },
@@ -1047,6 +1096,7 @@ window.ShuangSettings = {
     clearDomains: () => {
         const s = getSettings();
         s.allowedDomains = [];
+        invalidateWhitelistCache();
         saveSettings();
         _renderWhitelistPage();
     },
@@ -1056,6 +1106,7 @@ window.ShuangSettings = {
         for (const d of DEFAULT_ALLOWED_DOMAINS) {
             if (!s.allowedDomains.includes(d)) s.allowedDomains.push(d);
         }
+        invalidateWhitelistCache();
         saveSettings();
         _renderWhitelistPage();
     },

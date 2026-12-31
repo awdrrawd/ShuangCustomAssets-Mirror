@@ -69,10 +69,12 @@ export function collectExpressionActionKeys(character) {
         if (typeof group.Name !== "string" || !group.Name) continue;
         keys.add(makeExpressionActionKey(normalizeExpressionGroup(group.Name), value));
     }
-    return [...keys].sort((a, b) => {
-        const pa = parseActionKey(a)?.atoms[0];
-        const pb = parseActionKey(b)?.atoms[0];
-        if (!pa || !pb) return a < b ? -1 : a > b ? 1 : 0;
+    // 排序前先取出解析结果，避免比较器里重复 parseActionKey
+    const entries = [...keys].map(key => ({ key, atom: parseActionKey(key)?.atoms[0] }));
+    entries.sort((a, b) => {
+        const pa = a.atom;
+        const pb = b.atom;
+        if (!pa || !pb) return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
         if (pa.type === "expression" && pb.type === "expression") {
             const groupCmp = compareExpressionGroups(pa.group, pb.group);
             if (groupCmp !== 0) return groupCmp;
@@ -80,6 +82,7 @@ export function collectExpressionActionKeys(character) {
         }
         return compareActionAtoms(pa, pb);
     });
+    return entries.map(entry => entry.key);
 }
 
 /** 批量编辑动作时，当前被编辑的动作在本地预览中强制命中（普通当前姿势编辑只走正常匹配） */
@@ -148,7 +151,11 @@ export function resolveTextureParams(texture, drawPose, activeExpressionKeys = [
     const expressionSet = collectActiveExpressionTokens(activeExpressionKeys);
     const blink = options.blink === true;
     const matched = [];
-    for (const [key, entry] of Object.entries(settings).slice(0, MAX_ACTION_SETTINGS)) {
+    let seenSettings = 0;
+    for (const key in settings) {
+        if (!Object.hasOwn(settings, key)) continue;
+        if (seenSettings++ >= MAX_ACTION_SETTINGS) break;
+        const entry = settings[key];
         if (!entry || typeof entry !== "object" || Array.isArray(entry) || entry.enabled !== true) continue;
         const parsed = parseActionKey(key);
         if (!parsed) continue;
@@ -198,6 +205,7 @@ function maskPointsEqual(a, b) {
 }
 
 function maskPartsEqual(a, b) {
+    if (a === b) return true;
     const left = normalizeMaskParts(a);
     const right = normalizeMaskParts(b);
     if (left.length !== right.length) return false;
@@ -206,6 +214,7 @@ function maskPartsEqual(a, b) {
 }
 
 function maskTransformsEqual(a, b) {
+    if (a === b) return true;
     const left = normalizeMaskSourceTransforms(a);
     const right = normalizeMaskSourceTransforms(b);
     for (const source of MASK_SOURCE_KEYS) {
@@ -222,25 +231,29 @@ function maskTransformsEqual(a, b) {
     return true;
 }
 
+const RENDER_PARAM_FIELDS = [
+    "TextureURL", "OffsetX", "OffsetY", "ScaleX", "ScaleY", "Rotation", "Opacity", "Visible",
+    "MirrorH", "MirrorV", "RemoveBackground", "ColorizeMode", "MaskURL", "MaskMode", "MaskShape", "MaskShapeWidth",
+    "MaskShapeHeight", "MaskFollowTexture", "MaskOffsetX", "MaskOffsetY", "MaskScaleX", "MaskScaleY",
+    "MaskScaleLocked", "MaskRotation", "MaskMirrorH", "MaskMirrorV"
+];
+
 /** 比较两份已解析参数是否实际改变画面（用于决定眨眼是否需要独立渲染） */
 export function renderParamsEqual(a, b) {
-    const fields = [
-        "TextureURL", "OffsetX", "OffsetY", "ScaleX", "ScaleY", "Rotation", "Opacity", "Visible",
-        "MirrorH", "MirrorV", "RemoveBackground", "ColorizeMode", "MaskURL", "MaskMode", "MaskShape", "MaskShapeWidth",
-        "MaskShapeHeight", "MaskFollowTexture", "MaskOffsetX", "MaskOffsetY", "MaskScaleX", "MaskScaleY",
-        "MaskScaleLocked", "MaskRotation", "MaskMirrorH", "MaskMirrorV"
-    ];
-    return fields.every(field => a?.[field] === b?.[field])
-        && maskPointsEqual(a?.MaskPoints, b?.MaskPoints)
-        && maskPartsEqual(a?.MaskParts, b?.MaskParts)
-        && maskTransformsEqual(a?.MaskSourceTransforms, b?.MaskSourceTransforms)
-        && (Array.isArray(a?.MaskSources) || Array.isArray(b?.MaskSources)
-            ? (() => {
-                const left = Array.isArray(a?.MaskSources) ? normalizeMaskSources(a.MaskSources) : resolveMaskSources(a);
-                const right = Array.isArray(b?.MaskSources) ? normalizeMaskSources(b.MaskSources) : resolveMaskSources(b);
-                return left.length === right.length && left.every((value, index) => value === right[index]);
-            })()
-            : true);
+    if (a === b) return true;
+    for (let i = 0; i < RENDER_PARAM_FIELDS.length; i++) {
+        const field = RENDER_PARAM_FIELDS[i];
+        if (a?.[field] !== b?.[field]) return false;
+    }
+    if (a?.MaskPoints !== b?.MaskPoints && !maskPointsEqual(a?.MaskPoints, b?.MaskPoints)) return false;
+    if (a?.MaskParts !== b?.MaskParts && !maskPartsEqual(a?.MaskParts, b?.MaskParts)) return false;
+    if (a?.MaskSourceTransforms !== b?.MaskSourceTransforms
+        && !maskTransformsEqual(a?.MaskSourceTransforms, b?.MaskSourceTransforms)) return false;
+    if (!Array.isArray(a?.MaskSources) && !Array.isArray(b?.MaskSources)) return true;
+    if (a?.MaskSources === b?.MaskSources) return true;
+    const left = Array.isArray(a?.MaskSources) ? normalizeMaskSources(a.MaskSources) : resolveMaskSources(a);
+    const right = Array.isArray(b?.MaskSources) ? normalizeMaskSources(b.MaskSources) : resolveMaskSources(b);
+    return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
 /**
@@ -581,8 +594,8 @@ function loadBodyPartsMask(character, partsInput, onReady) {
  * @param {object} [character] - 目标角色（身体部位预设需要读取其绘制清单）
  * @returns {{ plan: object, state: "none"|"untrusted"|"loading"|"failed"|"too_large"|"unavailable"|"ready", url?: string, sourceUrl?: string, image?: CanvasImageSource|null, width?: number, height?: number, animated?: boolean }}
  */
-export function getMaskImage(params, onReady, character) {
-    const plan = resolveMaskPlan(params);
+export function getMaskImage(params, onReady, character, preResolvedPlan = null) {
+    const plan = preResolvedPlan || resolveMaskPlan(params);
     if (!plan.configured) return { plan, state: "none", invalid: plan.invalid, sources: [] };
 
     const results = [];
@@ -709,7 +722,7 @@ export function getTextureStatusFromParams(params, character) {
 
     const maskPlan = resolveMaskPlan(params);
     if (!maskPlan.configured) return textureStatus;
-    const mask = getMaskImage(params, undefined, character);
+    const mask = getMaskImage(params, undefined, character, maskPlan);
     return mergeMaskStatus(textureStatus, mask.state, mask.plan.configured);
 }
 

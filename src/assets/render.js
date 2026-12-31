@@ -399,7 +399,7 @@ function renderTextureVariant(ctx) {
     const maskPlan = resolveMaskPlan(params);
     let maskInfo = null;
     if (maskPlan.configured) {
-        maskInfo = getMaskImage(params, () => queueOneShotRefresh(C), C);
+        maskInfo = getMaskImage(params, () => queueOneShotRefresh(C), C, maskPlan);
         if (maskInfo.state !== "ready") return;
         // 不可信域名显示的警告图不套蒙版
         if (!textureAllowed) maskInfo = null;

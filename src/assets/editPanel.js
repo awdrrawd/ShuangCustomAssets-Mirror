@@ -951,7 +951,13 @@ function createComboDropdown() {
 function positionComboDropdown() {
     const sel = document.getElementById(POSE_COMBO_DROPDOWN_ID);
     if (!sel) return;
-    sel.value = String(state.actionComboIndex);
+    const value = String(state.actionComboIndex);
+    if (sel.value !== value) sel.value = value;
+    const visible = state.actionSwitchMode === "special" && !state.maskEditing;
+    if (!visible) {
+        if (sel.style.display !== "none") sel.style.display = "none";
+        return;
+    }
     const canvas = typeof MainCanvas !== "undefined" ? MainCanvas?.canvas : null;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -961,7 +967,7 @@ function positionComboDropdown() {
     sel.style.top = `${rect.top + POSE_COMBO_DROPDOWN_Y * scaleY}px`;
     sel.style.width = `${POSE_COMBO_DROPDOWN_W * scaleX}px`;
     sel.style.height = `${POSE_COMBO_DROPDOWN_H * scaleY}px`;
-    sel.style.display = state.actionSwitchMode === "special" && !state.maskEditing ? "block" : "none";
+    sel.style.display = "block";
 }
 
 /** 移除下拉框（离开批量编辑页面时调用） */
@@ -1305,6 +1311,18 @@ export function createEditPanelDomInputs() {
     }
 }
 
+// 编辑面板输入框在 createEditPanelDomInputs 创建后只复用，缓存引用避免每帧十几次 getElementById
+const _editInputElCache = new Map();
+const _editStepperFields = [...STEPPER_FIELDS, ...BAR_FIELDS];
+function editInputEl(id) {
+    const cached = _editInputElCache.get(id);
+    if (cached && cached.isConnected === true) return cached;
+    if (typeof document === "undefined") return null;
+    const el = document.getElementById(id);
+    if (el) _editInputElCache.set(id, el);
+    return el;
+}
+
 /**
  * 每帧定位编辑图层面板的 DOM 输入框：正在编辑某个图层且不在姿势选择页面时，
  * 定位到对应字段坐标（ElementPosition 以中心点为基准，故需 +宽高的一半）；
@@ -1323,7 +1341,7 @@ export function positionEditPanelInputs() {
     const maskTarget = maskShowing ? getEditTarget() : null;
     const maskUsesImage = resolveMaskSources(maskTarget).includes(MASK_SOURCE_IMAGE);
 
-    const urlInput = document.getElementById(FIELD_URL);
+    const urlInput = editInputEl(FIELD_URL);
     if (urlInput) {
         if (editShowing) {
             ElementPosition(FIELD_URL, URL_BOX_X + URL_BOX_W / 2, URL_BOX_Y + URL_BOX_H / 2, URL_BOX_W, URL_BOX_H);
@@ -1336,7 +1354,7 @@ export function positionEditPanelInputs() {
         }
     }
 
-    const maskInput = document.getElementById(FIELD_MASK_URL);
+    const maskInput = editInputEl(FIELD_MASK_URL);
     if (maskInput) {
         if (maskInputsShowing && maskUsesImage) {
             ElementPosition(FIELD_MASK_URL, MASK_URL_BOX_X + MASK_URL_BOX_W / 2,
@@ -1350,8 +1368,8 @@ export function positionEditPanelInputs() {
         }
     }
 
-    for (const field of [...STEPPER_FIELDS, ...BAR_FIELDS]) {
-        const input = document.getElementById(field.id);
+    for (const field of _editStepperFields) {
+        const input = editInputEl(field.id);
         if (!input) continue;
         if (editShowing) {
             ElementPosition(field.id, STEPPER_INPUT_X + STEPPER_INPUT_W / 2, field.y + STEPPER_INPUT_H / 2,
@@ -1365,7 +1383,7 @@ export function positionEditPanelInputs() {
         }
     }
     for (const field of MASK_STEPPER_FIELDS) {
-        const input = document.getElementById(field.id);
+        const input = editInputEl(field.id);
         if (!input) continue;
         if (maskInputsShowing) {
             ElementPosition(field.id, STEPPER_INPUT_X + STEPPER_INPUT_W / 2, field.y + STEPPER_INPUT_H / 2,
@@ -1380,8 +1398,8 @@ export function positionEditPanelInputs() {
     }
 
     // 颜色选择器与色值输入框（仅正常编辑模式，位于图层优先级正下方）
-    const colorPickerEl = document.getElementById(FIELD_COLOR_PICKER);
-    const colorHexEl = document.getElementById(FIELD_COLOR_HEX);
+    const colorPickerEl = editInputEl(FIELD_COLOR_PICKER);
+    const colorHexEl = editInputEl(FIELD_COLOR_HEX);
     if (colorPickerEl || colorHexEl) {
         if (colorInputsShowing) {
             const liveItem = getLiveTextureItem();

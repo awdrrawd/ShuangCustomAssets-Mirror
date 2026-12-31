@@ -49,6 +49,11 @@ import { getLiveTextureItem } from "./textureFocus.js";
 export { setupLoginBadge } from "./loginBadge.js";
 export { setupDialogHooks } from "./dialogHooks.js";
 
+// 只有编辑图层 / 调色板总览处于打开状态时才需要每帧同步 DOM 输入框；
+// 切走时补一次隐藏（移出画布），之后列表/隐藏/动作限制页不再做无谓的定位与查询
+let editInputsShown = false;
+let paletteInputsShown = false;
+
 /**
  * 检查道具是否被锁且当前玩家无权解锁
  * noarch archetype 的 ChangeWhenLocked 不会自动生效，需手动检查
@@ -228,12 +233,21 @@ const extended = {
             const item = getLiveTextureItem(DialogFocusItem);
             if (!item) return;
 
-            // 每帧同步编辑面板 DOM 输入框的创建/位置（含隐藏）：无论当前显示的是哪个子视图，
-            // 都要跑这一步，否则切到列表/隐藏设置/动作选择等页面时输入框会残留在原位置
-            createEditPanelDomInputs();
-            positionEditPanelInputs();
-            createPaletteDomInputs();
-            positionPaletteDomInputs(item, isItemLockedForPlayer(item));
+            // 仅当编辑图层/调色板视图打开或刚从该视图退出时同步 DOM 输入框；
+            // 退出时补跑一次 position 把输入框移到画布外，之后不再每帧查询/写样式
+            const locked = isItemLockedForPlayer(item);
+            const editingLayer = state.currentEditTexture >= 0;
+            if (editingLayer || editInputsShown) {
+                createEditPanelDomInputs();
+                positionEditPanelInputs();
+                editInputsShown = editingLayer;
+            }
+            const paletteView = state.currentView === "palette" && state.currentEditTexture < 0;
+            if (paletteView || paletteInputsShown) {
+                createPaletteDomInputs();
+                positionPaletteDomInputs(item, locked);
+                paletteInputsShown = paletteView;
+            }
 
             if (state.currentView === "addDomainConfirm") {
                 drawAddDomainConfirm();
@@ -356,6 +370,8 @@ const extended = {
             unregisterPoseHook();
             removeEditPanelInputs();
             removePaletteDomInputs();
+            editInputsShown = false;
+            paletteInputsShown = false;
         },
 
         // 绘制每个图层

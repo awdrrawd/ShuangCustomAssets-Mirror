@@ -79,13 +79,27 @@ export function compareActionAtoms(a, b) {
     return compareAtoms(a, b);
 }
 
+const _parsedActionKeyCache = new Map();
+const PARSED_ACTION_KEY_CACHE_LIMIT = 1024;
+
 /**
  * 解析动作键；不是本版本认识的动作键（格式非法或包含未知动作类型）时返回 null。
+ * 结果按 key 缓存（调用方只读使用），避免渲染/状态检查里每帧重复 split/sort。
  * @param {string} key
  * @returns {{key:string, atoms:object[], pose:string|null, expressions:Array<{group:string,value:string,token:string}>, blink:boolean}|null}
  */
 export function parseActionKey(key) {
     if (typeof key !== "string" || key.length === 0 || key.length > MAX_ACTION_KEY_LENGTH) return null;
+    if (_parsedActionKeyCache.has(key)) return _parsedActionKeyCache.get(key);
+    const parsed = parseActionKeyUncached(key);
+    if (_parsedActionKeyCache.size >= PARSED_ACTION_KEY_CACHE_LIMIT) {
+        _parsedActionKeyCache.delete(_parsedActionKeyCache.keys().next().value);
+    }
+    _parsedActionKeyCache.set(key, parsed);
+    return parsed;
+}
+
+function parseActionKeyUncached(key) {
     const tokens = key.split(ACTION_ATOM_SEPARATOR);
     if (tokens.length === 0 || tokens.length > MAX_ACTION_ATOMS) return null;
 

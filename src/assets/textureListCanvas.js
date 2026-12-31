@@ -138,13 +138,26 @@ export function drawTextureSlots(item, locked = false) {
     }
 }
 
+const _slotLabelCache = new Map();
+const SLOT_LABEL_CACHE_LIMIT = 128;
+
 /** Keep the normal font size instead of shrinking long image-host filenames. */
 export function shortSlotLabel(label) {
     const maxWidth = ROW.width - 24;
-    if (MainCanvas.measureText(label).width <= maxWidth) return label;
-    let prefix = label;
-    while (prefix && MainCanvas.measureText(prefix + "...").width > maxWidth) prefix = prefix.slice(0, -1);
-    return prefix + "...";
+    const key = `${maxWidth}\u0000${MainCanvas.font || ""}\u0000${label}`;
+    const cached = _slotLabelCache.get(key);
+    if (cached !== undefined) return cached;
+    let result;
+    if (MainCanvas.measureText(label).width <= maxWidth) {
+        result = label;
+    } else {
+        let prefix = label;
+        while (prefix && MainCanvas.measureText(prefix + "...").width > maxWidth) prefix = prefix.slice(0, -1);
+        result = prefix + "...";
+    }
+    if (_slotLabelCache.size >= SLOT_LABEL_CACHE_LIMIT) _slotLabelCache.delete(_slotLabelCache.keys().next().value);
+    _slotLabelCache.set(key, result);
+    return result;
 }
 
 export function clickTextureSlots(item, onAction) {
