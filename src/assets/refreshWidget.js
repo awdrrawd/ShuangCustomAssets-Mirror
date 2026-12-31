@@ -23,7 +23,8 @@ import {
     getMaskImage,
     getTextureStatusFromParams,
     isTextureBlocked,
-    getBlockedPlayers
+    getBlockedPlayers,
+    hasBlinkActionSettings
 } from "./textureReadiness.js";
 import {
     isUrlAllowed,
@@ -55,6 +56,8 @@ const COLLAPSE_DELAY_MS = 1400;
 /** 点「隐藏」后先留在面板里展示提示，再真正收起 */
 const HIDE_HINT_MS = 2600;
 const TICK_MS = 1200;
+/** 面板关闭时只为角标做全房间扫描，降低到每 4.8 秒一次；面板打开时仍每 tick 刷新 */
+const CLOSED_SCAN_INTERVAL_MS = 4800;
 
 const REFRESH_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 4.5V11h-6.5"/></svg>`;
 
@@ -184,6 +187,8 @@ let hideTimer = null;
 let hiding = false;
 let ticker = null;
 let installed = false;
+let lastBadgeScanAt = 0;
+let renderedListSignature = "";
 
 // === 基础工具 ===
 
@@ -594,21 +599,39 @@ function onDocumentKeyDown(event) {
     if (event.key === "Escape") closePanel();
 }
 
+function panelEntriesSignature() {
+    const keys = entries.map(entry => {
+        const maskFailures = (entry.usages || []).filter(usage => usage.state === "failed"
+            && ["failed", "too_large", "untrusted", "unavailable"].includes(usage.maskState)).length;
+        return [
+            entry.key,
+            entry.state,
+            entry.count,
+            maskFailures,
+            getTrustableDomains(entry).join(","),
+        ].join("|");
+    });
+    return `${pendingTrustKey || ""}\n${keys.join("\n")}`;
+}
+
 function refreshPanelContents() {
     if (scopeSelect) scopeSelect.value = getPlayerLoadMode();
     entries = collectRoomTextures();
+    lastBadgeScanAt = Date.now();
     if (pendingTrustKey && !entries.some(entry => entry.key === pendingTrustKey && getTrustableDomains(entry).length)) {
         pendingTrustKey = null;
     }
     const counts = summarizeEntries(entries);
     if (summaryEl) summaryEl.textContent = t("refreshWidget.summary", [counts.total, counts.loading, counts.failed]);
     if (retryAllBtn) retryAllBtn.disabled = counts.loading + counts.failed === 0;
-    renderList();
+    const signature = panelEntriesSignature();
+    if (signature !== renderedListSignature) renderList();
     updateBadge(entries);
 }
 
 function renderList() {
     if (!listEl) return;
+    renderedListSignature = panelEntriesSignature();
     const scrollTop = listEl.scrollTop;
     const fragment = document.createDocumentFragment();
     if (!entries.length) {
@@ -721,7 +744,9 @@ function collectTextureUsages() {
                 const texture = textures[layerIndex];
                 if (!texture) continue;
                 const normalParams = resolveCharacterParams(texture, character, { blink: false });
-                const blinkParams = resolveCharacterParams(texture, character, { blink: true });
+                const blinkParams = hasBlinkActionSettings(texture)
+                    ? resolveCharacterParams(texture, character, { blink: true })
+                    : normalParams;
                 const variants = [{ params: normalParams, suffix: "" }];
                 if (!renderParamsEqual(normalParams, blinkParams)) variants.push({ params: blinkParams, suffix: "Blink" });
                 for (const { params, suffix } of variants) {
@@ -730,7 +755,7 @@ function collectTextureUsages() {
                     const maskPlan = resolveMaskPlan(params);
                     const probeMask = maskPlan.configured
                         && !["blocked", "hidden", "disabled", "untrusted", "skipped"].includes(state);
-                    const mask = probeMask ? getMaskImage(params, undefined, character) : null;
+                    const mask = probeMask ? getMaskImage(params, undefined, character, maskPlan) : null;
                     result.push({
                         characterKey: String(memberNumber),
                         character,
@@ -828,10 +853,16 @@ function updateBadge(list) {
     badge.classList.toggle("sca-rw-badge-failed", counts.failed > 0);
 }
 
-function updateView() {
+function updateView(force = false) {
     if (!root || root.hidden || hiding) return;
-    if (panelOpen) refreshPanelContents();
-    else updateBadge(collectRoomTextures());
+    if (panelOpen) {
+        refreshPanelContents();
+        return;
+    }
+    const now = Date.now();
+    if (!force && now - lastBadgeScanAt < CLOSED_SCAN_INTERVAL_MS) return;
+    lastBadgeScanAt = now;
+    updateBadge(collectRoomTextures());
 }
 
 // === 生命周期 ===
@@ -849,7 +880,7 @@ export function syncRefreshWidgetVisibility() {
     clearHideHint();
     root.hidden = false;
     applyLayout();
-    updateView();
+    updateView(true);
 }
 
 function ensureTicker() {
@@ -883,7 +914,7 @@ export function setupRefreshWidget(hooks) {
     });
     window.addEventListener(PLAYER_LOAD_SCOPE_EVENT, () => {
         if (scopeSelect) scopeSelect.value = getPlayerLoadMode();
-        try { updateView(); } catch (error) { Logger.error("[ShuangAssets] 刷新按钮加载范围更新失败", error); }
+        try { updateView(true); } catch (error) { Logger.error("[ShuangAssets] 刷新按钮加载范围更新失败", error); }
     });
     ensureTicker();
     setTimeout(() => {

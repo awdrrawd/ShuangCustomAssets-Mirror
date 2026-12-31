@@ -44,6 +44,10 @@ let inRoomCharacterViewDraw = false;
 const bodyGeometries = new Map();
 /** 本帧房间格子（BC 原生点击范围，含缩放），ChatRoomCharacterViewLoopCharacters 回调里记录 */
 let roomSlots = [];
+/** 本帧格子按角色 id 索引，避免每次 DrawImageEx 线性 find */
+let slotById = new Map();
+/** 本帧角色画布 -> 角色，避免每个 MainCanvas DrawImageEx 线性扫 roomCharacters */
+let canvasCharMap = new Map();
 /** 本帧所有房间人物实际画出的身体（绘制顺序），点选与光圈描边共用：{id, source, geometry, mirror, invert, displaced} */
 let roomBodies = [];
 /** 本帧模型：{groups: Map<gid,{leaderId}>, byMember: Map<id,{gid,member,leaderId}>} */
@@ -103,11 +107,13 @@ function buildFrameModel() {
     // 进房/掉线重连后外观分批到达：道具里的快照可能还没落地，宽限期内按房间最新快照补位，
     // 否则该成员会留在原生槽位，整组看起来「分开了」
     const grace = isTietieRoomGraceActive();
-    const characters = roomCharacters.map(C => ({
+    // 每个角色只查一次 Appearance / 快照，供成员收集与组扫描共用
+    const entries = roomCharacters.map(C => ({ C, snap: snapshotOfCharacter(C) }));
+    const characters = entries.map(({ C, snap }) => ({
         id: Number(C.MemberNumber),
-        gid: snapshotOfCharacter(C)?.gid ?? null,
+        gid: snap?.gid ?? null,
     }));
-    for (const { snap } of scanRoomGroups()) {
+    for (const { snap } of scanRoomGroups(entries)) {
         const nodes = collectMembers({ snap, characters, grace });
         if (nodes.length < 2) continue;
         const present = new Set(nodes.map(m => m.id));
@@ -145,6 +151,15 @@ function reorder(list, model) {
 /** 正在被 DrawCharacter 绘制的角色（用来认出蒙黑时借用的共用 TempCanvas 属于谁） */
 let drawingCharacter = null;
 
+/** 每帧重建一次画布/角色映射；Canvas 可能在首次绘制时才由 CharacterLoadCanvas 创建 */
+function rebuildRoomLookups() {
+    canvasCharMap.clear();
+    for (const C of roomCharacters) {
+        if (C.Canvas) canvasCharMap.set(C.Canvas, C);
+        if (C.CanvasBlink) canvasCharMap.set(C.CanvasBlink, C);
+    }
+}
+
 /** 这张画布是哪个房间角色的身体；TempCanvas 靠当前 DrawCharacter 的角色认 */
 function roomCharacterOfBody(source) {
     const temp = typeof TempCanvas !== "undefined" ? TempCanvas?.canvas : null;
@@ -152,11 +167,17 @@ function roomCharacterOfBody(source) {
         || drawingCharacter.Canvas === source || drawingCharacter.CanvasBlink === source)) {
         return drawingCharacter;
     }
-    return roomCharacters.find(C => C.Canvas === source || C.CanvasBlink === source) ?? null;
+    const cached = canvasCharMap.get(source);
+    if (cached) return cached;
+    const found = roomCharacters.find(C => C.Canvas === source || C.CanvasBlink === source) ?? null;
+    if (found) canvasCharMap.set(source, found);
+    return found;
 }
 
 /** 判断 source 是否是预览成员的画布：不管哪个 mod 调用 DrawCharacter，身体都用这张画布 */
 function isPreviewCharacterCanvas(source) {
+    const mapped = canvasCharMap.get(source);
+    if (mapped && previewIds.has(Number(mapped.MemberNumber))) return true;
     const list = typeof ChatRoomCharacter === "undefined" ? [] : ChatRoomCharacter;
     for (const C of list) {
         if (!previewIds.has(Number(C.MemberNumber))) continue;
@@ -169,12 +190,19 @@ function isPreviewCharacterCanvas(source) {
 }
 
 function nodeOfCanvas(source) {
-    const list = previewCharacters ?? roomCharacters;
-    for (const C of list) {
-        if (C.Canvas !== source && C.CanvasBlink !== source) continue;
-        return bodyTransformNode(Number(C.MemberNumber), { previewNodes, frameModel, inRoomDraw: inRoomCharacterViewDraw });
+    if (previewNodes) {
+        for (const C of previewCharacters ?? roomCharacters) {
+            if (C.Canvas !== source && C.CanvasBlink !== source) continue;
+            return bodyTransformNode(Number(C.MemberNumber), { previewNodes, frameModel, inRoomDraw: inRoomCharacterViewDraw });
+        }
+        return null;
     }
-    return null;
+    let C = canvasCharMap.get(source);
+    if (!C) {
+        C = roomCharacters.find(c => c.Canvas === source || c.CanvasBlink === source);
+        if (C) canvasCharMap.set(source, C);
+    }
+    return C ? bodyTransformNode(Number(C.MemberNumber), { previewNodes, frameModel, inRoomDraw: inRoomCharacterViewDraw }) : null;
 }
 
 /**
@@ -306,6 +334,19 @@ const bodyClickEnabled = () => getSettings().tietieBodyClickEnabled !== false;
 /** 高亮显示全局应用：不限于本插件的贴贴组，其他模组摆离原位的身体也纳入 */
 const globalHighlightEnabled = () => getSettings().tietieGlobalHighlightEnabled === true;
 
+let haloStyleCacheKey = null;
+let haloStyleCacheValue = null;
+/** 光圈样式只随四个设置字段变化，悬停时每帧复用规范化结果 */
+function haloStyleCached() {
+    const s = getSettings();
+    const key = `${s.tietieHaloColor}\u0000${s.tietieHaloWidth}\u0000${s.tietieHaloBlur}\u0000${s.tietieHaloAlpha}`;
+    if (key !== haloStyleCacheKey) {
+        haloStyleCacheKey = key;
+        haloStyleCacheValue = getHaloStyle();
+    }
+    return haloStyleCacheValue;
+}
+
 /** 滑鼠目前在房间角色视图内、且没有开着对话框（对话框期间不做任何房间点选） */
 function roomPointerActive() {
     if (typeof CurrentScreen === "undefined" || CurrentScreen !== "ChatRoom") return false;
@@ -324,7 +365,7 @@ function bodyAlphaAt(body, x, y) {
 }
 
 function resolveRoomTarget(x, y) {
-    return resolveVisualTarget(x, y, roomSlots, roomBodies, bodyAlphaAt);
+    return resolveVisualTarget(x, y, roomSlots, roomBodies, bodyAlphaAt, slotById);
 }
 
 /**
@@ -398,7 +439,7 @@ function drawRoomHalo() {
     if (!haloEnabled()) return;
     const hit = hoveredRoomTarget();
     if (!hit || typeof document === "undefined" || !hit.body.displaced) return;
-    const style = getHaloStyle();
+    const style = haloStyleCached();
     haloCanvas ??= document.createElement("canvas");
     let entry = haloCache;
     if (!haloMatches(entry, hit.body, style) || Date.now() - entry.at > HALO_CACHE_TTL_MS) {
@@ -525,7 +566,9 @@ export function setupTietieRender(hooks) {
             nameQueue = [];
             nameQueueActive = true;
             roomSlots = [];
+            slotById = new Map();
             roomBodies = [];
+            rebuildRoomLookups();
             let ret;
             const prevInRoomDraw = inRoomCharacterViewDraw;
             inRoomCharacterViewDraw = true;
@@ -539,7 +582,7 @@ export function setupTietieRender(hooks) {
                 nameQueue = prevQueue;
                 // 悬停目标的名字保持原色，只把外部描边换成光圈颜色；最后绘制避免被其他名字盖住
                 const hover = haloEnabled() ? hoveredRoomTarget() : null;
-                const highlightStyle = hover?.body?.displaced ? getHaloStyle() : null;
+                const highlightStyle = hover?.body?.displaced ? haloStyleCached() : null;
                 for (const item of pending) {
                     if (highlightStyle && item.id === hover.id) continue;
                     DrawText(item.text, item.x, item.y, item.color, "Black");
@@ -562,7 +605,11 @@ export function setupTietieRender(hooks) {
             if (!inRoomCharacterViewDraw || typeof cb !== "function") return next(args);
             args[0] = (idx, charX, charY, space, zoom) => {
                 const id = Number(ChatRoomCharacterDrawlist?.[idx]?.MemberNumber);
-                if (Number.isFinite(id)) roomSlots.push({ id, x: charX, y: charY, w: space, h: 1000 * zoom, zoom });
+                if (Number.isFinite(id)) {
+                    const slot = { id, x: charX, y: charY, w: space, h: 1000 * zoom, zoom };
+                    roomSlots.push(slot);
+                    slotById.set(id, slot);
+                }
                 const prevSlot = currentLoopSlot;
                 currentLoopSlot = { idx, charX, charY, space, zoom };
                 try {
@@ -584,7 +631,7 @@ export function setupTietieRender(hooks) {
                 const hit = (scaGroups || globalHighlightEnabled()) && roomPointerActive()
                     ? resolveRoomTarget(MouseX, MouseY) : null;
                 // 本插件组员始终可点；其他模组的身体只有开关开启时才接管（普通身体保留原有的视觉优先行为）
-                if (hit && shouldRedirectClick(hit, nativeSlotAt(MouseX, MouseY, roomSlots))
+                if (hit && shouldRedirectClick(hit, nativeSlotAt(MouseX, MouseY, roomSlots, slotById))
                     && (hit.body.displaced || (!hit.body.offSlot && scaGroups))) {
                     if (typeof OnlineGameClick === "function" && OnlineGameClick()) return;
                     const C = ChatRoomCharacterDrawlist?.find(c => Number(c.MemberNumber) === hit.id);
@@ -644,16 +691,23 @@ export function setupTietieRender(hooks) {
         if (destCanvas !== MainCanvas) return next(args);
         // frameModel 是房间上一帧留下的：只有真的在画房间角色视图（或外观预览）才套用身体变换，
         // 否则对话框、资料页等画面里的角色会跟着被旋转/镜像。
-        if (!previewNodes && !(frameModel && inRoomCharacterViewDraw)) return next(args);
-        const node = nodeOfCanvas(source);
+        const inPreview = !!previewNodes;
+        const inRoom = !inPreview && inRoomCharacterViewDraw && !!frameModel;
+        if (!inPreview && !inRoom) return next(args);
+        const hasGroups = !!frameModel?.groups?.size;
+        // 没有贴贴组也没有全局高亮：房间视图里这个钩子什么都不做，避免每张 MainCanvas 图都扫角色/读设置
+        if (inRoom && !hasGroups && !globalHighlightEnabled()) return next(args);
+        const node = (inPreview || hasGroups) ? nodeOfCanvas(source) : null;
         // 房间绘制期间记录每个人实际画出的身体（含没被贴贴的人），点选才能按真实遮挡关系判断
-        const roomChar = inRoomCharacterViewDraw && !previewNodes && (frameModel?.groups.size || globalHighlightEnabled())
-            ? roomCharacterOfBody(source) : null;
+        const roomChar = inRoom ? roomCharacterOfBody(source) : null;
         if (!node && !roomChar) return next(args);
-        const opts = { ...(args[4] ?? {}) };
-        if (node?.member.mirror) opts.Mirror = true;
-        if (node?.member.invert) opts.Invert = true;
-        if (node) args[4] = opts;
+        let opts = args[4];
+        if (node && (node.member.mirror || node.member.invert)) {
+            opts = { ...(opts ?? {}) };
+            if (node.member.mirror) opts.Mirror = true;
+            if (node.member.invert) opts.Invert = true;
+            args[4] = opts;
+        }
 
         const rotation = Number(node?.member.rotation) || 0;
 
@@ -661,11 +715,11 @@ export function setupTietieRender(hooks) {
         // "对齐点"（脚底/胸口，只用于多人贴贴堆叠位置，见 layout.mjs 的 frameOf）。
         // 框的中心天然不受 mirror/invert 影响（镶边翻转不会移动中点），所以这里
         // 不需要像旧版那样按 Mirror/Invert 做额外换算。
-        const sourcePos = opts.SourcePos;
+        const sourcePos = opts?.SourcePos;
         const sw = sourcePos?.[2] ?? (Number(source.width) || 500);
         const sh = sourcePos?.[3] ?? (Number(source.height) || 1000);
-        const dw = Number.isFinite(opts.Width) ? opts.Width : sw;
-        const dh = Number.isFinite(opts.Height) ? opts.Height : sh;
+        const dw = Number.isFinite(opts?.Width) ? opts.Width : sw;
+        const dh = Number.isFinite(opts?.Height) ? opts.Height : sh;
         const pivot = { x: args[2] + dw / 2, y: args[3] + dh / 2 };
         const geometry = {
             x: args[2], y: args[3], w: dw, h: dh,
@@ -676,7 +730,7 @@ export function setupTietieRender(hooks) {
             const bodyId = Number(roomChar.MemberNumber);
             const scaMember = !!node;
             // 其他模组（如 Echo 的贴贴）把身体摆离原生槽位时，只有开关打开才纳入高亮/点选
-            const offSlot = scaMember ? false : bodyAwayFromSlot(geometry, roomSlots.find(s => s.id === bodyId));
+            const offSlot = scaMember ? false : bodyAwayFromSlot(geometry, slotById.get(bodyId) ?? roomSlots.find(s => s.id === bodyId));
             roomBodies.push({
                 id: bodyId,
                 // 蒙黑/染色时 BC 会借共用的 TempCanvas 画，内容随即被下一位覆盖；形状相同，改读角色自己的画布
@@ -686,8 +740,8 @@ export function setupTietieRender(hooks) {
                     x: sourcePos?.[0] ?? 0, y: sourcePos?.[1] ?? 0, w: sw, h: sh,
                 },
                 geometry,
-                mirror: !!opts.Mirror,
-                invert: !!opts.Invert,
+                mirror: !!opts?.Mirror,
+                invert: !!opts?.Invert,
                 displaced: scaMember || (offSlot && globalHighlightEnabled()),
                 offSlot,
             });

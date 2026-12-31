@@ -13,32 +13,64 @@ export {
     leaderOf, escortOf, setEscort, updateMember, moveMember
 } from "./snapshot.mjs";
 
+/**
+ * 解析结果缓存：同一份快照字符串（内容不可变，写回会生成新字符串）只 JSON.parse 一次。
+ * 房间渲染、对话框、拖拽交互每帧都会重复读同一条 Property 字符串。
+ * 解析结果对外只读使用（所有修改函数都返回新对象）。
+ */
+const _parsedSnapshotCache = new Map();
+const PARSED_SNAPSHOT_CACHE_LIMIT = 128;
+
+function parseCached(raw) {
+    if (typeof raw !== "string" || raw.length === 0) return null;
+    const cached = _parsedSnapshotCache.get(raw);
+    if (cached !== undefined) {
+        if (cached !== null) {
+            _parsedSnapshotCache.delete(raw);
+            _parsedSnapshotCache.set(raw, cached);
+        }
+        return cached;
+    }
+    const snap = parseSnapshot(raw);
+    if (snap) {
+        if (_parsedSnapshotCache.size >= PARSED_SNAPSHOT_CACHE_LIMIT) {
+            _parsedSnapshotCache.delete(_parsedSnapshotCache.keys().next().value);
+        }
+        _parsedSnapshotCache.set(raw, snap);
+    }
+    return snap;
+}
+
 /** 从角色外观里读快照；要求该角色自己也在 members[] 里（残留数据视为无组） */
 export function snapshotOfCharacter(C) {
     const item = C?.Appearance?.find(i => i?.Asset?.Name === TIETIE_ASSET_NAME);
-    const snap = parseSnapshot(item?.Property?.[TIETIE_PROPERTY_KEY]);
+    const snap = parseCached(item?.Property?.[TIETIE_PROPERTY_KEY]);
     if (!snap) return null;
     return findMember(snap, Number(C.MemberNumber)) ? snap : null;
 }
 
-/** 扫全房间的组（按 gid 去重取最新），返回 [{snap, ownerId}] */
-export function scanRoomGroups() {
+/**
+ * 扫全房间的组（按 gid 去重取最新），返回 [{snap, ownerId}]。
+ * 可传入预扫描好的 [{C, snap}]，避免调用方刚查过一遍又重扫 Appearance。
+ */
+export function scanRoomGroups(entries = null) {
     const byGid = new Map();
-    const list = typeof ChatRoomCharacter === "undefined" ? [] : ChatRoomCharacter;
-    for (const C of list) {
-        const snap = snapshotOfCharacter(C);
+    const list = entries ?? (typeof ChatRoomCharacter === "undefined" ? [] : ChatRoomCharacter);
+    for (const entry of list) {
+        const C = entries ? entry?.C : entry;
+        const snap = entries ? entry?.snap : snapshotOfCharacter(entry);
         if (!snap) continue;
         const prev = byGid.get(snap.gid);
         const better = !prev || snap.v > prev.snap.v
             || (snap.v === prev.snap.v && snap.by > prev.snap.by);
-        if (better) byGid.set(snap.gid, { snap, ownerId: Number(C.MemberNumber) });
+        if (better) byGid.set(snap.gid, { snap, ownerId: Number(C?.MemberNumber) });
     }
     return [...byGid.values()];
 }
 
 /** 读自己道具里的快照（不校验自己是否在成员里） */
 export function readOwnSnapshot(item) {
-    return parseSnapshot(item?.Property?.[TIETIE_PROPERTY_KEY]);
+    return parseCached(item?.Property?.[TIETIE_PROPERTY_KEY]);
 }
 
 /** 广播自己那份快照（Hidden，即时通道；target 为定向发送对象，source 可指定道具） */

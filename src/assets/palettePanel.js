@@ -308,6 +308,9 @@ function rowHexId(row) {
     return `${FIELD_PALETTE_ROW_HEX_PREFIX}${row}`;
 }
 
+// 调色板 DOM 输入框只创建一次，缓存引用避免每帧几十次 getElementById
+const _paletteDom = { allPicker: null, allHex: null, pickers: [], hexes: [] };
+
 function canEditPalette(item) {
     if (!item?.Property?.LockedBy) return true;
     const C = typeof CharacterGetCurrent === "function" ? CharacterGetCurrent() : null;
@@ -320,15 +323,20 @@ function getRowEntry(item, row) {
     return items[row] || null;
 }
 
+function cachedEl(cached, id) {
+    if (cached && cached.isConnected === true) return cached;
+    return document.getElementById(id);
+}
+
 function syncBatchInputs(item, entries) {
     if (typeof document === "undefined") return;
     const uniformHex = getUniformPaletteColor(item, entries);
-    const allPicker = document.getElementById(FIELD_PALETTE_ALL_PICKER);
+    const allPicker = cachedEl(_paletteDom.allPicker, FIELD_PALETTE_ALL_PICKER);
     if (allPicker && document.activeElement !== allPicker) {
         const next = (uniformHex || "#FFFFFF").toLowerCase();
         if (allPicker.value !== next) allPicker.value = next;
     }
-    const allHex = document.getElementById(FIELD_PALETTE_ALL_HEX);
+    const allHex = cachedEl(_paletteDom.allHex, FIELD_PALETTE_ALL_HEX);
     if (allHex && document.activeElement !== allHex) {
         const next = uniformHex || "";
         if (allHex.value !== next) allHex.value = next;
@@ -340,12 +348,12 @@ function syncRowInputs(item, pageItems) {
     for (let row = 0; row < PALETTE_PAGE_SIZE; row++) {
         const entry = pageItems[row];
         const hex = entry ? resolveLayerHexColor(null, item, entry.index) : null;
-        const pickerEl = document.getElementById(rowPickerId(row));
+        const pickerEl = cachedEl(_paletteDom.pickers[row], rowPickerId(row));
         if (pickerEl && document.activeElement !== pickerEl) {
             const next = (hex || "#FFFFFF").toLowerCase();
             if (pickerEl.value !== next) pickerEl.value = next;
         }
-        const hexEl = document.getElementById(rowHexId(row));
+        const hexEl = cachedEl(_paletteDom.hexes[row], rowHexId(row));
         if (hexEl && document.activeElement !== hexEl) {
             const next = hex || "";
             if (hexEl.value !== next) hexEl.value = next;
@@ -360,6 +368,7 @@ export function createPaletteDomInputs() {
     state._paletteInputsReady = true;
 
     const allPicker = ElementCreateInput(FIELD_PALETTE_ALL_PICKER, "color", "#ffffff");
+    _paletteDom.allPicker = allPicker;
     allPicker.style.padding = "2px";
     allPicker.style.cursor = "pointer";
     const handleAllPicker = interactive => {
@@ -376,6 +385,7 @@ export function createPaletteDomInputs() {
     allPicker.addEventListener("change", () => handleAllPicker(false));
 
     const allHex = ElementCreateInput(FIELD_PALETTE_ALL_HEX, "text", "", 7);
+    _paletteDom.allHex = allHex;
     allHex.placeholder = "Default";
     allHex.addEventListener("input", () => {
         const item = getLiveTextureItem();
@@ -417,9 +427,11 @@ export function createPaletteDomInputs() {
 
     for (let row = 0; row < PALETTE_PAGE_SIZE; row++) {
         const pickerEl = ElementCreateInput(rowPickerId(row), "color", "#ffffff");
+        _paletteDom.pickers[row] = pickerEl;
         pickerEl.style.padding = "2px";
         pickerEl.style.cursor = "pointer";
         const hexEl = ElementCreateInput(rowHexId(row), "text", "", 7);
+        _paletteDom.hexes[row] = hexEl;
         hexEl.placeholder = "Default";
 
         const handleRowPicker = interactive => {
@@ -488,8 +500,8 @@ export function positionPaletteDomInputs(item, locked = false) {
     const { items } = getPageSlice(entries);
     const L = PALETTE_LAYOUT;
 
-    const allPicker = document.getElementById(FIELD_PALETTE_ALL_PICKER);
-    const allHex = document.getElementById(FIELD_PALETTE_ALL_HEX);
+    const allPicker = cachedEl(_paletteDom.allPicker, FIELD_PALETTE_ALL_PICKER);
+    const allHex = cachedEl(_paletteDom.allHex, FIELD_PALETTE_ALL_HEX);
     if (showing && entries.length > 0) {
         if (allPicker) {
             ElementPosition(FIELD_PALETTE_ALL_PICKER, L.allPicker.x + L.allPicker.w / 2, L.allPicker.y + L.allPicker.h / 2, L.allPicker.w, L.allPicker.h);
@@ -508,8 +520,8 @@ export function positionPaletteDomInputs(item, locked = false) {
     for (let row = 0; row < PALETTE_PAGE_SIZE; row++) {
         const pickerId = rowPickerId(row);
         const hexId = rowHexId(row);
-        const pickerEl = document.getElementById(pickerId);
-        const hexEl = document.getElementById(hexId);
+        const pickerEl = cachedEl(_paletteDom.pickers[row], pickerId);
+        const hexEl = cachedEl(_paletteDom.hexes[row], hexId);
         const entry = showing ? items[row] : null;
         if (entry) {
             const rowY = L.rowStartY + row * L.rowStep;
@@ -542,6 +554,10 @@ export function removePaletteDomInputs() {
         const el = document.getElementById(id);
         if (el) el.remove();
     }
+    _paletteDom.allPicker = null;
+    _paletteDom.allHex = null;
+    _paletteDom.pickers = [];
+    _paletteDom.hexes = [];
 }
 
 function scheduleRightTooltip(text, width = 460) {

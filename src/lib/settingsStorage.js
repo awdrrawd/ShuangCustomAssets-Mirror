@@ -62,13 +62,19 @@ const DEFAULTS = {
     textureDownloadConcurrency: 4,
 };
 
+const _hydratedSettings = new WeakSet();
+
 export function getSettings() {
     if (!Player.ExtensionSettings) Player.ExtensionSettings = {};
-    const s = Player.ExtensionSettings[SETTINGS_KEY];
+    let s = Player.ExtensionSettings[SETTINGS_KEY];
     if (!s) {
-        Player.ExtensionSettings[SETTINGS_KEY] = { ...DEFAULTS, allowedDomains: [...DEFAULT_ALLOWED_DOMAINS] };
-        return Player.ExtensionSettings[SETTINGS_KEY];
+        s = { ...DEFAULTS, allowedDomains: [...DEFAULT_ALLOWED_DOMAINS] };
+        Player.ExtensionSettings[SETTINGS_KEY] = s;
+        _hydratedSettings.add(s);
+        return s;
     }
+    // 已经完成过默认值补齐/迁移的直接返回；settingsVersion 被删除（读档/测试重置）时重新走一遍
+    if ((s.settingsVersion ?? 0) >= 2 && _hydratedSettings.has(s)) return s;
     // v2：下载超时默认值 15 秒 → 60 秒；只迁移仍停留在旧默认值的账号一次
     if ((s.settingsVersion ?? 1) < 2) {
         if (s.imageLimitTimeoutMs === 15000) s.imageLimitTimeoutMs = 60000;
@@ -78,6 +84,7 @@ export function getSettings() {
     for (const [k, v] of Object.entries(DEFAULTS)) {
         if (s[k] === undefined) s[k] = k === "allowedDomains" ? [...DEFAULT_ALLOWED_DOMAINS] : v;
     }
+    _hydratedSettings.add(s);
     return s;
 }
 

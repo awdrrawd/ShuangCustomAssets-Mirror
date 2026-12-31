@@ -48,7 +48,10 @@ export function getDomainWarningEnabled() {
 }
 
 export function getPluginEnabled() { return getSettings().pluginEnabled !== false; }
-export function getImageLoadingEnabled() { return getPluginEnabled() && getSettings().imagesEnabled !== false; }
+export function getImageLoadingEnabled() {
+    const s = getSettings();
+    return s.pluginEnabled !== false && s.imagesEnabled !== false;
+}
 /** 设置页开关与面板「隐藏」按钮共用；事件通知悬浮球立即响应 */
 export const REFRESH_WIDGET_EVENT = "SCA_refresh_widget_changed";
 export function getRefreshWidgetEnabled() { return getSettings().refreshWidgetEnabled !== false; }
@@ -118,28 +121,72 @@ export function getGifFrameRate() {
     return (typeof s.gifFrameRate === "number" && s.gifFrameRate >= 33) ? s.gifFrameRate : 100;
 }
 
+const _domainCache = new Map();
+const DOMAIN_CACHE_LIMIT = 512;
+
 export function extractDomain(url) {
-    try { return new URL(url).hostname; } catch { return null; }
+    if (typeof url !== "string") return null;
+    const cached = _domainCache.get(url);
+    if (cached !== undefined) return cached;
+    let domain = null;
+    try { domain = new URL(url).hostname; } catch { /* invalid url */ }
+    if (_domainCache.size >= DOMAIN_CACHE_LIMIT) _domainCache.clear();
+    _domainCache.set(url, domain);
+    return domain;
+}
+
+/** 白名单匹配器缓存：按 allowedDomains 引用/长度与手动修订号失效，通配符正则预编译一次 */
+let _whitelistRevision = 0;
+let _whitelistCache = { source: null, length: -1, revision: -1, exact: [], wildcards: [] };
+
+export function invalidateWhitelistCache() {
+    _whitelistRevision++;
+}
+
+function whitelistCacheFor(settings) {
+    const arr = settings.allowedDomains || [];
+    if (_whitelistCache.source === arr && _whitelistCache.length === arr.length
+        && _whitelistCache.revision === _whitelistRevision) {
+        return _whitelistCache;
+    }
+    const exact = [...ALWAYS_ALLOWED_DOMAINS];
+    const wildcards = [];
+    for (const d of arr) {
+        if (typeof d !== "string" || !d) continue;
+        if (d.includes("*")) {
+            wildcards.push(new RegExp("^" + d.replace(/\./g, "\\.").replace(/\*/g, "[^/]+") + "$"));
+        } else if (!exact.includes(d)) {
+            exact.push(d);
+        }
+    }
+    _whitelistCache = {
+        source: arr,
+        length: arr.length,
+        revision: _whitelistRevision,
+        exact,
+        wildcards,
+    };
+    return _whitelistCache;
 }
 
 export function isDomainInWhitelist(url) {
     const domain = extractDomain(url);
     if (!domain) return false;
     const settings = getSettings();
-    const allowed = [...(settings.allowedDomains || []), ...ALWAYS_ALLOWED_DOMAINS];
-    return allowed.some(d => {
-        if (d.includes("*")) {
-            const p = new RegExp("^" + d.replace(/\./g, "\\.").replace(/\*/g, "[^/]+") + "$");
-            return p.test(domain);
-        }
-        return domain === d || domain.endsWith("." + d);
-    });
+    const { exact, wildcards } = whitelistCacheFor(settings);
+    for (const d of exact) {
+        if (domain === d || domain.endsWith("." + d)) return true;
+    }
+    for (const p of wildcards) {
+        if (p.test(domain)) return true;
+    }
+    return false;
 }
 
 export function isUrlAllowed(url) {
-    if (!getImageLoadingEnabled()) return false;
-    if (typeof url !== "string" || !url.startsWith("https://")) return false;
     const s = getSettings();
+    if (s.pluginEnabled === false || s.imagesEnabled === false) return false;
+    if (typeof url !== "string" || !url.startsWith("https://")) return false;
     if (s.urlLoadMode === "unrestricted") return true;
     return isDomainInWhitelist(url);
 }
@@ -152,6 +199,7 @@ export function addDomainToWhitelist(domain) {
     if (!s.allowedDomains) s.allowedDomains = [];
     if (s.allowedDomains.includes(domain)) return false;
     s.allowedDomains.push(domain);
+    invalidateWhitelistCache();
     saveSettings();
     return true;
 }
@@ -341,17 +389,34 @@ function _getContainer() {
 }
 
 function _removeContainer() {
-    const el = document.getElementById(CONTAINER_ID);
+    const el = settingsContainerEl();
     if (el) el.remove();
+    _containerElCache = null;
+    _containerPosKey = "";
+}
+
+let _containerElCache = null;
+let _containerPosKey = "";
+function settingsContainerEl() {
+    if (_containerElCache && _containerElCache.isConnected === true) return _containerElCache;
+    _containerElCache = document.getElementById(CONTAINER_ID);
+    return _containerElCache;
 }
 
 function _posContainer() {
-    const el = document.getElementById(CONTAINER_ID);
+    const el = settingsContainerEl();
     if (!el) return;
-    const sx = MainCanvas.canvas.clientWidth / MainCanvasWidth;
-    const sy = MainCanvas.canvas.clientHeight / MainCanvasHeight;
-    el.style.left = (MainCanvas.canvas.offsetLeft + 180 * sx) + "px";
-    el.style.top = (MainCanvas.canvas.offsetTop + 75 * sy) + "px";
+    const cw = MainCanvas.canvas.clientWidth;
+    const ch = MainCanvas.canvas.clientHeight;
+    const ox = MainCanvas.canvas.offsetLeft;
+    const oy = MainCanvas.canvas.offsetTop;
+    const key = `${cw}|${ch}|${ox}|${oy}|${MainCanvasWidth}|${MainCanvasHeight}`;
+    if (key === _containerPosKey) return;
+    _containerPosKey = key;
+    const sx = cw / MainCanvasWidth;
+    const sy = ch / MainCanvasHeight;
+    el.style.left = (ox + 180 * sx) + "px";
+    el.style.top = (oy + 75 * sy) + "px";
     el.style.width = ((MainCanvasWidth - 420) * sx) + "px";
     el.style.height = ((MainCanvasHeight - 115) * sy) + "px";
 }
@@ -360,7 +425,7 @@ function _posContainer() {
 // 改为采样 canvas 面板中心处的像素亮度来决定亮/暗主题（切换 .sca-dark）
 let _lastThemeCheck = 0;
 function _applyTheme() {
-    const el = document.getElementById(CONTAINER_ID);
+    const el = settingsContainerEl();
     if (!el) return;
     const now = Date.now();
     if (now - _lastThemeCheck < 500) return; // 节流：无需每帧采样
@@ -440,11 +505,22 @@ function settingsToggle(key, label, help = "") {
     return settingRow(label, `<button class="sca-btn ${enabled ? 'primary' : ''}" aria-pressed="${enabled}" onclick="ShuangSettings.toggle('${key}')">${t(enabled ? 'settings.on' : 'settings.off')}</button>`, help);
 }
 let craftCountUpdated = 0;
+let _craftCountElCache = null;
+let _craftCountHtml = "";
 function updateCraftCountDisplay() {
-    const el = document.querySelector('[data-sca-craft-count]');
+    let el = _craftCountElCache;
+    if (!el || el.isConnected !== true) {
+        el = document.querySelector('[data-sca-craft-count]');
+        _craftCountElCache = el;
+        _craftCountHtml = "";
+        craftCountUpdated = 0;
+    }
     if (!el || Date.now() - craftCountUpdated < 500) return;
     craftCountUpdated = Date.now();
-    el.innerHTML = craftCountRow('settings.custom_texture_count');
+    const html = craftCountRow('settings.custom_texture_count');
+    if (html === _craftCountHtml) return;
+    _craftCountHtml = html;
+    el.innerHTML = html;
 }
 function craftCountRow(label) {
     const count = countCustomTextureCrafts();
@@ -1040,6 +1116,7 @@ window.ShuangSettings = {
     removeDomain: (index) => {
         const s = getSettings();
         s.allowedDomains.splice(index, 1);
+        invalidateWhitelistCache();
         saveSettings();
         _renderWhitelistPage();
     },
@@ -1047,6 +1124,7 @@ window.ShuangSettings = {
     clearDomains: () => {
         const s = getSettings();
         s.allowedDomains = [];
+        invalidateWhitelistCache();
         saveSettings();
         _renderWhitelistPage();
     },
@@ -1056,6 +1134,7 @@ window.ShuangSettings = {
         for (const d of DEFAULT_ALLOWED_DOMAINS) {
             if (!s.allowedDomains.includes(d)) s.allowedDomains.push(d);
         }
+        invalidateWhitelistCache();
         saveSettings();
         _renderWhitelistPage();
     },

@@ -23,6 +23,11 @@ const BOOLEAN_FIELDS = [
     "Visible", "MirrorH", "MirrorV", "ScaleLocked", "RemoveBackground",
     "MaskFollowTexture", "MaskScaleLocked", "MaskMirrorH", "MaskMirrorV"
 ];
+const NUMERIC_FIELD_ENTRIES = Object.entries(NUMBER_FIELDS);
+const PARTIAL_NUMERIC_FIELD_ENTRIES = [
+    ...NUMERIC_FIELD_ENTRIES,
+    ...Object.entries(ACTION_NUMBER_FIELDS),
+];
 const LEGACY_POSE_KEY_PATTERN = /^[A-Za-z]+(?:\+[A-Za-z]+)*$/;
 /** 旧字段：已迁移到 ScaleX/ScaleY，严格清洗会丢弃；保留未知字段时也不能把它带回来 */
 const LEGACY_DROPPED_FIELDS = ["Scale"];
@@ -89,8 +94,8 @@ export function sanitizeRenderParams(raw, partial = false) {
     if (!partial && raw.MaskShape === undefined && raw.MaskSources !== undefined) {
         result.MaskShape = legacyMaskShapeForSources(result.MaskSources, result.MaskParts);
     }
-    const numericFields = partial ? { ...NUMBER_FIELDS, ...ACTION_NUMBER_FIELDS } : NUMBER_FIELDS;
-    for (const [key, [min, max]] of Object.entries(numericFields)) {
+    const numericFields = partial ? PARTIAL_NUMERIC_FIELD_ENTRIES : NUMERIC_FIELD_ENTRIES;
+    for (const [key, [min, max]] of numericFields) {
         const source = raw[key] ?? ((key === "ScaleX" || key === "ScaleY") ? raw.Scale : undefined);
         if (source === undefined || source === null || source === "") continue;
         const number = Number(source);
