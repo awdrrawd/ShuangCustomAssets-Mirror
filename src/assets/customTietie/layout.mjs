@@ -150,6 +150,35 @@ export function slotCenterX(charX, charCount, viewWidth = 1000) {
 }
 
 /**
+ * 组锚点：按当前页上排可见组员的格子中心均值计算。
+ * 只依赖 BC 本帧给出的真实格子参数，不依赖按绘制顺序累积的缓存，避免首帧
+ * 锚点只含已画到的成员导致第一个组员先画在原生槽位再跳回组位置。
+ * @param {{idx:number,charX:number,charY:number,space:number,zoom:number}} firstSlot
+ *   当前页首个（下标最小）组员在 ChatRoomCharacterViewLoopCharacters 回调里的参数
+ * @param {number[]} memberIndices 当前页全部可见组员在绘制列表中的下标
+ * @param {number} [perRow] 每排格子数（BC 固定 5）
+ * @returns {{X:number,Y:number,Zoom:number}|null}
+ */
+export function groupAnchorFromSlots(firstSlot, memberIndices, perRow = 5) {
+    if (!firstSlot || !Array.isArray(memberIndices) || !memberIndices.length) return null;
+    if (!Number.isFinite(firstSlot.idx) || !Number.isFinite(firstSlot.space)) return null;
+    const minIdx = Math.min(...memberIndices);
+    if (firstSlot.idx !== minIdx) return null;
+    const row = Math.floor(minIdx / perRow);
+    const firstRow = memberIndices.filter(i => Math.floor(i / perRow) === row);
+    if (!firstRow.length) return null;
+    // 同一排内相邻格子的 CharX 差值恒等于 Space（CenterChatrooms 的行偏移整排相同）
+    const center = i => firstSlot.charX
+        + (i - firstSlot.idx) * firstSlot.space
+        + firstSlot.space / 2;
+    return {
+        X: firstRow.reduce((sum, i) => sum + center(i), 0) / firstRow.length,
+        Y: firstSlot.charY,
+        Zoom: firstSlot.zoom,
+    };
+}
+
+/**
  * 多按钮等分一段总宽度：返回每个按钮的宽度，以及相邻按钮左边界之间的横向步进
  * （宽度+间距）。用于排布数量可变的选项按钮（如对话框里的旋转对齐点预设），
  * 保证整排正好占满 totalWidth、按钮数量变化时也不会互相重叠或超出边界。

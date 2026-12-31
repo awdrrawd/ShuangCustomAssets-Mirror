@@ -34,6 +34,41 @@ test("房间格子中心是 CharX + Space / 2", () => {
     assert.equal(layout.slotCenterX(100, 3, 1000), 100 + 1000 / 6);
 });
 
+test("组锚点取首排全部可见组员格子的均值，不依赖已画到第几个", () => {
+    const slot = { idx: 2, charX: 100, charY: 0, space: 200, zoom: 1 };
+    // 下标 2/3/4 在第一排，5 在第二排；锚点只平均第一排，不包含 5
+    assert.deepEqual(layout.groupAnchorFromSlots(slot, [2, 3, 4, 5]), {
+        X: 400, Y: 0, Zoom: 1,
+    });
+    // 即使只传首个组员自己，锚点也按完整成员列表算，首帧不会落在原生槽位
+    assert.equal(layout.groupAnchorFromSlots(slot, [2, 3, 4, 5]).X, 400);
+    assert.notEqual(layout.groupAnchorFromSlots(slot, [2, 3, 4, 5]).X, 200);
+});
+
+test("组锚点支持首排空位与整组落在第二排", () => {
+    const row1 = { idx: 7, charX: 80, charY: 1000, space: 200, zoom: 1 };
+    assert.equal(layout.groupAnchorFromSlots(row1, [7, 8]).X, 80 + 200 / 2 + 100);
+    assert.deepEqual(layout.groupAnchorFromSlots(row1, [7, 8]), {
+        X: 280, Y: 1000, Zoom: 1,
+    });
+    // 组跨排：只取与最小下标同排的成员
+    const row0 = { idx: 2, charX: 100, charY: 0, space: 200, zoom: 1 };
+    assert.equal(layout.groupAnchorFromSlots(row0, [2, 3, 4, 5, 6]).X, 400);
+});
+
+test("组锚点按成员实际下标平均，兼容不连续格子", () => {
+    const slot = { idx: 1, charX: 100, charY: 0, space: 200, zoom: 1 };
+    const anchor = layout.groupAnchorFromSlots(slot, [1, 3, 4]);
+    // 中心分别为 100+100=200、100+2*200+100=600、100+3*200+100=800
+    assert.equal(anchor.X, (200 + 600 + 800) / 3);
+});
+
+test("组锚点只接受当前页第一个组员的格子参数", () => {
+    const slot = { idx: 3, charX: 100, charY: 0, space: 200, zoom: 1 };
+    assert.equal(layout.groupAnchorFromSlots(slot, [2, 3, 4]), null);
+    assert.equal(layout.groupAnchorFromSlots(slot, []), null);
+});
+
 test("memberQuad 围绕画布自身中心旋转四个角，跟对齐点(px/py)设置无关", () => {
     const frame = { X: 100, Y: 200, Zoom: 1 };
     const quad = layout.memberQuad(frame, { rotation: 90 });
