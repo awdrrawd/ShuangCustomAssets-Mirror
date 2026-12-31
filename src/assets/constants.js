@@ -456,6 +456,14 @@ export const COLORIZE_MODE_BTN_X = 1220;
 export const COLORIZE_MODE_BTN_Y = 928;
 export const COLORIZE_MODE_BTN_W = 220;
 export const COLORIZE_MODE_BTN_H = 40;
+
+// === 外层「道具调色板总览」入口与 DOM 输入框 ===
+export const PALETTE_OPEN_BTN = { x: 1775, y: 245, w: 90, h: 90 };
+export const PALETTE_PAGE_SIZE = 5;
+export const FIELD_PALETTE_ALL_PICKER = "CustomTexturePaletteAllPicker";
+export const FIELD_PALETTE_ALL_HEX = "CustomTexturePaletteAllHex";
+export const FIELD_PALETTE_ROW_PICKER_PREFIX = "CustomTexturePaletteRowPicker_";
+export const FIELD_PALETTE_ROW_HEX_PREFIX = "CustomTexturePaletteRowHex_";
 // 编辑图层页「剧本事件」入口按钮（位于「绑紧/解松」正下方，与下方图层编辑区分离）
 export const PLAYSCRIPT_BTN_X = 1050;
 export const PLAYSCRIPT_BTN_Y = 295;

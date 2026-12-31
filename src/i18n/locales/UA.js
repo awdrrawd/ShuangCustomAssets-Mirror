@@ -669,5 +669,21 @@ export default {
     "playScript.copied": "UUID скопійовано до буфера обміну",
     "playScript.copy_failed": "Не вдалося скопіювати UUID",
     "playScript.setup_sent": "Запит надіслано до редактора PlayScript",
-    "playScript.ps_required": "Потрібен PlayScript із підтримкою подій (наявні UUID можна переглядати та копіювати)"
+    "playScript.ps_required": "Потрібен PlayScript із підтримкою подій (наявні UUID можна переглядати та копіювати)",
+    "listView.palette_open_hint": "Палітра предмета (колір і режим для всіх або окремих шарів)",
+    "palette.title": "Палітра предмета",
+    "palette.all_colors": "Усі кольори",
+    "palette.all_modes": "Усі режими",
+    "palette.reset_all": "Скинути все",
+    "palette.summary": "Шарів: {0}",
+    "palette.empty_layers": "Шари текстур ще не налаштовані",
+    "palette.hidden_tag": "(Прихов.)",
+    "palette.layer_fallback": "Шар {0}",
+    "palette.prev_page": "Назад",
+    "palette.next_page": "Далі",
+    "palette.page_info": "{0} / {1}",
+    "palette.save_back": "Зберегти",
+    "palette.cancel": "Скасувати",
+    "palette.reset_all_status": "Усі шари скинуто до вихідного кольору",
+    "palette.mode_all_status": "Режим усіх шарів змінено на «{0}»"
 };

@@ -17,7 +17,11 @@ export const state = {
     maskTextureGeometry: null, // 当前编辑图层最近一次渲染几何（蒙版覆盖层/独立变换用）
     returnToMaskAfterTrust: false, // 添加可信域名确认后是否返回蒙版子页
     currentListPage: 0,
-    currentView: "list", // "list" | "hide" | "hideDetail" | "addDomainConfirm" | "tutorial" | "restraintList" | "restraintEdit"
+    currentView: "list", // "list" | "hide" | "hideDetail" | "addDomainConfirm" | "tutorial" | "restraintList" | "restraintEdit" | "palette"
+    // 调色板总览页
+    palettePage: 0,
+    originalPaletteSnapshot: null,
+    _paletteInputsReady: false,
     // 动作限制（捆法）子页面
     restraintPage: 0,
     restraintEditIndex: -1,

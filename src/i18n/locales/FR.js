@@ -670,5 +670,21 @@ export default {
     "playScript.copied": "UUID copié dans le presse-papiers",
     "playScript.copy_failed": "Impossible de copier l'UUID",
     "playScript.setup_sent": "Demande envoyée à l'éditeur PlayScript",
-    "playScript.ps_required": "Nécessite PlayScript avec support d'événements (UUID existants consultables et copiables)"
+    "playScript.ps_required": "Nécessite PlayScript avec support d'événements (UUID existants consultables et copiables)",
+    "listView.palette_open_hint": "Palette de l'objet (couleur et mode de teinte global ou par calque)",
+    "palette.title": "Palette de l'objet",
+    "palette.all_colors": "Toutes coul.",
+    "palette.all_modes": "Tous modes",
+    "palette.reset_all": "Tout réinit.",
+    "palette.summary": "{0} calques",
+    "palette.empty_layers": "Aucun calque configuré",
+    "palette.hidden_tag": "(Masqué)",
+    "palette.layer_fallback": "Calque {0}",
+    "palette.prev_page": "Préc.",
+    "palette.next_page": "Suiv.",
+    "palette.page_info": "{0} / {1}",
+    "palette.save_back": "Sauver",
+    "palette.cancel": "Annuler",
+    "palette.reset_all_status": "Tous les calques réinitialisés par défaut",
+    "palette.mode_all_status": "Mode de teinte de tous les calques défini sur « {0} »"
 };

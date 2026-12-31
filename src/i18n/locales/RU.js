@@ -670,5 +670,21 @@ export default {
     "playScript.copied": "UUID скопирован в буфер обмена",
     "playScript.copy_failed": "Не удалось скопировать UUID",
     "playScript.setup_sent": "Запрос отправлен в редактор PlayScript",
-    "playScript.ps_required": "Требуется PlayScript с поддержкой событий (существующие UUID можно просматривать и копировать)"
+    "playScript.ps_required": "Требуется PlayScript с поддержкой событий (существующие UUID можно просматривать и копировать)",
+    "listView.palette_open_hint": "Палитра предмета (цвет и режим для всех или отдельных слоёв)",
+    "palette.title": "Палитра предмета",
+    "palette.all_colors": "Все цвета",
+    "palette.all_modes": "Все режимы",
+    "palette.reset_all": "Сбросить всё",
+    "palette.summary": "Слоёв: {0}",
+    "palette.empty_layers": "Слои текстур ещё не настроены",
+    "palette.hidden_tag": "(Скрыт)",
+    "palette.layer_fallback": "Слой {0}",
+    "palette.prev_page": "Назад",
+    "palette.next_page": "Далее",
+    "palette.page_info": "{0} / {1}",
+    "palette.save_back": "Сохранить",
+    "palette.cancel": "Отмена",
+    "palette.reset_all_status": "Все слои сброшены к исходному цвету",
+    "palette.mode_all_status": "Режим всех слоёв изменён на «{0}»"
 };

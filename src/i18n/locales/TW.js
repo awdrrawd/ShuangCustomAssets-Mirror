@@ -670,5 +670,21 @@ export default {
     "playScript.copied": "已複製 UUID 到剪貼簿",
     "playScript.copy_failed": "無法複製 UUID，請手動抄寫",
     "playScript.setup_sent": "已通知 PlayScript 開啟劇本編輯器",
-    "playScript.ps_required": "需要支援事件聯動的 PlayScript（可唯讀查看與複製已有 UUID）"
+    "playScript.ps_required": "需要支援事件聯動的 PlayScript（可唯讀查看與複製已有 UUID）",
+    "listView.palette_open_hint": "道具調色盤（批量/單層調整顏色與染色模式）",
+    "palette.title": "道具調色盤",
+    "palette.all_colors": "全部顏色",
+    "palette.all_modes": "全部模式",
+    "palette.reset_all": "全部原色",
+    "palette.summary": "共 {0} 個圖層",
+    "palette.empty_layers": "目前還沒有已設定的貼圖圖層",
+    "palette.hidden_tag": "(已隱藏)",
+    "palette.layer_fallback": "圖層 {0}",
+    "palette.prev_page": "上一頁",
+    "palette.next_page": "下一頁",
+    "palette.page_info": "{0} / {1}",
+    "palette.save_back": "儲存並返回",
+    "palette.cancel": "取消",
+    "palette.reset_all_status": "已將全部圖層重設為預設原色",
+    "palette.mode_all_status": "已將全部圖層染色模式設為「{0}」"
 };
