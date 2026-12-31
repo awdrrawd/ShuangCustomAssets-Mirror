@@ -13,7 +13,7 @@
 import { Logger } from "../../lib/utils.js";
 import { findMember } from "./snapshot.mjs";
 import {
-    frameOf, frameCenterX, slotCenterX, memberQuad, rotationHandle,
+    frameOf, frameCenterX, groupAnchorFromSlots, memberQuad, rotationHandle,
     geometryQuad, geometryHandle
 } from "./layout.mjs";
 import {
@@ -30,12 +30,10 @@ import { composeHalo } from "./halo.js";
 import { getSettings, getHaloStyle } from "../../lib/settingsStorage.js";
 import { readPixel } from "../../lib/canvasPixel.mjs";
 
-const ANCHOR_TTL_MS = 400;
-
-/** gid -> Map<id, {X,Y,Zoom,at}>：成员自然槽位坐标缓存（用于算第一排中心） */
-const naturalByGid = new Map();
 /** gid -> {anchor, shiftX}：本帧组锚点与整组居中偏移，供跨页补画复用 */
 const frameTransformByGid = new Map();
+/** 当前 ChatRoomCharacterViewLoopCharacters 回调的格子参数（绘制顺序、真实槽位） */
+let currentLoopSlot = null;
 /** gid -> {before, after, firstId, lastId}：本页缺员在原生组员之前/之后补画 */
 let crossPagePlans = new Map();
 /** 补画缺失组员时暂时压掉名字，且不让 applyFrame 再改写补画坐标 */
@@ -117,13 +115,6 @@ function buildFrameModel() {
         groups.set(snap.gid, { leaderId, members: nodes });
         for (const member of nodes) byMember.set(member.id, { gid: snap.gid, member, leaderId });
     }
-    // 清理已消失组/已离场成员的自然槽位坐标
-    for (const [gid, naturals] of naturalByGid) {
-        const group = groups.get(gid);
-        if (!group) { naturalByGid.delete(gid); continue; }
-        const present = new Set(group.members.map(m => m.id));
-        for (const id of naturals.keys()) if (!present.has(id)) naturals.delete(id);
-    }
     return { groups, byMember };
 }
 
@@ -186,46 +177,49 @@ function nodeOfCanvas(source) {
     return null;
 }
 
+/**
+ * 本帧组锚点：只取当前页可见组员在本页格子里的位置（首排均值）。
+ * 旧实现按 DrawCharacter 调用顺序把自然坐标写进 400ms 缓存，首帧/换页时
+ * 缓存为空（或混入上一页坐标），第一个被画到的组员会先落在自己的原生槽位，
+ * 下一帧众成员坐标补齐后整组再跳走；跨页补画递归进 DrawCharacter 时还会把
+ * 已经变换后的坐标当成自然坐标写回去，造成持续偏移/闪烁。
+ */
+function computeGroupAnchor(node, group, C) {
+    const slot = currentLoopSlot;
+    if (!slot || !Array.isArray(ChatRoomCharacterDrawlist)) return null;
+    if (Number(ChatRoomCharacterDrawlist[slot.idx]?.MemberNumber) !== Number(C?.MemberNumber)) {
+        return null;
+    }
+    const memberIds = new Set(group.members.map(m => Number(m.id)));
+    const indices = [];
+    for (let i = 0; i < ChatRoomCharacterDrawlist.length; i++) {
+        if (memberIds.has(Number(ChatRoomCharacterDrawlist[i]?.MemberNumber))) indices.push(i);
+    }
+    if (!indices.length || indices[0] !== slot.idx) return null;
+    const perRow = typeof ChatRoomCharacterViewCharactersPerRow === "number"
+        ? ChatRoomCharacterViewCharactersPerRow
+        : 5;
+    return groupAnchorFromSlots(slot, indices, perRow);
+}
+
 function applyFrame(C, args) {
     const node = frameModel?.byMember.get(Number(C?.MemberNumber));
     const group = frameModel?.groups.get(node?.gid);
     if (!node || !group) return;
 
-    const now = Date.now();
-    let naturals = naturalByGid.get(node.gid);
-    if (!naturals) {
-        naturals = new Map();
-        naturalByGid.set(node.gid, naturals);
+    let transform = frameTransformByGid.get(node.gid);
+    if (!transform) {
+        const anchor = computeGroupAnchor(node, group, C);
+        if (!anchor) return;
+        // 上排决定锚点，整组按所有可见组员的身体中心居中
+        const frames = group.members.map(member => frameOf(anchor, member));
+        const centerX = frames.reduce((s, f) => s + frameCenterX(f), 0) / frames.length;
+        transform = { anchor, shiftX: anchor.X - centerX };
+        frameTransformByGid.set(node.gid, transform);
     }
-    naturals.set(Number(C.MemberNumber), { X: args[1], Y: args[2], Zoom: args[3], at: now });
 
-    const recent = [...naturals.entries()].filter(([, p]) => now - p.at <= ANCHOR_TTL_MS);
-    if (!recent.length) return;
-    const firstY = Math.min(...recent.map(([, p]) => p.Y));
-    const slotCount = typeof ChatRoomCharacterViewCharacterCount === "number"
-        ? ChatRoomCharacterViewCharacterCount
-        : 1;
-    const viewWidth = typeof ChatRoomCharacterViewWidth === "number"
-        ? ChatRoomCharacterViewWidth
-        : 1000;
-    // 锚点 X 取上排组员的平均；整组居中偏移必须按全员算，
-    // 否则下排成员会被单独按上排的偏移甩到屏幕外。
-    const firstRow = recent.filter(([, p]) => Math.abs(p.Y - firstY) <= 1);
-    const anchorRow = firstRow.length ? firstRow : recent;
-    const anchor = {
-        X: anchorRow.reduce((s, [, p]) => s + slotCenterX(p.X, slotCount, viewWidth), 0)
-            / anchorRow.length,
-        Y: firstY,
-        Zoom: anchorRow.reduce((s, [, p]) => s + p.Zoom, 0) / anchorRow.length,
-    };
-    // 上排决定锚点，整组按所有可见组员的身体中心居中
-    const frames = group.members.map(member => frameOf(anchor, member));
-    const centerX = frames.reduce((s, f) => s + frameCenterX(f), 0) / frames.length;
-    const shiftX = anchor.X - centerX;
-    frameTransformByGid.set(node.gid, { anchor, shiftX });
-
-    const frame = frameOf(anchor, node.member);
-    args[1] = frame.X + shiftX;
+    const frame = frameOf(transform.anchor, node.member);
+    args[1] = frame.X + transform.shiftX;
     args[2] = frame.Y;
     args[3] = frame.Zoom;
 }
@@ -449,13 +443,6 @@ export function setupTietieRender(hooks) {
             ret = next(args);
         } finally {
             ChatRoomCharacter = old;
-            // 切页后清掉不在当前页的旧自然坐标，避免跨页锚点被上一页拖偏
-            if (Array.isArray(ChatRoomCharacterDrawlist)) {
-                const visible = new Set(ChatRoomCharacterDrawlist.map(C => Number(C.MemberNumber)));
-                for (const naturals of naturalByGid.values()) {
-                    for (const id of naturals.keys()) if (!visible.has(id)) naturals.delete(id);
-                }
-            }
         }
         return ret;
     });
@@ -576,7 +563,13 @@ export function setupTietieRender(hooks) {
             args[0] = (idx, charX, charY, space, zoom) => {
                 const id = Number(ChatRoomCharacterDrawlist?.[idx]?.MemberNumber);
                 if (Number.isFinite(id)) roomSlots.push({ id, x: charX, y: charY, w: space, h: 1000 * zoom, zoom });
-                return cb(idx, charX, charY, space, zoom);
+                const prevSlot = currentLoopSlot;
+                currentLoopSlot = { idx, charX, charY, space, zoom };
+                try {
+                    return cb(idx, charX, charY, space, zoom);
+                } finally {
+                    currentLoopSlot = prevSlot;
+                }
             };
             return next(args);
         });
@@ -977,12 +970,6 @@ export function debugTietieRoom() {
             : [],
         transforms: [...frameTransformByGid].map(([gid, t]) => ({
             gid, anchor: t.anchor, shiftX: t.shiftX,
-        })),
-        naturals: [...naturalByGid].map(([gid, map]) => ({
-            gid,
-            members: [...map].map(([id, p]) => ({
-                id, X: p.X, Y: p.Y, Zoom: p.Zoom, age: Date.now() - p.at,
-            })),
         })),
         plans: [...crossPagePlans].map(([gid, p]) => ({
             gid,
