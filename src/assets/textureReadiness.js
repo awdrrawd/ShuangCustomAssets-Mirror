@@ -197,13 +197,64 @@ export function hasBlinkActionSettings(texture) {
  * @param {{blink?: boolean}} [options]
  * @returns {object}
  */
+const RENDER_PARAM_FIELDS = [
+    "TextureURL", "OffsetX", "OffsetY", "ScaleX", "ScaleY", "Rotation", "Opacity", "Visible",
+    "MirrorH", "MirrorV", "RemoveBackground", "ColorizeMode", "MaskURL", "MaskMode", "MaskShape", "MaskShapeWidth",
+    "MaskShapeHeight", "MaskFollowTexture", "MaskOffsetX", "MaskOffsetY", "MaskScaleX", "MaskScaleY",
+    "MaskScaleLocked", "MaskRotation", "MaskMirrorH", "MaskMirrorV"
+];
+
+// 参数解析结果缓存：同一张贴图在角色状态与贴图字段都没变时复用上次结果。
+// Key 用 WeakMap，贴图/角色对象被替换后自动释放；贴图重要字段逐项比较，
+// 兼容 Visible/ColorizeMode 等原地修改（如列表显隐按钮、调色板模式切换）。
+const PARAM_CACHE_FIELDS = [
+    ...RENDER_PARAM_FIELDS,
+    "Scale", "ActionSettings", "MaskSources", "MaskPoints", "MaskParts", "MaskSourceTransforms",
+];
+const _characterParamCache = new WeakMap();
+
+function captureParamCacheValues(texture) {
+    const values = new Array(PARAM_CACHE_FIELDS.length);
+    for (let i = 0; i < PARAM_CACHE_FIELDS.length; i++) values[i] = texture?.[PARAM_CACHE_FIELDS[i]];
+    return values;
+}
+
+function sameParamCacheValues(texture, values) {
+    for (let i = 0; i < PARAM_CACHE_FIELDS.length; i++) {
+        if (texture?.[PARAM_CACHE_FIELDS[i]] !== values[i]) return false;
+    }
+    return true;
+}
+
 export function resolveCharacterParams(texture, character, options = {}) {
     const blink = options.blink === true;
     const activeKeys = collectExpressionActionKeys(character);
-    return resolveTextureParams(texture, character?.DrawPose, activeKeys, {
+    const forceKey = getPreviewActionKey(character);
+    const cacheable = !!texture && typeof texture === "object"
+        && !!character && typeof character === "object";
+    const cache = cacheable ? _characterParamCache.get(texture) : null;
+    const cacheKey = cacheable
+        ? JSON.stringify([blink, forceKey || "", getPoseKey(character?.DrawPose), activeKeys])
+        : "";
+    if (cache) {
+        const cached = cache.get(character);
+        if (cached && cached.key === cacheKey && sameParamCacheValues(texture, cached.values)) {
+            return cached.result;
+        }
+    }
+    const result = resolveTextureParams(texture, character?.DrawPose, activeKeys, {
         blink,
-        forceKey: getPreviewActionKey(character)
+        forceKey
     });
+    if (cacheable) {
+        let map = cache ?? _characterParamCache.get(texture);
+        if (!map) {
+            map = new WeakMap();
+            _characterParamCache.set(texture, map);
+        }
+        map.set(character, { key: cacheKey, values: captureParamCacheValues(texture), result });
+    }
+    return result;
 }
 
 function maskPointsEqual(a, b) {
@@ -241,13 +292,6 @@ function maskTransformsEqual(a, b) {
     }
     return true;
 }
-
-const RENDER_PARAM_FIELDS = [
-    "TextureURL", "OffsetX", "OffsetY", "ScaleX", "ScaleY", "Rotation", "Opacity", "Visible",
-    "MirrorH", "MirrorV", "RemoveBackground", "ColorizeMode", "MaskURL", "MaskMode", "MaskShape", "MaskShapeWidth",
-    "MaskShapeHeight", "MaskFollowTexture", "MaskOffsetX", "MaskOffsetY", "MaskScaleX", "MaskScaleY",
-    "MaskScaleLocked", "MaskRotation", "MaskMirrorH", "MaskMirrorV"
-];
 
 /** 比较两份已解析参数是否实际改变画面（用于决定眨眼是否需要独立渲染） */
 export function renderParamsEqual(a, b) {

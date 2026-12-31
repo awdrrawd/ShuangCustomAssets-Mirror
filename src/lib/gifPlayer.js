@@ -252,6 +252,8 @@ async function decodeApng(buffer, entry) {
 
         entry.frames.push({ canvas: frameCanvas, delay });
         entry.totalDuration += delay;
+        // UPNG 一次性吐出全部帧缓冲；画进 canvas 后立刻释放这一帧的原始 RGBA
+        rgbaFrames[i] = null;
 
         if ((i + 1) % COMPOSE_CHUNK_SIZE === 0 && i + 1 < rgbaFrames.length) {
             await _yieldToMainThread();
@@ -758,14 +760,33 @@ export function getGifFrameState(entry, elapsedMs) {
     if (!entry.loaded || entry.failed || entry.frames.length === 0 || entry.totalDuration <= 0) {
         return { index: -1, remainingMs: 0 };
     }
-    let t = elapsedMs % entry.totalDuration;
-    for (let i = 0; i < entry.frames.length; i++) {
-        const delay = entry.frames[i].delay;
-        if (t < delay) return { index: i, remainingMs: delay - t };
-        t -= delay;
+    const frames = entry.frames;
+    // 预计算累计结束时间，避免长动图每次重绘都从头累加帧延迟
+    let timeline = entry._frameTimeline;
+    if (!timeline || timeline.frames !== frames
+        || timeline.length !== frames.length || timeline.total !== entry.totalDuration) {
+        const ends = new Float64Array(frames.length);
+        let acc = 0;
+        for (let i = 0; i < frames.length; i++) {
+            acc += frames[i].delay;
+            ends[i] = acc;
+        }
+        timeline = { frames, length: frames.length, total: entry.totalDuration, ends };
+        entry._frameTimeline = timeline;
     }
-    const lastFrame = entry.frames[entry.frames.length - 1];
-    return { index: entry.frames.length - 1, remainingMs: lastFrame.delay };
+    const t = elapsedMs % entry.totalDuration;
+    const ends = timeline.ends;
+    let lo = 0;
+    let hi = ends.length - 1;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (t < ends[mid]) hi = mid;
+        else lo = mid + 1;
+    }
+    const index = lo;
+    const delay = frames[index].delay;
+    const remainingMs = Math.max(0, ends[index] - t);
+    return { index, remainingMs: remainingMs > 0 ? remainingMs : delay };
 }
 
 export default {

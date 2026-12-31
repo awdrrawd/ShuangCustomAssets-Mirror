@@ -6186,3 +6186,23 @@ test('palettePanel overview supports batch/per-layer color and mode, pagination,
     api.list.returnToListFromSubview();
     assert.equal(target.Color[0], '#00CCFF');
 });
+
+test('resolved character params cache invalidates on in-place field edits', () => {
+    const { api, player } = session();
+    const texture = api.validation.sanitizeTexture({
+        TextureURL: 'https://example.com/a.png',
+        OffsetX: 1,
+        Visible: true,
+        ColorizeMode: 'multiply',
+    });
+    assert.equal(api.renderer.resolveCharacterParams(texture, player, { blink: false }).OffsetX, 1);
+    texture.OffsetX = 2;
+    assert.equal(api.renderer.resolveCharacterParams(texture, player, { blink: false }).OffsetX, 2);
+    texture.Visible = false;
+    assert.equal(api.renderer.resolveCharacterParams(texture, player, { blink: false }).Visible, false);
+    texture.ColorizeMode = 'off';
+    assert.equal(api.renderer.resolveCharacterParams(texture, player, { blink: false }).ColorizeMode, 'off');
+    texture.ActionSettings = { Blink: { enabled: true, OffsetX: 9 } };
+    assert.equal(api.renderer.resolveCharacterParams(texture, player, { blink: false }).OffsetX, 2);
+    assert.equal(api.renderer.resolveCharacterParams(texture, player, { blink: true }).OffsetX, 9);
+});

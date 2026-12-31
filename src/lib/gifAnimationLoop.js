@@ -136,8 +136,13 @@ function ensureTimerStarted() {
 
     // 用 setTimeout 递归而非 setInterval，每次 tick 都读取最新的帧率设置；
     // tick 本身只是「检查一次谁到期了」，真正决定要不要重绘的是各角色自己的 nextDue
+    let pruneTicks = 0;
     const tick = () => {
-        pruneStaleCharacters();
+        // 5 分钟才过期的名单不必每 100ms 全量扫；约每 5 秒清一次即可
+        if (++pruneTicks >= 50) {
+            pruneTicks = 0;
+            pruneStaleCharacters();
+        }
         kickDueAnimated();
         setTimeout(tick, getGifFrameRate());
     };
