@@ -68,11 +68,15 @@ export const DEFAULT_TEXTURE = {
  */
 export const RESTRAINT_MAX_STATES = 12;
 
-/** 动作限制可使用的 BC 原生效果：失明与语言混淆等级 */
+/** 动作限制可写入 BC 原生 Property.Effect 的全部效果（同时作为自定义资产的 AllowEffect） */
 export const RESTRAINT_EFFECT_NAMES = [
     "BlindLight", "BlindNormal", "BlindHeavy",
     "GagLight", "GagNormal", "GagHeavy", "GagTotal",
+    // 拘束效果：手部禁止 / 禁止换装 / 禁止出房间 / 缓慢离开
+    "Block", "BlockWardrobe", "Freeze", "Slow",
 ];
+/** 方案中可勾选的原生拘束效果（按界面顺序；BC 原版效果名） */
+export const RESTRAINT_STATE_EFFECTS = ["Block", "BlockWardrobe", "Freeze", "Slow"];
 const BLIND_EFFECTS = ["", "BlindLight", "BlindNormal", "BlindHeavy"];
 const GAG_EFFECTS = ["", "GagLight", "GagNormal", "GagHeavy", "GagTotal"];
 export const RESTRAINT_BLIND_LEVELS = BLIND_EFFECTS.length - 1;

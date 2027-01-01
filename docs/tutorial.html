@@ -642,7 +642,7 @@
           <ul class="toc-sublist">
             <li><a class="toc-sub" href="#restraint-list">方案列表：启用、切换与停用</a></li>
             <li><a class="toc-sub" href="#restraint-editor">编辑一套方案</a></li>
-            <li><a class="toc-sub" href="#restraint-effects">眼部、口部效果速查</a></li>
+            <li><a class="toc-sub" href="#restraint-effects">眼部、口部与拘束效果速查</a></li>
             <li><a class="toc-sub" href="#restraint-examples">常用方案示例</a></li>
             <li><a class="toc-sub" href="#restraint-limits">生效方式与边界</a></li>
             <li><a class="toc-sub" href="#restraint-playscript">PlayScript 联动（可选）</a></li>
@@ -982,7 +982,7 @@
         </div>
         <div class="ui-row">
           <span class="ui-entry">贴图管理 → 左上角「动作限制」</span>
-          <span class="ui-what">配置多套拘束方案：允许姿势、失明等级、眼口表情、混淆等级，一键启用或切换。</span>
+          <span class="ui-what">配置多套拘束方案：允许姿势、失明等级、眼口表情、混淆等级与原生拘束效果，一键启用或切换。</span>
           <a href="#restraint">看动作限制</a>
         </div>
         <div class="ui-row">
@@ -1410,6 +1410,7 @@
         <li><strong>允许姿势</strong>：分「手部姿势」「腿部姿势」「全身姿势」三组。按钮白色为未选，橙色为允许；类别按钮绿色表示本类不限制，橙色表示本类已设限，点类别按钮可一次清空本类。某类一个都不选 = 不限制；只选一个 = 等价于强制该姿势。全身姿势一般单独使用。</li>
         <li><strong>眼部</strong>：「失明」有无 / 轻 / 中 / 重；「眼睛」有不控制 / 睁眼 / 闭眼。</li>
         <li><strong>口部</strong>：「混淆」有无 / 轻 / 中 / 重 / 极重；「口部」有不控制 / 张嘴 / 闭嘴 / 伸舌（Ahegao）。</li>
+        <li><strong>拘束效果</strong>（可多选）：手部禁止、禁止换装、禁止出房间、缓慢离开，对应 BC 原生 <code>Block</code> / <code>BlockWardrobe</code> / <code>Freeze</code> / <code>Slow</code>；悬停按钮可看各效果的完整说明。只设拘束效果而不选姿势时，方案也会按这些效果自动命名。</li>
         <li><strong>保存</strong>：点底部「保存」或右上角勾号；点「取消」放弃本次修改并返回列表。</li>
       </ol>
 
@@ -1428,10 +1429,10 @@
             <span class="shot-path">放入 docs/tutorial-images/restraint-editor.png</span>
           </div>
         </div>
-        <figcaption><strong>图 12</strong> · 编辑方案：姿势按钮显示原生图标与语言文字；类别按钮绿色=不限制、橙色=本类已设限；失明、眼睛、混淆、口部均为单选。</figcaption>
+        <figcaption><strong>图 12</strong> · 编辑方案：姿势按钮显示原生图标与语言文字；类别按钮绿色=不限制、橙色=本类已设限；失明、眼睛、混淆、口部为单选，下方「拘束效果」可多选。</figcaption>
       </figure>
 
-      <h3 id="restraint-effects">眼部、口部效果速查</h3>
+      <h3 id="restraint-effects">眼部、口部与拘束效果速查</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>设置</th><th>选项</th><th>作用</th><th>对应 BC 原生项</th></tr></thead>
@@ -1440,6 +1441,10 @@
             <tr><td>眼睛</td><td>不控制 / 睁眼 / 闭眼</td><td>控制角色眼睛表情。闭眼使用 BC 自然的眨眼画布，不会额外叠加失明；选「不控制」恢复原表情。</td><td><code>Eyes</code> / <code>Eyes2</code> 表情与闭眼画布</td></tr>
             <tr><td>混淆</td><td>无 / 轻 / 中 / 重 / 极重</td><td>按等级混淆聊天文字；自定义贴图穿在任意部位都能计入等级。高等级还会影响语音/文字可读性。</td><td><code>GagLight</code> / <code>GagNormal</code> / <code>GagHeavy</code> / <code>GagTotal</code></td></tr>
             <tr><td>口部</td><td>不控制 / 张嘴 / 闭嘴 / 伸舌（Ahegao）</td><td>控制嘴部表情；「伸舌」写入 BC 原生的 <code>Ahegao</code> 表情。</td><td><code>Mouth</code> 表情</td></tr>
+            <tr><td>拘束效果</td><td>手部禁止</td><td>不能与其他玩家互动，也不能更换衣服或打开衣柜；道具自身的 SCA 面板仍可从道具菜单打开以便调整或解除方案。</td><td><code>Block</code></td></tr>
+            <tr><td>拘束效果</td><td>禁止换装</td><td>只禁止打开衣柜 / 更换自己的衣服，仍可正常与他人互动。</td><td><code>BlockWardrobe</code></td></tr>
+            <tr><td>拘束效果</td><td>禁止出房间</td><td>无法离开当前房间；地图移动大幅变慢；站起 / 跪下需要挣扎；同时视为拘束中（不能换装或打开衣柜）。</td><td><code>Freeze</code></td></tr>
+            <tr><td>拘束效果</td><td>缓慢离开</td><td>离开房间需要缓慢读条，地图移动变慢。等级由 BC 计算：基础 1 级，跪姿 +1、四肢着地 +2，Heavy +1 / Light -1，其他 Slow 装备叠加；离开时间约 5 秒 + 2 秒×等级（最低 5 秒）。</td><td><code>Slow</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -1461,7 +1466,7 @@
         </div>
         <div class="card plain">
           <h4>四肢背缚 + 强效果</h4>
-          <p>全身：<strong>四肢背缚</strong>；失明：<strong>重</strong>；混淆：<strong>极重</strong>；眼睛：<strong>闭眼</strong>。效果全开时建议先在单人房间测试。</p>
+          <p>全身：<strong>四肢背缚</strong>；拘束效果：<strong>手部禁止 + 禁止出房间</strong>；失明：<strong>重</strong>；混淆：<strong>极重</strong>；眼睛：<strong>闭眼</strong>。效果全开时建议先在单人房间测试。</p>
         </div>
       </div>
 

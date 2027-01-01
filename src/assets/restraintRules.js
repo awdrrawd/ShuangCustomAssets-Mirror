@@ -15,6 +15,7 @@ import {
     RESTRAINT_MOUTH_EXPRESSIONS,
     RESTRAINT_BLIND_EFFECT_BY_LEVEL,
     RESTRAINT_GAG_EFFECT_BY_LEVEL,
+    RESTRAINT_STATE_EFFECTS,
     ASSET_NAME,
 } from "./constants.js";
 import { sanitizePlayScriptEventId } from "./textureValidation.js";
@@ -139,6 +140,16 @@ export function sanitizeRestraintPoseNames(raw, singlePerCategory = false) {
 }
 
 /**
+ * 校验方案里勾选的原生拘束效果：只保留白名单项并按固定顺序去重。
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+export function sanitizeRestraintEffects(raw) {
+    if (!Array.isArray(raw)) return [];
+    return RESTRAINT_STATE_EFFECTS.filter(effect => raw.includes(effect));
+}
+
+/**
  * 校验一个捆法条目。无效非对象返回 null。
  * 旧数据里的 setPose 会合并进 allowPose（强制姿势等价于只允许一个姿势）。
  * @param {unknown} raw
@@ -158,6 +169,7 @@ export function sanitizeRestraintState(raw, index = 0) {
         id,
         name,
         allowPose,
+        effects: sanitizeRestraintEffects(raw.effects),
         blindLevel: cleanLevel(raw.blindLevel, RESTRAINT_BLIND_LEVELS),
         eyeExpression: cleanEnum(raw.eyeExpression, RESTRAINT_EYE_EXPRESSIONS),
         gagLevel: cleanLevel(raw.gagLevel, RESTRAINT_GAG_LEVELS),
@@ -195,7 +207,8 @@ export function sanitizeActiveRestraintState(value, states = []) {
 }
 
 /**
- * 由当前激活的捆法推导 BC 原生效果：失明等级与语言混淆等级。
+ * 由当前激活的捆法推导 BC 原生效果：失明/混淆等级与勾选的拘束效果
+ * （Block / BlockWardrobe / Freeze / Slow，由 BC 原生 Interaction/Walk/Leave 逻辑生效）。
  * @param {object | null | undefined} state
  * @returns {string[]}
  */
@@ -206,6 +219,7 @@ export function deriveRestraintEffects(state) {
     const gag = RESTRAINT_GAG_EFFECT_BY_LEVEL[cleanLevel(state.gagLevel, RESTRAINT_GAG_LEVELS)];
     if (blind) effects.push(blind);
     if (gag) effects.push(gag);
+    for (const effect of sanitizeRestraintEffects(state.effects)) effects.push(effect);
     return effects;
 }
 

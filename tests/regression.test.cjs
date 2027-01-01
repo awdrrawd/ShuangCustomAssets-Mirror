@@ -2036,12 +2036,13 @@ test('config export v8 includes restraint states and overwrite import restores d
     const target = context.DialogFocusItem = item([]);
     target.Property.RestraintStates = [{
         id: 'r1', name: 'Back hands', allowPose: ['BackBoxTie', 'BaseLower'],
+        effects: ['Block', 'Slow'],
         blindLevel: 1, eyeExpression: 'Closed', gagLevel: 2, mouthExpression: 'Tongue',
     }];
     target.Property.ActiveRestraintState = 'r1';
     target.Property.SetPose = [];
     target.Property.AllowActivePose = ['BackBoxTie', 'BaseLower'];
-    target.Property.Effect = ['BlindLight', 'GagNormal'];
+    target.Property.Effect = ['BlindLight', 'GagNormal', 'Block', 'Slow'];
 
     api.importer.exportConfig(target);
     await new Promise(resolve => setImmediate(resolve));
@@ -2049,6 +2050,7 @@ test('config export v8 includes restraint states and overwrite import restores d
     assert.equal(config.version, 8);
     assert.equal(config.restraintStates.length, 1);
     assert.equal(config.activeRestraintState, 'r1');
+    assert.deepEqual(JSON.parse(JSON.stringify(config.restraintStates[0].effects)), ['Block', 'Slow']);
 
     const other = item([]);
     context.DialogFocusItem = other;
@@ -2057,9 +2059,10 @@ test('config export v8 includes restraint states and overwrite import restores d
     assert.equal(other.Property.ActiveRestraintState, 'r1');
     assert.equal(other.Property.RestraintStates[0].eyeExpression, 'Closed');
     assert.equal(other.Property.RestraintStates[0].mouthExpression, 'Tongue');
+    assert.deepEqual(JSON.parse(JSON.stringify(other.Property.RestraintStates[0].effects)), ['Block', 'Slow']);
     assert.deepEqual(JSON.parse(JSON.stringify(other.Property.SetPose)), []);
     assert.deepEqual(JSON.parse(JSON.stringify(other.Property.AllowActivePose)), ['BackBoxTie', 'BaseLower']);
-    assert.deepEqual(JSON.parse(JSON.stringify(other.Property.Effect)), ['BlindLight', 'GagNormal']);
+    assert.deepEqual(JSON.parse(JSON.stringify(other.Property.Effect)), ['BlindLight', 'GagNormal', 'Block', 'Slow']);
 });
 
 test('clipboard completion cannot modify a dialog that has already closed', async () => {
@@ -3614,6 +3617,7 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
             RestraintStates: [{
                 id: 'r1', name: 'Kneel',
                 allowPose: ['Kneel', 'KneelingSpread', 'Spread'],
+                effects: ['Slow', 'Block', 'Freeze'],
                 blindLevel: 3, eyeExpression: 'Closed', gagLevel: 4, mouthExpression: 'Tongue',
             }],
             ActiveRestraintState: 'r1',
@@ -3640,9 +3644,9 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(loadResult, 'loaded');
     assert.equal(nextCalled, true);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.AllowActivePose)), ['Kneel', 'KneelingSpread', 'Spread']);
-    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindHeavy', 'GagTotal']);
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindHeavy', 'GagTotal', 'Block', 'Freeze', 'Slow']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
-    assert.deepEqual(JSON.parse(JSON.stringify(player.Effect)), ['BlindHeavy', 'GagTotal']);
+    assert.deepEqual(JSON.parse(JSON.stringify(player.Effect)), ['BlindHeavy', 'GagTotal', 'Block', 'Freeze', 'Slow']);
     // 闭眼控制不写入 Closed 表情，避免 BC 把双眼 Closed 额外算成 2 级失明；视觉由眨眼画布实现
     assert.equal(player.Appearance[1].Property.Expression, null);
     assert.equal(player.Appearance[2].Property.Expression, null);
@@ -3713,9 +3717,10 @@ test('restraint rules sanitize tie states, derive native fields and apply facial
             id: 's1', name: ' 背手 ',
             setPose: ['BackBoxTie', 'Nope'],
             allowPose: ['BaseLower', 'Kneel', 'Kneel', 'Bogus'],
+            effects: ['Slow', 'Block', 'Slow', 'Nope', 42],
             blindLevel: 2, eyeExpression: 'Closed', gagLevel: 3, mouthExpression: 'Tongue',
         },
-        { id: 's1', name: '跪', setPose: ['Kneel', 'KneelingSpread'], allowPose: [], blindLevel: 9, eyeExpression: 'Bad', gagLevel: -1, mouthExpression: 'Nope' },
+        { id: 's1', name: '跪', setPose: ['Kneel', 'KneelingSpread'], allowPose: [], effects: 'Block', blindLevel: 9, eyeExpression: 'Bad', gagLevel: -1, mouthExpression: 'Nope' },
         { name: '', allowPose: [] },
         null,
     ]);
@@ -3724,16 +3729,19 @@ test('restraint rules sanitize tie states, derive native fields and apply facial
     assert.equal('setPose' in states[0], false, 'legacy forced poses are folded into allowPose');
     assert.deepEqual(JSON.parse(JSON.stringify(states[0].allowPose)), ['BackBoxTie', 'BaseLower', 'Kneel']);
     assert.equal(states[0].allowPose.includes('Bogus'), false);
+    assert.deepEqual(JSON.parse(JSON.stringify(states[0].effects)), ['Block', 'Slow'], 'native effects are filtered and canonically ordered');
     assert.equal(states[0].blindLevel, 2);
     assert.equal(states[0].eyeExpression, 'Closed');
     assert.equal(states[0].gagLevel, 3);
     assert.equal(states[0].mouthExpression, 'Tongue');
     assert.equal(states[1].id, 's1-2');
     assert.deepEqual(JSON.parse(JSON.stringify(states[1].allowPose)), ['Kneel', 'KneelingSpread']);
+    assert.deepEqual(JSON.parse(JSON.stringify(states[1].effects)), [], 'invalid effects fall back to none');
     assert.equal(states[1].blindLevel, 0);
     assert.equal(states[1].eyeExpression, '');
     assert.equal(states[1].gagLevel, 0);
     assert.equal(states[1].mouthExpression, '');
+    assert.deepEqual(JSON.parse(JSON.stringify(states[2].effects)), [], 'legacy states default to no native effects');
     assert.equal(states[2].id, 'state-3');
     assert.equal(states[2].name, '', 'unnamed states are auto-named by the panel');
 
@@ -3751,7 +3759,7 @@ test('restraint rules sanitize tie states, derive native fields and apply facial
     assert.equal(active.id, 's1');
     assert.deepEqual(JSON.parse(JSON.stringify(property.SetPose)), [], 'forced pose is no longer written');
     assert.deepEqual(JSON.parse(JSON.stringify(property.AllowActivePose)), ['BackBoxTie', 'BaseLower', 'Kneel']);
-    assert.deepEqual(JSON.parse(JSON.stringify(property.Effect)), ['BlindNormal', 'GagHeavy']);
+    assert.deepEqual(JSON.parse(JSON.stringify(property.Effect)), ['BlindNormal', 'GagHeavy', 'Block', 'Slow']);
 
     property.ActiveRestraintState = 'missing';
     assert.equal(rules.normalizeRestraintProperty(property), null);
@@ -3852,10 +3860,16 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
 
     click(1597, 504); // 手臂 BackBoxTie 允许
     click(1177, 548); // 腿部 BaseLower 允许
-    click(1397, 644); // 失明：中
-    click(1422, 682); // 眼睛：闭眼
-    click(1478, 728); // 混淆：重
-    click(1548, 766); // 口部：伸舌
+    click(1397, 618); // 失明：中
+    click(1422, 654); // 眼睛：闭眼
+    click(1478, 692); // 混淆：重
+    click(1548, 728); // 口部：伸舌
+    click(1200, 766); // 拘束效果：手部禁止
+    click(1395, 766); // 拘束效果：禁止换装
+    click(1588, 766); // 拘束效果：禁止出房间
+    click(1781, 766); // 拘束效果：缓慢离开
+    click(1200, 766); // 再次点击取消
+    click(1200, 766); // 重新选中（保存时按固定顺序整理）
 
     click(1370, 885); // 保存
     assert.equal(api.shared.state.currentView, 'restraintList');
@@ -3869,6 +3883,7 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.equal(saved.eyeExpression, 'Closed');
     assert.equal(saved.gagLevel, 3);
     assert.equal(saved.mouthExpression, 'Tongue');
+    assert.deepEqual(JSON.parse(JSON.stringify(saved.effects)), ['Block', 'BlockWardrobe', 'Freeze', 'Slow']);
     assert.equal(item.Property.ActiveRestraintState, '');
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), []);
@@ -3877,7 +3892,8 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     assert.equal(item.Property, liveItem.Property, 'stale focus shares the live equipped item property');
     assert.equal(liveItem.Property.ActiveRestraintState, saved.id);
     assert.deepEqual(JSON.parse(JSON.stringify(liveItem.Property.SetPose)), []);
-    assert.deepEqual(JSON.parse(JSON.stringify(liveItem.Property.Effect)), ['BlindNormal', 'GagHeavy']);
+    assert.deepEqual(JSON.parse(JSON.stringify(liveItem.Property.Effect)),
+        ['BlindNormal', 'GagHeavy', 'Block', 'BlockWardrobe', 'Freeze', 'Slow']);
     assert.equal(liveItem.Property.AllowActivePose.includes('BaseLower'), true);
     assert.deepEqual(JSON.parse(JSON.stringify(player.ActivePoseMapping)), { BodyUpper: 'BackBoxTie', BodyLower: 'BaseLower' });
     assert.equal(player.Appearance[1].Property.Expression, null);
@@ -3921,6 +3937,14 @@ test('restraint panel creates, names, configures, activates and deactivates a ti
     click(1177, 548); // 腿部：Standing
     click(1370, 885); // 保存
     assert.equal(item.Property.RestraintStates[1].name, 'Box Tie · Standing/Kneel');
+
+    // 只设拘束效果不选姿势时，自动命名包含效果名称
+    click(1180, 860); // 新建方案
+    click(1200, 766); // 拘束效果：手部禁止
+    click(1781, 766); // 拘束效果：缓慢离开
+    click(1370, 885); // 保存
+    assert.equal(item.Property.RestraintStates[2].name, 'Block Hands · Slow Leave');
+    assert.deepEqual(JSON.parse(JSON.stringify(item.Property.RestraintStates[2].effects)), ['Block', 'Slow']);
 });
 
 function createEventWindow() {
@@ -4449,7 +4473,7 @@ test('restraint editor only toggles poses switchable by the target and preserves
         'opening and saving does not filter pre-existing imported restrictions');
 
     click(1200, 472); // 再次进入编辑
-    click(1177, 592); // 取消已选但当前不可切换的 Hogtied
+    click(1177, 576); // 取消已选但当前不可切换的 Hogtied
     assert.equal(api.shared.state.restraintDraft.allowPose.includes('Hogtied'), false);
     click(1177, 504); // BaseUpper：目标被绳子限制，不允许选择
     assert.equal(api.shared.state.restraintDraft.allowPose.includes('BaseUpper'), false);
@@ -4465,11 +4489,11 @@ test('restraint editor only toggles poses switchable by the target and preserves
 });
 
 test('restraint editor buttons show native pose and expression icons with text fallback', () => {
-    const fitted = [], icons = [];
+    const fitted = [], icons = [], drawnTexts = [];
     let iconReady = false;
     const { api, context } = session({
         DrawButton() {},
-        DrawText() {},
+        DrawText: text => drawnTexts.push(text),
         DrawTextFit: (...args) => fitted.push(args),
         DrawImageResize: (...args) => { icons.push(args); return iconReady; },
     });
@@ -4479,6 +4503,7 @@ test('restraint editor buttons show native pose and expression icons with text f
     shared.restraintDraftAutoName = true;
     shared.restraintDraft = {
         id: 'r1', name: '', allowPose: ['BackBoxTie'],
+        effects: ['Block', 'Slow'],
         blindLevel: 0, eyeExpression: 'Closed', gagLevel: 0, mouthExpression: 'Tongue',
     };
 
@@ -4500,6 +4525,10 @@ test('restraint editor buttons show native pose and expression icons with text f
     assert.ok(textWithoutIcon, 'pose label stays visible without its icon');
     const closedLabel = api.i18n.t('restraint.eye_closed');
     assert.ok(fitted.some(args => args[0] === closedLabel), 'eye option label stays visible without its icon');
+    assert.ok(drawnTexts.includes(api.i18n.t('restraint.effects')), 'restraint effect row label is drawn');
+    for (const key of ['restraint.effect_block', 'restraint.effect_block_wardrobe', 'restraint.effect_freeze', 'restraint.effect_slow']) {
+        assert.ok(fitted.some(args => args[0] === api.i18n.t(key)), `missing restraint editor label ${key}`);
+    }
 
     iconReady = true;
     fitted.length = 0;
