@@ -83,7 +83,11 @@ const asset = {
     Extended: true,
     AllowLock: true,       // 允许上锁
     AllowTighten: true,    // 允许调节松紧度
-    AllowEffect: [...RESTRAINT_EFFECT_NAMES], // 允许通过 Effect 施加失明/语言混淆等级
+    // 允许通过 Effect 施加失明/混淆等级与拘束效果（Block / BlockWardrobe / Freeze / Slow）
+    AllowEffect: [...RESTRAINT_EFFECT_NAMES],
+    // 即使被自身方案的 Block 效果禁用手部，也仍可从道具菜单进入 SCA 面板解除或调整方案；
+    // 只放开该道具自身的扩展界面入口，移除/解锁/挣扎与衣柜/互动仍走 BC 原生限制。
+    AlwaysInteract: true,
     DrawLocks: false,      // 不自动添加 Lock 图层（避免干扰多层贴图结构）
     Difficulty: 2,         // 基础松紧度
     Layer: LAYER_NAMES.map(name => ({ Name: name, AllowColorize: true }))
@@ -430,11 +434,12 @@ export default function register(AssetManager) {
                 assetObj.AllowLock = true;
                 assetObj.AllowTighten = true;
                 // SDK 的 addAssetWithConfig 不传递 AllowEffect；不补上的话
-                // ItemPropertiesValidate 会按空 AllowEffect 把失明/混淆 Effect 丢掉
+                // ItemPropertiesValidate 会按空 AllowEffect 把失明/混淆/拘束 Effect 丢掉
                 assetObj.AllowEffect = Array.from(new Set([
                     ...(Array.isArray(assetObj.AllowEffect) ? assetObj.AllowEffect : []),
                     ...RESTRAINT_EFFECT_NAMES,
                 ]));
+                assetObj.AlwaysInteract = true;
                 // 确保道具可用于制作系统（CraftingAssetsPopulate 会过滤 Wear/Enable）
                 if (assetObj.Wear === undefined) assetObj.Wear = true;
                 if (assetObj.Enable === undefined) assetObj.Enable = true;

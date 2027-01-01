@@ -4,7 +4,7 @@
  */
 
 import { t, L } from "../i18n/index.js";
-import { POSE_CATEGORIES, POSE_LABELS } from "./constants.js";
+import { POSE_CATEGORIES, POSE_LABELS, RESTRAINT_STATE_EFFECTS } from "./constants.js";
 
 export function poseLabel(poseName) {
     const label = POSE_LABELS[poseName];
@@ -36,6 +36,31 @@ export function mouthExpressionLabel(value) {
     if (value === "Closed") return t("restraint.mouth_closed");
     if (value === "Tongue" || value === "Ahegao") return t("restraint.mouth_tongue");
     return t("restraint.no_control");
+}
+
+const NATIVE_EFFECT_KEYS = {
+    Block: { label: "restraint.effect_block", hint: "restraint.effect_block_hint" },
+    BlockWardrobe: { label: "restraint.effect_block_wardrobe", hint: "restraint.effect_block_wardrobe_hint" },
+    Freeze: { label: "restraint.effect_freeze", hint: "restraint.effect_freeze_hint" },
+    Slow: { label: "restraint.effect_slow", hint: "restraint.effect_slow_hint" },
+};
+
+/** BC 原生拘束效果的界面名称（未知效果原样返回效果名） */
+export function nativeEffectLabel(effect) {
+    const entry = NATIVE_EFFECT_KEYS[effect];
+    return entry ? t(entry.label) : String(effect ?? "");
+}
+
+/** BC 原生拘束效果的说明文案 */
+export function nativeEffectHint(effect) {
+    const entry = NATIVE_EFFECT_KEYS[effect];
+    return entry ? t(entry.hint) : "";
+}
+
+/** 方案勾选的原生拘束效果（已按界面顺序清洗） */
+export function nativeEffectLabels(state) {
+    const raw = Array.isArray(state?.effects) ? state.effects : [];
+    return RESTRAINT_STATE_EFFECTS.filter(effect => raw.includes(effect)).map(effect => t(NATIVE_EFFECT_KEYS[effect].label));
 }
 
 // 旧版本的默认名（「捆法 1」「Tie 1」等）太生硬；读取时视为未命名，按内容自动起名
@@ -77,6 +102,7 @@ export function autoStateName(restraintState, takenNames = []) {
         else if (restraintState?.eyeExpression === "Closed") effectParts.push(eyeExpressionLabel("Closed"));
         if (restraintState?.gagLevel > 0) effectParts.push(`${t("restraint.mouth_gag")} · ${levelLabel(restraintState.gagLevel)}`);
         else if (restraintState?.mouthExpression) effectParts.push(mouthExpressionLabel(restraintState.mouthExpression));
+        for (const label of nativeEffectLabels(restraintState)) effectParts.push(label);
         base = effectParts.join(" · ");
     }
     if (!base) base = t("restraint.default_name");
