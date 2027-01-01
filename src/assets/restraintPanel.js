@@ -632,7 +632,12 @@ function drawEyeMouthSections(draft) {
 
 function drawNativeEffectRow(draft) {
     const selected = Array.isArray(draft.effects) ? draft.effects : [];
-    DrawText(t("restraint.effects"), EFFECTS_ROW.labelX, EFFECTS_ROW.labelY, "White", "Black");
+    // 标签列只有约 100px（面板左缘到第一个按钮之间），按宽度收缩避免被按钮盖住
+    if (typeof DrawTextFit === "function") {
+        DrawTextFit(t("restraint.effects"), 1048, EFFECTS_ROW.labelY, 92, "White", "Black");
+    } else {
+        DrawText(t("restraint.effects"), EFFECTS_ROW.labelX, EFFECTS_ROW.labelY, "White", "Black");
+    }
     RESTRAINT_STATE_EFFECTS.forEach((effect, index) => {
         drawIconLabelButton(optionButtonX(EFFECTS_ROW, index), EFFECTS_ROW.y, EFFECTS_ROW.w, EDITOR.btnH,
             nativeEffectLabel(effect), selected.includes(effect) ? "#FF9800" : "White",

@@ -4550,9 +4550,19 @@ test('restraint editor buttons show native pose and expression icons with text f
     assert.ok(textWithoutIcon, 'pose label stays visible without its icon');
     const closedLabel = api.i18n.t('restraint.eye_closed');
     assert.ok(fitted.some(args => args[0] === closedLabel), 'eye option label stays visible without its icon');
-    assert.ok(drawnTexts.includes(api.i18n.t('restraint.effects')), 'restraint effect row label is drawn');
+    const effectLabelCall = fitted.find(args => args[0] === api.i18n.t('restraint.effects'));
+    assert.ok(effectLabelCall, 'restraint effect row label is drawn');
+    assert.ok(effectLabelCall[3] <= 100, 'effect row label stays inside its column and clear of the first button');
     for (const key of ['restraint.effect_block', 'restraint.effect_block_wardrobe', 'restraint.effect_freeze', 'restraint.effect_slow']) {
         assert.ok(fitted.some(args => args[0] === api.i18n.t(key)), `missing restraint editor label ${key}`);
+    }
+    for (const key of [
+        'restraint.effect_block_hint', 'restraint.effect_block_wardrobe_hint',
+        'restraint.effect_freeze_hint', 'restraint.effect_slow_hint',
+    ]) {
+        const hint = api.catalog.messages.CN[key];
+        assert.ok(hint.length <= 14, `CN tooltip stays concise enough to render at full size: ${key}`);
+        assert.ok(!/BC|Block|Wardrobe|Freeze|Slow|Heavy|Light/.test(hint), `CN tooltip is user-facing: ${key}`);
     }
 
     iconReady = true;
