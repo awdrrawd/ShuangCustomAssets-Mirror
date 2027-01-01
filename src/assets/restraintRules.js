@@ -457,6 +457,18 @@ function activeStateOfItem(item) {
     return raw ? sanitizeRestraintState(raw, 0) : null;
 }
 
+/** 该角色身上是否有自定义贴图的当前方案会派生指定原生效果 */
+function activeRestraintHasEffect(C, effect) {
+    if (!C || !Array.isArray(C.Appearance)) return false;
+    for (const item of C.Appearance) {
+        if (item?.Asset?.Name !== ASSET_NAME) continue;
+        if (Array.isArray(item.Property?.Effect) && item.Property.Effect.includes(effect)) return true;
+        const active = activeStateOfItem(item);
+        if (active && deriveRestraintEffects(active).includes(effect)) return true;
+    }
+    return false;
+}
+
 /**
  * 每次角色加载效果前，把当前佩戴的自定义贴图捆法同步到原生 AllowActivePose / Effect，
  * 并把启用的眼口表情写入外观。这样刷新、重登或切换外观后都会自动生效，不依赖点击事件。
@@ -623,7 +635,27 @@ export function setupRestraintHooks(HookManager) {
     // 放在最外层，不自算等级，只恢复 BC 原版算好的 _BlindLevel 缓存；没有外部干扰时
     // 返回值与 BC 原版完全一致。不要直接覆盖方法（BCX 会检测为未知修改）；登录重建
     // Player 时 bcModSdk 可能缓存旧对象，需要把 SDK 路由重挂到当前 Player。
-    let blindHookRegistered = false;
+    const registeredPlayerHooks = new Set();
+    const playerCompatHook = (name, handler) => {
+        const C = typeof Player !== "undefined" ? Player : null;
+        if (!C || typeof C !== "object" || typeof C[name] !== "function") return;
+        if (!registeredPlayerHooks.has(name)) {
+            HookManager.hookFunction(`Player.${name}`, 1000000, handler);
+            registeredPlayerHooks.add(name);
+        }
+        try {
+            const patchingInfo = globalThis.bcModSdk && typeof globalThis.bcModSdk.getPatchingInfo === "function"
+                ? globalThis.bcModSdk.getPatchingInfo() : null;
+            const entry = patchingInfo && typeof patchingInfo.get === "function"
+                ? patchingInfo.get(`Player.${name}`) : null;
+            const router = entry && entry.sdkEntrypoint;
+            if (typeof router === "function" && C[name] !== router) {
+                try { C[name] = router; } catch { /* 无法重挂时等待下一次刷新 */ }
+            }
+        } catch (error) {
+            console.warn(`[ShuangAssets] 重挂 Player.${name} 兼容钩子失败`, error);
+        }
+    };
     const blindHookHandler = function (args, next) {
         const base = Number(next(args)) || 0;
         if (args?.[0]) return base;
@@ -635,26 +667,35 @@ export function setupRestraintHooks(HookManager) {
         } catch { /* ignore */ }
         return base;
     };
-    const installPlayerBlindHook = () => {
+    // 第三方「解除互动限制」类 mod 会把 CanInteract 强制为真、IsRestrained 强制为假，
+    // 吞掉 BC 原生的 Block/BlockWardrobe。这里只在自定义贴图自己的方案生效时恢复原生语义；
+    // 其他道具仍由原版/第三方 mod 决定，不干预。
+    const canInteractHookHandler = function (args, next) {
+        const result = next(args);
+        if (result === false) return false;
         try {
-            const C = typeof Player !== "undefined" ? Player : null;
-            if (!C || typeof C !== "object") return;
-            if (!blindHookRegistered) {
-                if (typeof C.GetBlindLevel !== "function") return;
-                HookManager.hookFunction("Player.GetBlindLevel", 1000000, blindHookHandler);
-                blindHookRegistered = true;
-            }
-            const patchingInfo = globalThis.bcModSdk && typeof globalThis.bcModSdk.getPatchingInfo === "function"
-                ? globalThis.bcModSdk.getPatchingInfo() : null;
-            const entry = patchingInfo && typeof patchingInfo.get === "function"
-                ? patchingInfo.get("Player.GetBlindLevel") : null;
-            const router = entry && entry.sdkEntrypoint;
-            if (typeof router === "function" && C.GetBlindLevel !== router) {
-                try { C.GetBlindLevel = router; } catch { /* 无法重挂时等待下一次刷新 */ }
-            }
-        } catch (error) {
-            console.warn("[ShuangAssets] 注册 Player.GetBlindLevel 兼容钩子失败", error);
-        }
+            const C = this && typeof this === "object" && Array.isArray(this.Appearance)
+                ? this : (typeof Player !== "undefined" ? Player : null);
+            if (C && activeRestraintHasEffect(C, "Block")) return false;
+        } catch { /* ignore */ }
+        return result;
+    };
+    const isRestrainedHookHandler = function (args, next) {
+        const result = next(args);
+        if (result) return result;
+        try {
+            const C = this && typeof this === "object" && Array.isArray(this.Appearance)
+                ? this : (typeof Player !== "undefined" ? Player : null);
+            if (C && (activeRestraintHasEffect(C, "Freeze")
+                || activeRestraintHasEffect(C, "Block")
+                || activeRestraintHasEffect(C, "BlockWardrobe"))) return true;
+        } catch { /* ignore */ }
+        return result;
+    };
+    const installPlayerBlindHook = () => {
+        playerCompatHook("GetBlindLevel", blindHookHandler);
+        playerCompatHook("CanInteract", canInteractHookHandler);
+        playerCompatHook("IsRestrained", isRestrainedHookHandler);
     };
     installPlayerBlindHook();
     if (typeof HookManager.afterPlayerLogin === "function") {

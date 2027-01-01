@@ -3596,6 +3596,8 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
         SpeechGagLevelLookup: { GagTotal: 8, GagNormal: 4 },
     });
     player.GetBlindLevel = () => 0;
+    player.CanInteract = () => true;
+    player.IsRestrained = () => false;
     api.restraintRules.setupRestraintHooks({ hookFunction: (name, priority, fn) => { hooks[name] = fn; priorities[name] = priority; } });
     assert.equal(typeof hooks.CharacterLoadEffect, 'function');
     assert.equal(typeof hooks.PoseRefresh, 'function');
@@ -3605,6 +3607,10 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.equal(typeof hooks.DrawCharacter, 'function');
     assert.equal(typeof hooks['Player.GetBlindLevel'], 'function', 'outer compatibility hook restores native blind cache');
     assert.ok(priorities['Player.GetBlindLevel'] >= 1000000, 'blind compatibility hook runs outside third-party hooks');
+    assert.equal(typeof hooks['Player.CanInteract'], 'function', 'outer compatibility hook restores Block interaction gate');
+    assert.equal(typeof hooks['Player.IsRestrained'], 'function', 'outer compatibility hook restores Block/Freeze restrained flag');
+    assert.ok(priorities['Player.CanInteract'] >= 1000000, 'CanInteract compatibility hook runs outside third-party hooks');
+    assert.ok(priorities['Player.IsRestrained'] >= 1000000, 'IsRestrained compatibility hook runs outside third-party hooks');
     // 外部钩子把 BC 原版缓存值吞成 0 时，恢复原版算好的 _BlindLevel；不自算等级
     player._BlindLevel = 3;
     assert.equal(hooks['Player.GetBlindLevel'].call(player, [false], () => 0), 3);
@@ -3647,6 +3653,25 @@ test('restraint runtime hooks apply persisted active state on load and refresh',
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.Effect)), ['BlindHeavy', 'GagTotal', 'Block', 'Freeze', 'Slow']);
     assert.deepEqual(JSON.parse(JSON.stringify(item.Property.SetPose)), []);
     assert.deepEqual(JSON.parse(JSON.stringify(player.Effect)), ['BlindHeavy', 'GagTotal', 'Block', 'Freeze', 'Slow']);
+    // 第三方「解除互动限制」类 mod 返回 true/false 时，自定义贴图的 Block/Freeze 仍按原生语义生效；
+    // 未配置该方案时原样保留第三方结果，不干预其他道具的 mod 行为。
+    assert.equal(hooks['Player.CanInteract'].call(player, [], () => true), false, 'third-party CanInteract bypass is overridden for SCA Block');
+    assert.equal(hooks['Player.IsRestrained'].call(player, [], () => false), true, 'third-party IsRestrained bypass is overridden for SCA Block/Freeze');
+    assert.equal(hooks['Player.CanInteract'].call({ Appearance: [] }, [], () => true), true, 'no SCA scheme keeps inner CanInteract result');
+    assert.equal(hooks['Player.IsRestrained'].call({ Appearance: [] }, [], () => false), false, 'no SCA scheme keeps inner IsRestrained result');
+    // 只靠 BlockWardrobe 也必须算拘束（禁止换装/衣柜）
+    const savedItemEffects = item.Property.Effect;
+    item.Property.ActiveRestraintState = 'r-wardrobe';
+    item.Property.RestraintStates.push({
+        id: 'r-wardrobe', name: 'Wardrobe', allowPose: [], effects: ['BlockWardrobe'],
+        blindLevel: 0, eyeExpression: '', gagLevel: 0, mouthExpression: '', eventId: '',
+    });
+    item.Property.Effect = [];
+    assert.equal(hooks['Player.IsRestrained'].call(player, [], () => false), true, 'BlockWardrobe activates IsRestrained');
+    assert.equal(hooks['Player.CanInteract'].call(player, [], () => true), true, 'BlockWardrobe does not block interaction');
+    item.Property.ActiveRestraintState = 'r1';
+    item.Property.RestraintStates.pop();
+    item.Property.Effect = savedItemEffects;
     // 闭眼控制不写入 Closed 表情，避免 BC 把双眼 Closed 额外算成 2 级失明；视觉由眨眼画布实现
     assert.equal(player.Appearance[1].Property.Expression, null);
     assert.equal(player.Appearance[2].Property.Expression, null);
